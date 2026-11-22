@@ -5,7 +5,7 @@
 //!
 //! * d ln r / dm = 1 / (4π r³ ρ)                    (mass continuity)
 //! * d ln P / dm = −G m / (4π r⁴ P)                  (hydrostatic equilibrium)
-//! * dL / dm     = ε_nuc + ε_grav                    (energy generation)
+//! * dL / dm     = ε_nuc + ε_grav − ε_ν              (energy generation)
 //! * d ln T / dm = ∇ · d ln P / dm                   (energy transport)
 //!
 //! Here ∇ = ∇_rad in radiative layers. In convective layers
@@ -13,10 +13,11 @@
 //!
 //! During evolution, ε_grav = −T ds/dt = −c_P T (d ln T/dt − ∇_ad d ln P/dt)
 //! is evaluated implicitly against the previous model on the same mass mesh.
-//! For a static (ZAMS) model, ε_grav = 0.
+//! For a static (ZAMS) model, ε_grav = 0. ε_ν is the thermal-neutrino loss
+//! (plan 9.6; zero unless [`Physics::neutrinos`] is on).
 //!
 //! Boundary conditions:
-//! * inner (first point, m₀ ≪ M): r₀³ = 3 m₀ / (4π ρ₀) and L₀ = (ε₀ + ε_grav,0) m₀
+//! * inner (first point, m₀ ≪ M): r₀³ = 3 m₀ / (4π ρ₀) and L₀ = (ε₀ + ε_grav,0 − ε_ν,0) m₀
 //! * outer, grey closed form (default): the last point is the photosphere,
 //!   L = 4π R² σ T⁴ and P = ⅔ G M / (R² κ) + a T⁴ / 6
 //! * outer, integrated atmosphere: the last point is the fitting point τ_fit,
@@ -175,7 +176,8 @@ impl BvpProblem for StructureProblem<'_> {
         let eos = self.physics.eos.eval(p, t, comp);
         let m0 = self.m[0];
         out[0] = y0[I_LNR] - (3.0 * m0 / (FOUR_PI * eos.rho)).ln() / 3.0;
-        let mut eps = self.physics.nuclear.eps_eta(eos.rho, t, eos.eta, comp).total();
+        let mut eps = self.physics.nuclear.eps_eta(eos.rho, t, eos.eta, comp).total()
+            - self.physics.neutrino_losses(eos.rho, t, comp).total();
         if let Some(prev) = &self.prev {
             eps += self.eps_grav(&eos, t, y0[I_LNP], y0[I_LNT], prev.ln_p[0], prev.ln_t[0]);
         }
@@ -189,7 +191,7 @@ impl BvpProblem for StructureProblem<'_> {
         let dlnp_dm = -G * s.m / (FOUR_PI * r.powi(4) * s.p);
         out[0] = (b[I_LNR] - a[I_LNR]) - dm / (FOUR_PI * r.powi(3) * s.rho());
         out[1] = (b[I_LNP] - a[I_LNP]) - dm * dlnp_dm;
-        out[2] = (b[I_L] - a[I_L]) - dm * (s.eps() + eps_grav) / self.l_scale;
+        out[2] = (b[I_L] - a[I_L]) - dm * (s.eps() - s.eps_nu() + eps_grav) / self.l_scale;
         out[3] = (b[I_LNT] - a[I_LNT]) - dm * s.nabla() * dlnp_dm;
     }
 

@@ -625,6 +625,13 @@ impl StarApp {
                     }
                 });
                 ui.end_row();
+                ui.label("Thermal neutrinos").on_hover_text(
+                    "energy lost by pair, photo, plasma and bremsstrahlung neutrinos (Itoh et al. 1996): \
+                     dL/dm = ε_nuc + ε_grav − ε_ν. Negligible on the main sequence; they cool degenerate \
+                     helium cores and move the temperature maximum off-centre",
+                );
+                ui.checkbox(&mut o.neutrinos, "ε_ν (Itoh et al. 1996)");
+                ui.end_row();
             });
             ui.horizontal(|ui| {
                 if ui.button("Analytic (default)").clicked() {
@@ -632,6 +639,18 @@ impl StarApp {
                 }
                 if ui.button("All upgrades").clicked() {
                     o = PhysicsOptions::all_upgrades();
+                }
+                if ui
+                    .button("Red giants")
+                    .on_hover_text(
+                        "All upgrades plus thermal neutrinos: the full red-giant core physics. \
+                         \"As far as possible\" runs climb the red-giant branch and stop at helium \
+                         ignition in the degenerate core (L_He ≥ 10 L☉); the flash is not modelled. Slow: \
+                         about a minute per model at 400 points",
+                    )
+                    .clicked()
+                {
+                    o = PhysicsOptions::red_giant();
                 }
                 if ui
                     .button("Calibrated Sun")

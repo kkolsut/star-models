@@ -168,7 +168,13 @@ Also, a ZAMS model is the *young* Sun; the present Sun has evolved for 4.6 Gyr.
 * **Cool-star physics** (stage 4 of [docs/execution-plan.md](docs/execution-plan.md)): tables,
   Fermi–Dirac EOS with ionisation and the integrated atmosphere are in, selectable in the app
   (*Physics*) and the CLI (`--eos`, `--opacity`, `--atmosphere`); the measured effect of each is in
-  [docs/physics/11](docs/physics/11-validity-and-roadmap.md). Next: red-giant physics (stage 5).
+  [docs/physics/11](docs/physics/11-validity-and-roadmap.md).
+* **Red-giant physics** (stage 5): remeshing, all-regime screening (weak below Γ = 0.3), C and O
+  tracked with ¹²C(α,γ)¹⁶O, electron conduction, thermal neutrinos (`--neutrinos`) and the OPAL
+  C/O-rich tables. The *Red giants* preset (CLI `--red-giant`) switches all of it on; "as far as
+  possible" runs then climb the red-giant branch and stop at helium ignition in the degenerate core
+  (the flash is not modelled). A full 1 M☉ run takes hours with the Fermi–Dirac EOS and has not yet
+  been compared with published tracks (plan 5.V).
 * **Evolution:** per-shell composition X(t), ε_grav, Ledoux criterion and an age parameter
   (e.g. the Sun at 4.57 Gyr). The Henyey solver and the per-shell composition storage are already
   in place for this.

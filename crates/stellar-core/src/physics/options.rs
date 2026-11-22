@@ -162,6 +162,9 @@ pub struct PhysicsOptions {
     pub opacity: OpacityChoice,
     #[serde(default)]
     pub atmosphere: AtmosphereChoice,
+    /// Thermal-neutrino losses (plan 9.6), off by default.
+    #[serde(default)]
+    pub neutrinos: bool,
 }
 
 impl PhysicsOptions {
@@ -173,6 +176,18 @@ impl PhysicsOptions {
     /// Every upgrade of stage 4 on: degenerate, ionising EOS with pressure
     /// ionisation and H₂, opacity tables, Krishna Swamy atmosphere.
     pub fn all_upgrades() -> Self {
-        Self { eos: EosChoice::Full, opacity: OpacityChoice::Tables, atmosphere: AtmosphereChoice::KrishnaSwamy }
+        Self {
+            eos: EosChoice::Full,
+            opacity: OpacityChoice::Tables,
+            atmosphere: AtmosphereChoice::KrishnaSwamy,
+            neutrinos: false,
+        }
+    }
+
+    /// The red-giant physics of stage 5: every upgrade of stage 4 (the opacity
+    /// tables include electron conduction) plus thermal neutrinos. With it,
+    /// evolution runs follow a degenerate helium core up to helium ignition.
+    pub fn red_giant() -> Self {
+        Self { neutrinos: true, ..Self::all_upgrades() }
     }
 }

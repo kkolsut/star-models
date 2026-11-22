@@ -14,7 +14,7 @@ use stellar_core::{
 };
 
 fn options(atmosphere: AtmosphereChoice, eos: EosChoice, opacity: OpacityChoice) -> PhysicsOptions {
-    PhysicsOptions { eos, opacity, atmosphere }
+    PhysicsOptions { eos, opacity, atmosphere, neutrinos: false }
 }
 
 fn sequence(physics: &Physics, masses: &[f64]) -> Vec<StarModel> {

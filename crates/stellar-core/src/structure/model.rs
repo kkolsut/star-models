@@ -133,6 +133,10 @@ pub struct Profile {
     #[serde(default)]
     pub eps_ca: Vec<f64>,
     pub eps: Vec<f64>,
+    /// Thermal-neutrino loss ε_ν [erg g⁻¹ s⁻¹] (plan 9.6); empty in older saved
+    /// models (read as 0).
+    #[serde(default)]
+    pub eps_nu: Vec<f64>,
     /// Gravitational energy release ε_grav = −T ds/dt [erg g⁻¹ s⁻¹] (0 on the ZAMS).
     pub eps_grav: Vec<f64>,
     pub nabla_rad: Vec<f64>,
@@ -224,6 +228,11 @@ impl Profile {
         (self.x_c.get(k).copied().unwrap_or(0.0), self.x_o.get(k).copied().unwrap_or(0.0))
     }
 
+    /// Thermal-neutrino loss at point `k` (0 if not stored).
+    pub fn eps_nu_at(&self, k: usize) -> f64 {
+        self.eps_nu.get(k).copied().unwrap_or(0.0)
+    }
+
     /// ¹²C(α,γ)¹⁶O rate at point `k` (0 if not stored).
     pub fn eps_ca_at(&self, k: usize) -> f64 {
         self.eps_ca.get(k).copied().unwrap_or(0.0)
@@ -299,6 +308,9 @@ pub struct RunTotals {
     /// ∫∫ ε_nuc dm dt over the structure models [erg] (end-of-step values, as
     /// in the implicit structure step).
     pub nuc_dt: f64,
+    /// ∫∫ ε_ν dm dt, thermal neutrinos [erg] (plan 9.6).
+    #[serde(default)]
+    pub nu_dt: f64,
     /// E_int + E_grav of the first model [erg].
     pub e_start: f64,
     /// Composition term omitted from ε_grav (D17): Σ ∫ Δh|_{P,T} dm over the
@@ -343,7 +355,7 @@ impl RunTotals {
 /// Total-energy check of an evolution run up to a model.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EnergyCheck {
-    /// (∫L dt − ∫∫ε_nuc dm dt + Δ(E_int + E_grav) + E_wind) / ∫L dt, E_wind being
+    /// (∫L dt − ∫∫(ε_nuc − ε_ν) dm dt + Δ(E_int + E_grav) + E_wind) / ∫L dt, E_wind being
     /// the energy of the layers removed by the wind (0 without a wind).
     pub residual: f64,
     /// Part of the residual from the composition term omitted from ε_grav (D17).
@@ -445,6 +457,10 @@ pub struct Globals {
     /// central point mass [erg s⁻¹].
     #[serde(default)]
     pub e_nuc: f64,
+    /// Thermal-neutrino luminosity L_ν = ∫ε_ν dm, same quadrature as `e_nuc`
+    /// [erg s⁻¹] (plan 9.6).
+    #[serde(default)]
+    pub e_nu: f64,
     /// Thermal energy E_int = ∫u dm [erg].
     #[serde(default)]
     pub e_int: f64,
@@ -504,7 +520,7 @@ pub struct Globals {
     pub frac_ca: f64,
     /// Virial check: ∫3P/ρ dm / ∫G m/r dm (should be ≈ 1).
     pub virial_ratio: f64,
-    /// Energy check: (Σ Δm (ε_nuc + ε_grav) + L₀) / L_surface with the solver's midpoint rule (≈ 1).
+    /// Energy check: (Σ Δm (ε_nuc − ε_ν + ε_grav) + L₀) / L_surface with the solver's midpoint rule (≈ 1).
     /// This is a discretisation consistency check: it integrates the same
     /// difference equation the solver satisfies, so it holds by construction
     /// for a converged model. It is not an independent energy-conservation test.
@@ -563,7 +579,7 @@ impl Globals {
             return None;
         }
         let delta_e = self.e_int + self.e_grav - run.e_start;
-        let residual = (run.l_dt - run.nuc_dt + delta_e + run.wind_energy) / run.l_dt;
+        let residual = (run.l_dt - run.nuc_dt + run.nu_dt + delta_e + run.wind_energy) / run.l_dt;
         let composition = run.comp_term / run.l_dt;
         Some(EnergyCheck {
             residual,
@@ -668,6 +684,7 @@ pub(crate) fn build_model(
         pr.eps_3a.push(s.nuc.triple_alpha);
         pr.eps_ca.push(s.nuc.c_alpha);
         pr.eps.push(s.eps());
+        pr.eps_nu.push(s.eps_nu());
         pr.eps_grav.push(problem.eps_grav_at(k, &y[k * NVAR..(k + 1) * NVAR]));
         pr.nabla_rad.push(s.nabla_rad);
         pr.nabla_ad.push(s.eos.nabla_ad);
@@ -768,11 +785,12 @@ pub(crate) fn build_model(
     // Energy generated, with the solver's own midpoint rule: this verifies
     // that the converged solution conserves energy globally. (A point-based
     // quadrature would mostly measure how well thin burning shells are sampled.)
-    let (mut e_nuc_mid, mut e_grav) = (0.0, 0.0);
+    let (mut e_nuc_mid, mut e_nu_mid, mut e_grav) = (0.0, 0.0, 0.0);
     for k in 0..n - 1 {
         let (s, eg) = problem.interval_state(k, &y[k * NVAR..(k + 1) * NVAR], &y[(k + 1) * NVAR..(k + 2) * NVAR]);
         let dm = problem.m[k + 1] - problem.m[k];
         e_nuc_mid += dm * s.eps();
+        e_nu_mid += dm * s.eps_nu();
         e_grav += dm * eg;
     }
     let thermal = trap(&|k| 3.0 * pr.p[k] / pr.rho[k]);
@@ -782,6 +800,7 @@ pub(crate) fn build_model(
     let e_int = trap(&|k| u[k]) + u[0] * pr.m[0];
     let e_grav_total = -grav - 0.6 * G * pr.m[0] * pr.m[0] / pr.r[0];
     let e_nuc = e_nuc_mid + pr.eps[0] * pr.m[0];
+    let e_nu = e_nu_mid + pr.eps_nu[0] * pr.m[0];
     let screening = screening_diagnostic(problem.physics, &problem.comp, &pr, [e_pp, e_cno, e_3a, e_ca]);
 
     // Hydrogen-exhausted core: contiguous points from the centre with X < 10⁻³.
@@ -806,6 +825,7 @@ pub(crate) fn build_model(
         g_cavities,
         frac_grav: e_grav / lum,
         e_nuc,
+        e_nu,
         e_int,
         e_grav: e_grav_total,
         grav_redshift_m_s: grav_redshift_m_s(mass, radius),
@@ -833,7 +853,7 @@ pub(crate) fn build_model(
         frac_3a: e_3a / e_tot,
         frac_ca: e_ca / e_tot,
         virial_ratio: thermal / grav,
-        energy_ratio: (e_nuc_mid + e_grav + pr.l[0]) / lum,
+        energy_ratio: (e_nuc_mid - e_nu_mid + e_grav + pr.l[0]) / lum,
         newton_iterations,
         max_correction,
         residuals,

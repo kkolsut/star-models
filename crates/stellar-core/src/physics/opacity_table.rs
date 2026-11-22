@@ -8,6 +8,8 @@
 //!   (Iglesias & Rogers 1996), 126 (X, Z) compositions;
 //! * low temperature, 2.70 ≤ log T ≤ 4.50: Ferguson et al. (2005), set
 //!   `f05.g93`, 155 (X, Z) compositions, molecules and grains included;
+//! * interior, carbon- and oxygen-rich, X = 0: OPAL type 2 tables `Gz*.x00`
+//!   (Iglesias & Rogers 1996), eight Z;
 //! * electron conduction: the table `condtab21wd.dat` of A. Y. Potekhin
 //!   (Cassisi et al. 2007, with the 2021 update of Cassisi et al. 2021;
 //!   reference Potekhin, Pons & Page 2015).
@@ -32,10 +34,21 @@
 //! by number (Cassisi et al. 2007, §2.2.3), interpolated in log Z_eff.
 //!
 //! Compositions outside the tables are clamped to the nearest one: X to the
-//! tabulated range at each Z, Z to at most 0.1. After helium burning the
-//! metals are mostly carbon and oxygen, which a scaled-solar table does not
-//! describe (OPAL type 2 tables would; plan 7.4 needs the composition vector
-//! of plan 9.5). [`TabulatedOpacity::composition_note`] reports the clamp.
+//! tabulated range at each Z, Z to at most 0.1. [`TabulatedOpacity::composition_note`]
+//! reports the clamp.
+//!
+//! *Carbon and oxygen from helium burning (plan 7.4b).* Where helium burning
+//! has produced carbon or oxygen (X_C, X_O of plan 9.5) and no hydrogen is
+//! left, the OPAL type 2 tables (Iglesias & Rogers 1996, C/O-enhanced, files
+//! `Gz*.x00`: X = 0, eight Z₀, 60 (X_C, X_O) tables each) are used ([`Type2Tables`]):
+//! linear in (X_C, X_O) on a triangulation of the nodes, the same C¹ cubic in
+//! ζ as the type 1 set. They take over from the type 1 tables below X = 0.01
+//! (weight 1 − smoothstep(X/0.01), [`type2_weight`]); at X_C = X_O = 0 the
+//! type 2 table at X = 0 coincides with the type 1 table, so the switch is
+//! continuous. With hydrogen left and X_C + X_O > 0 (not reached by the models:
+//! helium burns only where hydrogen is gone) the produced C and O count as
+//! metals of the type 1 tables, clamped at Z = 0.1. Only the X = 0 type 2 files
+//! are embedded (4.5 MB of the 20 MB set).
 
 use std::sync::OnceLock;
 
@@ -47,6 +60,22 @@ use crate::constants::SIGMA_SB;
 
 const OPAL_GN93: &str = include_str!("../../data/opal/GN93hz");
 const POTEKHIN: &str = include_str!("../../data/potekhin/condtab21wd.dat");
+
+/// OPAL type 2 (C/O-enhanced) tables for X = 0, one file per Z (plan 7.4b).
+const OPAL_TYPE2_X0: &[&str] = &[
+    include_str!("../../data/opal_type2/Gz000.x00"),
+    include_str!("../../data/opal_type2/Gz001.x00"),
+    include_str!("../../data/opal_type2/Gz004.x00"),
+    include_str!("../../data/opal_type2/Gz010.x00"),
+    include_str!("../../data/opal_type2/Gz020.x00"),
+    include_str!("../../data/opal_type2/Gz030.x00"),
+    include_str!("../../data/opal_type2/Gz050.x00"),
+    include_str!("../../data/opal_type2/Gz100.x00"),
+];
+
+/// Below this X the type 2 tables (X = 0) take over from the type 1 tables
+/// where carbon or oxygen has been produced: weight 1 − smoothstep(X/X_TYPE2).
+pub const X_TYPE2: f64 = 0.01;
 
 /// The Ferguson et al. (2005) files, embedded one by one.
 macro_rules! ferguson {
@@ -423,6 +452,11 @@ pub fn effective_charge(c: &Composition) -> f64 {
 }
 
 fn parse_opal(text: &str) -> Vec<KappaTable> {
+    parse_opal_headed(text).into_iter().map(|(_, t)| t).collect()
+}
+
+/// The tables of an OPAL file, each with its "TABLE #" line.
+fn parse_opal_headed(text: &str) -> Vec<(String, KappaTable)> {
     let lines: Vec<&str> = text.lines().collect();
     let mut tables = Vec::new();
     let mut k = 0;
@@ -455,13 +489,190 @@ fn parse_opal(text: &str) -> Vec<KappaTable> {
                 }
                 r += 1;
             }
-            tables.push(KappaTable::new(x, z, log_t, log_r.clone(), rows));
+            tables.push((l.to_string(), KappaTable::new(x, z, log_t, log_r.clone(), rows)));
             k = r;
         } else {
             k += 1;
         }
     }
     tables
+}
+
+/// OPAL type 2 tables of one metallicity at X = 0: log κ at nodes
+/// (X_C, X_O) of extra carbon and oxygen (beyond those in Z), on the triangle
+/// X_C + X_O ≤ 1 − Z. The nodes are triangulated and interpolated linearly
+/// (barycentric weights): exact at the nodes, continuous in composition (which
+/// is not a solver unknown), and bicubic C¹ in (log T, log R) as each table.
+///
+/// *Triangulation.* "Rows" are the X_O values with more than one node (0,
+/// 0.01, 0.03, 0.1, 0.2, 0.4, 0.6), each running from X_C = 0 to the diagonal
+/// X_C + X_O = 1 − Z; the other nodes lie on the diagonal. The strip between
+/// two consecutive rows (with the diagonal nodes between them), and the
+/// triangle above the last row (diagonal nodes up to pure oxygen), are convex
+/// polygons bounded by two chains monotone in X_C, triangulated by merging the
+/// chains in X_C.
+#[derive(Clone, Debug)]
+pub struct Type2Set {
+    pub z: f64,
+    /// 1 − X − Z of the file (X = 0).
+    pub s: f64,
+    /// (X_C, X_O) of each node and its table.
+    pub nodes: Vec<(f64, f64)>,
+    pub tables: Vec<KappaTable>,
+    /// Triangles as node indices.
+    pub triangles: Vec<[usize; 3]>,
+}
+
+impl Type2Set {
+    fn parse(text: &str) -> Self {
+        let mut nodes = Vec::new();
+        let mut tables = Vec::new();
+        let mut z = f64::NAN;
+        for (head, t) in parse_opal_headed(text) {
+            assert!(field(&head, "X=").abs() < 1e-9, "type 2 file with X > 0");
+            z = field(&head, " Z=");
+            let node = (field(&head, "dXc="), field(&head, "dXo="));
+            // For Z = 0 two diagonal tables repeat the ends of rows: keep one.
+            if nodes.iter().any(|n: &(f64, f64)| (n.0 - node.0).abs() < 1e-9 && (n.1 - node.1).abs() < 1e-9) {
+                continue;
+            }
+            nodes.push(node);
+            tables.push(t);
+        }
+        let s = 1.0 - z;
+        let triangles = triangulate(&nodes, s);
+        Self { z, s, nodes, tables, triangles }
+    }
+
+    /// Barycentric weights of (X_C, X_O), clamped into the triangle (scaled
+    /// onto the diagonal if X_C + X_O > 1 − Z).
+    pub fn weights(&self, xc: f64, xo: f64) -> [(usize, f64); 3] {
+        let (mut c, mut o) = (xc.max(0.0), xo.max(0.0));
+        if c + o > self.s {
+            let f = self.s / (c + o);
+            c *= f;
+            o *= f;
+        }
+        let mut best = ([(0, 1.0), (0, 0.0), (0, 0.0)], f64::NEG_INFINITY);
+        for tri in &self.triangles {
+            let [a, b, d] = tri.map(|i| self.nodes[i]);
+            let det = (b.1 - d.1) * (a.0 - d.0) + (d.0 - b.0) * (a.1 - d.1);
+            let l1 = ((b.1 - d.1) * (c - d.0) + (d.0 - b.0) * (o - d.1)) / det;
+            let l2 = ((d.1 - a.1) * (c - d.0) + (a.0 - d.0) * (o - d.1)) / det;
+            let l3 = 1.0 - l1 - l2;
+            let worst = l1.min(l2).min(l3);
+            if worst >= -1e-12 {
+                return [(tri[0], l1), (tri[1], l2), (tri[2], l3)];
+            }
+            if worst > best.1 {
+                best = ([(tri[0], l1), (tri[1], l2), (tri[2], l3)], worst);
+            }
+        }
+        // Rounding at the edge of the domain: the closest triangle, weights
+        // clipped and renormalised.
+        let mut w = best.0.map(|(i, l)| (i, l.max(0.0)));
+        let sum: f64 = w.iter().map(|p| p.1).sum();
+        w.iter_mut().for_each(|p| p.1 /= sum);
+        w
+    }
+
+    /// log κ and table weight at (X_C, X_O, log T, log R).
+    pub fn eval(&self, xc: f64, xo: f64, lt: f64, lr: f64) -> (f64, f64) {
+        let (mut f, mut w) = (0.0, 0.0);
+        for (i, l) in self.weights(xc, xo) {
+            if l != 0.0 {
+                let (fi, wi) = self.tables[i].eval(lt, lr);
+                f += l * fi;
+                w += l * wi;
+            }
+        }
+        (f, w)
+    }
+}
+
+/// Triangulation of the type 2 nodes (see [`Type2Set`]).
+fn triangulate(nodes: &[(f64, f64)], s: f64) -> Vec<[usize; 3]> {
+    let eq = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    let mut rows: Vec<f64> = Vec::new();
+    for &(_, o) in nodes {
+        if nodes.iter().filter(|n| eq(n.1, o)).count() > 1 && !rows.iter().any(|r| eq(*r, o)) {
+            rows.push(o);
+        }
+    }
+    rows.sort_by(f64::total_cmp);
+    let row = |o: f64| -> Vec<usize> {
+        let mut v: Vec<usize> = (0..nodes.len()).filter(|&i| eq(nodes[i].1, o)).collect();
+        v.sort_by(|&a, &b| nodes[a].0.total_cmp(&nodes[b].0));
+        v
+    };
+    let diagonal_between = |lo: f64, hi: f64| -> Vec<usize> {
+        let mut v: Vec<usize> = (0..nodes.len())
+            .filter(|&i| {
+                let (c, o) = nodes[i];
+                o > lo + 1e-9 && o < hi - 1e-9 && !rows.iter().any(|r| eq(*r, o)) && eq(c + o, s)
+            })
+            .collect();
+        v.sort_by(|&a, &b| nodes[a].0.total_cmp(&nodes[b].0));
+        v
+    };
+    let mut tris = Vec::new();
+    // Merge two chains, both increasing in X_C and starting at X_C = 0.
+    let mut zip = |bottom: Vec<usize>, top: Vec<usize>| {
+        let (mut i, mut j) = (0, 0);
+        while i + 1 < bottom.len() || j + 1 < top.len() {
+            let advance_bottom = if i + 1 >= bottom.len() {
+                false
+            } else if j + 1 >= top.len() {
+                true
+            } else {
+                nodes[bottom[i + 1]].0 <= nodes[top[j + 1]].0
+            };
+            if advance_bottom {
+                tris.push([bottom[i], bottom[i + 1], top[j]]);
+                i += 1;
+            } else {
+                tris.push([bottom[i], top[j + 1], top[j]]);
+                j += 1;
+            }
+        }
+    };
+    for k in 0..rows.len() {
+        let bottom = row(rows[k]);
+        let hi = rows.get(k + 1).copied().unwrap_or(f64::INFINITY);
+        let mut top = if k + 1 < rows.len() { row(hi) } else { Vec::new() };
+        top.extend(diagonal_between(rows[k], hi));
+        top.sort_by(|&a, &b| nodes[a].0.total_cmp(&nodes[b].0));
+        zip(bottom, top);
+    }
+    tris
+}
+
+/// The type 2 sets for all metallicities, interpolated in ζ = ln(Z + Z_OFFSET).
+#[derive(Clone, Debug)]
+pub struct Type2Tables {
+    zeta: Vec<f64>,
+    pub sets: Vec<Type2Set>,
+}
+
+impl Type2Tables {
+    fn new(mut sets: Vec<Type2Set>) -> Self {
+        sets.sort_by(|a, b| a.z.total_cmp(&b.z));
+        let zeta = sets.iter().map(|t| (t.z + Z_OFFSET).ln()).collect();
+        Self { zeta, sets }
+    }
+
+    /// log κ and table weight at X = 0 for Z₀ (clamped to the tables), extra
+    /// carbon X_C and oxygen X_O.
+    pub fn eval(&self, z: f64, xc: f64, xo: f64, lt: f64, lr: f64) -> (f64, f64) {
+        let zeta = (z.clamp(0.0, Z_MAX) + Z_OFFSET).ln().clamp(self.zeta[0], *self.zeta.last().unwrap());
+        let (mut f, mut w) = (0.0, 0.0);
+        for (iz, wz) in hermite_weights(&self.zeta, zeta) {
+            let (fi, wi) = self.sets[iz].eval(xc, xo, lt, lr);
+            f += wz * fi;
+            w += wz * wi;
+        }
+        (f, w.clamp(0.0, 1.0))
+    }
 }
 
 fn field(line: &str, key: &str) -> f64 {
@@ -503,6 +714,8 @@ fn parse_ferguson(text: &str) -> KappaTable {
 #[derive(Debug)]
 pub struct OpacityData {
     pub opal: TableSet,
+    /// OPAL type 2 tables at X = 0 (plan 7.4b).
+    pub opal_type2: Type2Tables,
     pub low_t: TableSet,
     pub conduction: ConductionTable,
 }
@@ -513,6 +726,7 @@ static DATA: OnceLock<OpacityData> = OnceLock::new();
 pub fn data() -> &'static OpacityData {
     DATA.get_or_init(|| OpacityData {
         opal: TableSet::new(parse_opal(OPAL_GN93)),
+        opal_type2: Type2Tables::new(OPAL_TYPE2_X0.iter().map(|t| Type2Set::parse(t)).collect()),
         low_t: TableSet::new(FERGUSON_GN93.iter().map(|t| parse_ferguson(t)).collect()),
         conduction: ConductionTable::parse(POTEKHIN),
     })
@@ -543,6 +757,16 @@ pub struct KappaParts {
     pub table_weight: f64,
     /// Weight of the OPAL set in the blend with the low-temperature set.
     pub opal_weight: f64,
+    /// Weight of the type 2 (C/O) tables within the OPAL part.
+    pub type2_weight: f64,
+}
+
+/// Weight of the OPAL type 2 tables (X = 0) against the type 1 tables: 1 −
+/// smoothstep(X / [`X_TYPE2`]) where helium burning has produced carbon or
+/// oxygen, 0 otherwise. Without produced C and O the type 2 table at X = 0
+/// coincides with the type 1 table, so the switch is continuous.
+pub fn type2_weight(c: &Composition) -> f64 {
+    if c.x_c + c.x_o > 0.0 { 1.0 - smoothstep(c.x / X_TYPE2) } else { 0.0 }
 }
 
 impl TabulatedOpacity {
@@ -553,7 +777,13 @@ impl TabulatedOpacity {
         let wo = smoothstep((lt - BLEND_LOG_T.0) / (BLEND_LOG_T.1 - BLEND_LOG_T.0));
         let (mut lk, mut w) = (0.0, 0.0);
         if wo > 0.0 {
-            let (f, wt) = d.opal.eval(c.x, c.z_all(), lt, lr);
+            let (mut f, mut wt) = d.opal.eval(c.x, c.z_all(), lt, lr);
+            let w2 = type2_weight(c);
+            if w2 > 0.0 {
+                let (f2, wt2) = d.opal_type2.eval(c.z, c.x_c, c.x_o, lt, lr);
+                f = (1.0 - w2) * f + w2 * f2;
+                wt = (1.0 - w2) * wt + w2 * wt2;
+            }
             lk += wo * f;
             w += wo * wt;
         }
@@ -569,7 +799,7 @@ impl TabulatedOpacity {
             10f64.powf(w * lk + (1.0 - w) * la)
         };
         let conductive = if self.conduction { d.conduction.kappa(effective_charge(c), rho, t) } else { f64::INFINITY };
-        KappaParts { radiative, conductive, table_weight: w, opal_weight: wo }
+        KappaParts { radiative, conductive, table_weight: w, opal_weight: wo, type2_weight: type2_weight(c) }
     }
 
     /// Note for the app when the composition lies outside the tables (X or Z
@@ -577,10 +807,12 @@ impl TabulatedOpacity {
     pub fn composition_note(c: &Composition) -> Option<&'static str> {
         let d = data();
         let z = c.z_all();
-        if z > Z_MAX + 1e-12 {
+        if type2_weight(c) >= 1.0 && c.z <= Z_MAX + 1e-12 {
+            None
+        } else if z > Z_MAX + 1e-12 {
             Some(
-                "Z above 0.1 (carbon and oxygen from helium burning): opacity taken from the Z = 0.1 \
-                 scaled-solar tables; results qualitative (type 2 C/O tables not used)",
+                "Z above 0.1 with hydrogen left (X > 0.01): opacity taken from the Z = 0.1 scaled-solar \
+                 tables (the C/O-rich type 2 tables are used for X = 0 only); results qualitative",
             )
         } else if !d.opal.covers(c.x, z) || !d.low_t.covers(c.x, z) {
             Some("composition outside the opacity tables: clamped to the nearest tabulated X, Z")
@@ -602,6 +834,10 @@ impl Opacity for TabulatedOpacity {
     fn kappa(&self, rho: f64, t: f64, c: &Composition) -> f64 {
         let p = self.parts(rho, t, c);
         if p.conductive.is_finite() { 1.0 / (1.0 / p.radiative + 1.0 / p.conductive) } else { p.radiative }
+    }
+
+    fn conduction(&self) -> bool {
+        self.conduction
     }
 }
 
@@ -739,5 +975,88 @@ mod tests {
         let (a, _) = d.opal.eval(0.0, 0.5, 7.0, -3.0);
         let (b, _) = d.opal.eval(0.0, 0.1, 7.0, -3.0);
         assert_eq!(a, b);
+    }
+
+    /// Plan 7.4b: the type 2 files parse (60 tables each at X = 0), their
+    /// triangulation covers the triangle X_C + X_O ≤ 1 − Z exactly once, and
+    /// every node is reproduced.
+    #[test]
+    fn type2_tables_and_triangulation() {
+        let d = data();
+        assert_eq!(d.opal_type2.sets.len(), 8);
+        for set in &d.opal_type2.sets {
+            // 60 tables per file; for Z = 0 the diagonal tables (0.6, 0.4) and
+            // (0.4, 0.6) repeat the ends of the rows X_O = 0.4 and 0.6.
+            assert_eq!(set.tables.len(), if set.z == 0.0 { 58 } else { 60 }, "Z = {}", set.z);
+            let area: f64 = set
+                .triangles
+                .iter()
+                .map(|t| {
+                    let [a, b, c] = t.map(|i| set.nodes[i]);
+                    0.5 * ((b.0 - a.0) * (c.1 - a.1) - (c.0 - a.0) * (b.1 - a.1)).abs()
+                })
+                .sum();
+            assert!((area / (0.5 * set.s * set.s) - 1.0).abs() < 1e-9, "Z = {}: area {area}", set.z);
+            for (k, &(c, o)) in set.nodes.iter().enumerate() {
+                let w = set.weights(c, o);
+                let wk: f64 = w.iter().filter(|p| p.0 == k).map(|p| p.1).sum();
+                assert!((wk - 1.0).abs() < 1e-9, "Z = {}, node ({c}, {o}): {w:?}", set.z);
+            }
+            // Weights are a partition of unity and non-negative inside.
+            for (c, o) in [(0.05, 0.05), (0.3, 0.5), (0.5, 0.3), (0.15, 0.7), (0.0, 0.9)] {
+                let w = set.weights(c, o);
+                assert!((w.iter().map(|p| p.1).sum::<f64>() - 1.0).abs() < 1e-12);
+                assert!(w.iter().all(|p| p.1 >= -1e-12), "{w:?}");
+            }
+        }
+    }
+
+    /// Plan 7.4b: without produced C and O the type 2 table at X = 0 is the
+    /// type 1 table (same Z): log κ agrees to 0.01 dex across the interior,
+    /// so switching to type 2 as X → 0 is continuous.
+    #[test]
+    fn type2_continuous_with_type1() {
+        let d = data();
+        let mut worst: f64 = 0.0;
+        for z in [0.001, 0.02, 0.05] {
+            for (lt, lr) in [(7.0, -3.0), (7.5, -2.0), (8.0, -1.0), (6.0, -4.0), (5.0, -3.5)] {
+                let (k1, _) = d.opal.eval(0.0, z, lt, lr);
+                let (k2, _) = d.opal_type2.eval(z, 0.0, 0.0, lt, lr);
+                worst = worst.max((k2 - k1).abs());
+            }
+        }
+        assert!(worst < 0.01, "{worst}");
+        // The blend weight: 0 without C/O, 1 at X = 0 with C/O, 0 above X = 0.01.
+        let he = Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0 };
+        assert_eq!(type2_weight(&he), 0.0);
+        let burnt = Composition { y: 0.48, x_c: 0.3, x_o: 0.2, ..he };
+        assert_eq!(type2_weight(&burnt), 1.0);
+        assert_eq!(type2_weight(&Composition { x: 0.02, ..burnt }), 0.0);
+        assert!(TabulatedOpacity::composition_note(&burnt).is_none());
+        // A trace of carbon changes κ continuously.
+        let o = TabulatedOpacity::default();
+        let k0 = o.parts(1e4, 1.5e8, &he).radiative;
+        let k1 = o.parts(1e4, 1.5e8, &Composition { y: 0.98 - 1e-9, x_c: 1e-9, ..he }).radiative;
+        assert!((k1 / k0 - 1.0).abs() < 0.025, "{k1} vs {k0}");
+    }
+
+    /// Plan 7.4b: a helium-burning core (X = 0, Z = 0.02, X_C = 0.3, X_O = 0.5,
+    /// ρ = 10⁴, T = 1.5×10⁸ K): type 2 tables against the former clamp to the
+    /// Z = 0.1 scaled-solar table. Reported; carbon and oxygen add free-free and
+    /// bound-free opacity, so κ_rad is above the pure-helium value.
+    #[test]
+    fn helium_burning_core_with_type2() {
+        let d = data();
+        let c = Composition { x: 0.0, y: 0.18, z: 0.02, x_cno: 0.314, x_c: 0.3, x_o: 0.5 };
+        let (lt, lr) = (1.5e8f64.log10(), 4.0 - 3.0 * (1.5e8f64.log10() - 6.0));
+        let (k2, w2) = d.opal_type2.eval(c.z, c.x_c, c.x_o, lt, lr);
+        let (k1, _) = d.opal.eval(0.0, c.z_all(), lt, lr);
+        let (khe, _) = d.opal.eval(0.0, 0.02, lt, lr);
+        eprintln!("He-burning core: log κ type 2 {k2:.4}, clamped type 1 {k1:.4}, pure He {khe:.4}");
+        assert!(w2 > 0.99 && k2.is_finite());
+        assert!(k2 > khe);
+        let parts = TabulatedOpacity::default().parts(1e4, 1.5e8, &c);
+        assert_eq!(parts.type2_weight, 1.0);
+        assert!((parts.radiative.log10() - k2).abs() < 1e-9);
     }
 }

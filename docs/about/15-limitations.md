@@ -59,7 +59,7 @@ equations are solved accurately. They say nothing about how realistic the physic
   calibrated on low-mass red giants, which this model does not reach. No Wolf–Rayet,
   luminous-blue-variable or dust-driven winds.
 * **Not included:** diffusive (exponential) overshoot, envelope overshoot, semiconvection, rotational
-  mixing, neutrino losses.
+  mixing.
 * **Pulsation:** the period is computed, but driving is not. The instability strip is an empirical band,
   so stars are flagged by position, not by a stability analysis.
 
@@ -69,7 +69,7 @@ equations are solved accurately. They say nothing about how realistic the physic
 * Electron degeneracy and Coulomb interactions, which matter below about 0.4 M☉.
 * Tabulated opacities (OPAL/OP, low-temperature molecular tables) and detailed model atmospheres; a grey
   Eddington atmosphere is used instead.
-* Neutrino losses, rotation in the structure, magnetic fields, element diffusion and non-radial
+* Rotation in the structure, magnetic fields, element diffusion and non-radial
   oscillation modes. The 3D view can draw a rotating star (Roche shape, gravity darkening), but the
   interior is not recomputed.
 * Very massive stars (above about 50 M☉) approach the Eddington limit, where this simple treatment
@@ -78,9 +78,12 @@ equations are solved accurately. They say nothing about how realistic the physic
   $`GM/(Rc^2) \approx 2\times10^{-6}`$ for the Sun and $`1.2\times10^{-5}`$ for 60 M☉, below the
   discretisation error. The gravitational redshift of the surface light is reported as an output
   (636 m/s for 1 M☉ at 1 R☉).
-* Helium ignition. Screening covers all regimes (Chugunov & DeWitt), but thermal-neutrino losses are
-  missing, so runs with Fermi–Dirac electrons still stop when the core becomes degenerate; each model
-  reports its largest screening exponent and warns above 0.3.
+* The helium flash. With the full red-giant physics (Physics › Red giants, CLI `--red-giant`:
+  Fermi–Dirac EOS, conduction, thermal neutrinos, all-regime screening) "as far as possible" runs climb
+  the red-giant branch and stop at helium ignition in the degenerate core ($`L_{\mathrm{He}} \ge 10`$
+  L☉ with $`\eta_c > 1`$); with any piece missing they stop when the core becomes degenerate
+  ($`\eta_c > 1`$). The flash itself, and the core mass and luminosity at the tip as quantitative
+  predictions, are not validated (open item 5.V: a full run takes many hours with the Fermi–Dirac EOS).
 
 ## Planned
 

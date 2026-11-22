@@ -465,6 +465,7 @@ mod tests {
             opacity: Box::new(ConstKappa(k)),
             nuclear: Box::new(AnalyticNuclear::default()),
             atmosphere: Atmosphere::GreyClosedForm,
+            neutrinos: false,
         }
     }
 

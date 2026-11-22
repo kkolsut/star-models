@@ -85,6 +85,14 @@ struct Args {
     /// Atmosphere: grey (Eddington, one κ), integrated (grey, integrated with convection) or krishna-swamy
     #[arg(long, default_value = "grey")]
     atmosphere: String,
+    /// Thermal-neutrino losses (Itoh et al. 1996: pair, photo, plasma, bremsstrahlung)
+    #[arg(long)]
+    neutrinos: bool,
+    /// The red-giant physics: full EOS, opacity tables with conduction, Krishna Swamy atmosphere and
+    /// thermal neutrinos (overrides --eos, --opacity, --atmosphere, --neutrinos). "As far as possible"
+    /// runs then follow a degenerate core up to helium ignition
+    #[arg(long)]
+    red_giant: bool,
     /// Print every Newton iteration
     #[arg(short, long)]
     verbose: bool,
@@ -92,6 +100,9 @@ struct Args {
 
 /// Physics options from the command line.
 fn physics_options(args: &Args) -> Result<PhysicsOptions> {
+    if args.red_giant {
+        return Ok(PhysicsOptions::red_giant());
+    }
     let keys = |all: &[&str]| all.join(", ");
     Ok(PhysicsOptions {
         eos: EosChoice::from_key(&args.eos)
@@ -101,6 +112,7 @@ fn physics_options(args: &Args) -> Result<PhysicsOptions> {
         atmosphere: AtmosphereChoice::from_key(&args.atmosphere).with_context(|| {
             format!("--atmosphere must be one of {}", keys(&AtmosphereChoice::ALL.map(|c| c.key())))
         })?,
+        neutrinos: args.neutrinos,
     })
 }
 

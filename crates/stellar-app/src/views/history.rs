@@ -482,6 +482,7 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut HistoryState) -> Opt
                     Curve { name: "CNO cycle", slot: 1, get: |t| Some(t.l_cno) },
                     Curve { name: "triple-α", slot: 2, get: |t| Some(t.l_3a) },
                     Curve { name: "gravitational (contraction > 0)", slot: 3, get: |t| Some(t.l_grav) },
+                    Curve { name: "thermal neutrinos (loss)", slot: 4, get: |t| Some(t.l_nu) },
                 ],
                 h,
                 false,
