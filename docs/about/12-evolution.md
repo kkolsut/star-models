@@ -74,7 +74,7 @@ and every mesh point with $`r \le r_{\mathrm{ov}}`$ is mixed with the core.
 The energy equation gains the gravitational term:
 
 ```math
-\frac{dL}{dm} = \varepsilon_{\mathrm{nuc}} + \varepsilon_{\mathrm{grav}}
+\frac{dL}{dm} = \varepsilon_{\mathrm{nuc}} + \varepsilon_{\mathrm{grav}} - \varepsilon_\nu
 ```
 
 ```math
@@ -178,7 +178,7 @@ the change of the star's thermal and gravitational energy. $`u`$ is the thermal 
 mass and nuclear binding energy enter only through $`\varepsilon_{\mathrm{nuc}}`$.
 
 ```math
-\mathcal{R} = \frac{\int L\,dt - \int\!\!\int\varepsilon_{\mathrm{nuc}}\,dm\,dt + \Delta(E_{\mathrm{int}} + E_{\mathrm{grav}})}{\int L\,dt}, \qquad E_{\mathrm{int}} = \int u\,dm, \qquad E_{\mathrm{grav}} = -\int \frac{G m}{r}\,dm
+\mathcal{R} = \frac{\int L\,dt - \int\!\!\int(\varepsilon_{\mathrm{nuc}} - \varepsilon_\nu)\,dm\,dt + \Delta(E_{\mathrm{int}} + E_{\mathrm{grav}})}{\int L\,dt}, \qquad E_{\mathrm{int}} = \int u\,dm, \qquad E_{\mathrm{grav}} = -\int \frac{G m}{r}\,dm
 ```
 
 The residual has two parts, reported separately:
@@ -197,7 +197,7 @@ With a wind, the gas removed carries off its thermal and gravitational energy, $
 (negative: the star loses bound gas). It is reported as a third part:
 
 ```math
-E_{\mathrm{wind}} = \sum_{\mathrm{steps}} \int_{M_{\mathrm{new}}}^{M_{\mathrm{old}}} \left(u - \frac{G m}{r}\right) dm, \qquad \mathcal{R} = \frac{\int L\,dt - \int\!\!\int\varepsilon_{\mathrm{nuc}}\,dm\,dt + \Delta(E_{\mathrm{int}} + E_{\mathrm{grav}}) + E_{\mathrm{wind}}}{\int L\,dt}
+E_{\mathrm{wind}} = \sum_{\mathrm{steps}} \int_{M_{\mathrm{new}}}^{M_{\mathrm{old}}} \left(u - \frac{G m}{r}\right) dm, \qquad \mathcal{R} = \frac{\int L\,dt - \int\!\!\int(\varepsilon_{\mathrm{nuc}} - \varepsilon_\nu)\,dm\,dt + \Delta(E_{\mathrm{int}} + E_{\mathrm{grav}}) + E_{\mathrm{wind}}}{\int L\,dt}
 ```
 
 For 60 M☉ to the end of the main sequence $`E_{\mathrm{wind}}/\int L\,dt = -5.0\times10^{-4}`$, and the

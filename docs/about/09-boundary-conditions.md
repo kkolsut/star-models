@@ -6,7 +6,7 @@ The equations are singular at $`m = 0`$. The first mesh point therefore sits at 
 uses the leading terms of the series expansion about the centre:
 
 ```math
-r_0 = \left(\frac{3\, m_0}{4\pi\, \rho_0}\right)^{1/3}, \qquad L_0 = \varepsilon_0\, m_0, \qquad m_0 = 10^{-6} M
+r_0 = \left(\frac{3\, m_0}{4\pi\, \rho_0}\right)^{1/3}, \qquad L_0 = (\varepsilon_0 - \varepsilon_{\nu,0})\, m_0, \qquad m_0 = 10^{-6} M
 ```
 
 ## Surface: grey Eddington atmosphere
