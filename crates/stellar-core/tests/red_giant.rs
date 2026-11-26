@@ -58,8 +58,8 @@ fn red_giant_preset() {
 }
 
 /// Plan 5.V: a 1 M☉ star with the red-giant physics from the ZAMS up the
-/// red-giant branch to helium ignition. Expensive (the Fermi–Dirac EOS):
-/// hours. Run with
+/// red-giant branch to helium ignition. Expensive (the Fermi–Dirac EOS): many
+/// hours, up to `max_steps` models; prints one line per model. Run with
 /// `cargo test --release -p stellar-core --test red_giant -- --ignored --nocapture`.
 ///
 /// Checks: the run stops at helium ignition in the degenerate core; the
@@ -82,7 +82,24 @@ fn one_solar_mass_to_the_helium_flash() {
     let mut evo = Evolution::new(zams, opts);
     let reason = loop {
         match evo.step(&physics, &mut NoControl).unwrap() {
-            EvolutionStep::Advanced { .. } => {}
+            EvolutionStep::Advanced { dt_yr, .. } => {
+                // Progress, one line per model (visible with --nocapture).
+                let g = &evo.model.globals;
+                eprintln!(
+                    "{:5} age {:.4} Gyr dt {:.2e} yr {:?} L {:.3e} Teff {:.0} Xc {:.2e} Mc {:.4} eta_c {:.2} L_He {:.2e} N {}",
+                    evo.steps,
+                    g.age_yr / 1e9,
+                    dt_yr,
+                    g.phase,
+                    g.luminosity,
+                    g.teff,
+                    g.x_c,
+                    g.he_core_q * g.mass,
+                    g.eta_c,
+                    helium_luminosity_lsun(&evo.model),
+                    evo.model.profile.len()
+                );
+            }
             EvolutionStep::Finished(r) => break r,
         }
     };
