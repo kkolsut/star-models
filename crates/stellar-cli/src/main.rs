@@ -76,7 +76,8 @@ struct Args {
     #[arg(long)]
     track: Option<String>,
     /// Equation of state: ideal, degenerate (Fermi–Dirac, fully ionised), ionisation (+ H/He
-    /// ionisation, no pressure ionisation), full (+ Pols pressure ionisation and H₂), paczynski (comparison only)
+    /// ionisation, no pressure ionisation), full (+ Pols pressure ionisation and H₂), paczynski (comparison only).
+    /// degenerate, ionisation and full use Fermi–Dirac electrons and need a lot of computing power
     #[arg(long, default_value = "ideal")]
     eos: String,
     /// Opacity: analytic (Kramers + H⁻ + e⁻ scattering) or tables (OPAL GN93 + Ferguson et al. 2005, Potekhin conduction)
@@ -90,7 +91,8 @@ struct Args {
     neutrinos: bool,
     /// The red-giant physics: full EOS, opacity tables with conduction, Krishna Swamy atmosphere and
     /// thermal neutrinos (overrides --eos, --opacity, --atmosphere, --neutrinos). "As far as possible"
-    /// runs then follow a degenerate core up to helium ignition
+    /// runs then follow a degenerate core up to helium ignition. Uses the Fermi–Dirac EOS: very slow
+    /// (hours to days for a run to helium ignition)
     #[arg(long)]
     red_giant: bool,
     /// Print every Newton iteration
@@ -281,7 +283,11 @@ fn print_summary(m: &StarModel) {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    let physics = Physics::from_options(&physics_options(&args)?);
+    let options = physics_options(&args)?;
+    if options.is_expensive() {
+        eprintln!("warning: {}", stellar_core::physics::options::COMPUTE_WARNING);
+    }
+    let physics = Physics::from_options(&options);
     let x = if args.helium_from_z { x_from_z(args.z) } else { args.x };
     let base = StarParams {
         mass: args.mass,

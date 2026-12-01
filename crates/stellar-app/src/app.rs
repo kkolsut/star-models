@@ -131,6 +131,9 @@ pub struct StarApp {
     /// Capture mode: evolution to run before taking screenshots, and which model to show.
     capture_evolve: Option<(StopChoice, f64, String)>,
     capture_evolve_started: bool,
+    /// Physics with the Fermi–Dirac EOS waiting for the user to confirm the
+    /// compute-cost warning before it is applied.
+    confirm_physics: Option<PhysicsOptions>,
 }
 
 impl StarApp {
@@ -234,6 +237,7 @@ impl StarApp {
                 }
             }),
             capture_evolve_started: false,
+            confirm_physics: None,
         };
         match std::env::var("STAR_MODELS_3D_FACES").as_deref() {
             Ok("hydrogen") => app.model3d.quantity = crate::views::model3d::FaceQuantity::Hydrogen,
@@ -597,11 +601,15 @@ impl StarApp {
                 ui.label("Equation of state").on_hover_text(
                     "ideal: fully ionised ideal gas + radiation. Fermi–Dirac: degenerate electrons; with ionisation \
                      of H and He, the Pols et al. (1995) pressure-ionisation term and H₂ in the full version. \
-                     Paczyński (1983) is for comparison only. The Fermi–Dirac EOSs are much slower.",
+                     Paczyński (1983) is for comparison only. The Fermi–Dirac EOSs need a lot of computing \
+                     power (asks before switching on).",
                 );
-                egui::ComboBox::from_id_salt("eos").selected_text(o.eos.label()).show_ui(ui, |ui| {
+                let eos_label = |c: EosChoice| {
+                    if c.is_fermi_dirac() { format!("{} — slow", c.label()) } else { c.label().to_owned() }
+                };
+                egui::ComboBox::from_id_salt("eos").selected_text(eos_label(o.eos)).show_ui(ui, |ui| {
                     for c in EosChoice::ALL {
-                        ui.selectable_value(&mut o.eos, c, c.label());
+                        ui.selectable_value(&mut o.eos, c, eos_label(c));
                     }
                 });
                 ui.end_row();
@@ -637,7 +645,14 @@ impl StarApp {
                 if ui.button("Analytic (default)").clicked() {
                     o = PhysicsOptions::analytic();
                 }
-                if ui.button("All upgrades").clicked() {
+                if ui
+                    .button("All upgrades")
+                    .on_hover_text(
+                        "Full Fermi–Dirac EOS, opacity tables, Krishna Swamy atmosphere. Slow: needs a lot of \
+                         computing power (asks before switching on)",
+                    )
+                    .clicked()
+                {
                     o = PhysicsOptions::all_upgrades();
                 }
                 if ui
@@ -645,8 +660,9 @@ impl StarApp {
                     .on_hover_text(
                         "All upgrades plus thermal neutrinos: the full red-giant core physics. \
                          \"As far as possible\" runs climb the red-giant branch and stop at helium \
-                         ignition in the degenerate core (L_He ≥ 10 L☉); the flash is not modelled. Slow: \
-                         about a minute per model at 400 points",
+                         ignition in the degenerate core (L_He ≥ 10 L☉); the flash is not modelled. Very slow \
+                         (Fermi–Dirac EOS): about a minute per model at 400 points, a run to helium ignition takes \
+                         many hours to days (asks before switching on)",
                     )
                     .clicked()
                 {
@@ -656,7 +672,8 @@ impl StarApp {
                     .button("Calibrated Sun")
                     .on_hover_text(
                         "All upgrades with the provisional solar calibration: Y₀ = 0.2834, Z = 0.01714 \
-                         (Z/X = 0.0245, Grevesse & Noels 1993), α_MLT = 2.020 (L☉ and R☉ at 4.57 Gyr, no diffusion)",
+                         (Z/X = 0.0245, Grevesse & Noels 1993), α_MLT = 2.020 (L☉ and R☉ at 4.57 Gyr, no diffusion). \
+                         Slow: uses the Fermi–Dirac EOS (asks before switching on)",
                     )
                     .clicked()
                 {
@@ -668,6 +685,16 @@ impl StarApp {
                     };
                 }
             });
+            if o.is_expensive() {
+                ui.label(
+                    RichText::new(
+                        "Fermi–Dirac EOS on: needs a lot of computing power (minutes per model, hours to days \
+                         for evolution runs). Choose \"Analytic (default)\" or the ideal gas to go back.",
+                    )
+                    .small()
+                    .color(Color32::from_rgb(0xd0, 0x8a, 0x2b)),
+                );
+            }
             if o.opacity == OpacityChoice::Tables && o.eos == EosChoice::Ideal {
                 ui.label(
                     RichText::new(
@@ -693,16 +720,63 @@ impl StarApp {
                 }
             }
         });
-        if o != self.worker.options() {
-            self.worker.cancel();
-            self.worker.set_options(o);
-            self.model = None;
-            self.evolution = None;
-            self.zams = ZamsLine::default();
-            self.pending = None;
-            self.failed = None;
-            self.solve();
+        let current = self.worker.options();
+        if o != current {
+            if o.is_expensive() && !current.is_expensive() {
+                // Fermi–Dirac only on demand: ask first (see `confirm_physics_dialog`).
+                self.confirm_physics = Some(o);
+            } else {
+                self.apply_physics(o);
+            }
         }
+        self.confirm_physics_dialog(ui.ctx());
+    }
+
+    /// Asks before switching to the Fermi–Dirac EOS, which needs a lot of
+    /// computing power.
+    fn confirm_physics_dialog(&mut self, ctx: &egui::Context) {
+        let Some(o) = self.confirm_physics else { return };
+        let mut answer = None;
+        let modal = egui::Modal::new(egui::Id::unique("confirm_fermi_dirac")).show(ctx, |ui| {
+            ui.set_max_width(440.0);
+            ui.heading("Switch on the Fermi–Dirac EOS?");
+            ui.add_space(6.0);
+            ui.label(stellar_core::physics::options::COMPUTE_WARNING);
+            ui.add_space(4.0);
+            ui.label(RichText::new(format!("Equation of state: {}", o.eos.label())).small());
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Use it (slow)").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if modal.should_close() && answer.is_none() {
+            answer = Some(false);
+        }
+        match answer {
+            Some(true) => {
+                self.confirm_physics = None;
+                self.apply_physics(o);
+            }
+            Some(false) => self.confirm_physics = None,
+            None => {}
+        }
+    }
+
+    /// Applies new physics options: discards the current model and run and solves again.
+    fn apply_physics(&mut self, o: PhysicsOptions) {
+        self.worker.cancel();
+        self.worker.set_options(o);
+        self.model = None;
+        self.evolution = None;
+        self.zams = ZamsLine::default();
+        self.pending = None;
+        self.failed = None;
+        self.solve();
     }
 
     fn results(&mut self, ui: &mut egui::Ui) {

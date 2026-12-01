@@ -26,11 +26,18 @@ cargo run --release -p stellar-cli -- [options]
 | `--wind-efficiency <f>` | factor applied to both wind rates (default 1) |
 | `--reimers-eta <η>` | Reimers $`\eta`$ (default 0.477, McDonald & Zijlstra 2015) |
 | `--track <file>` | write the evolutionary track (one row per model) as CSV |
-| `--eos <ideal\|degenerate\|ionisation\|full\|paczynski>` | equation of state (default ideal) |
+| `--eos <ideal\|degenerate\|ionisation\|full\|paczynski>` | equation of state (default ideal); `degenerate`, `ionisation` and `full` use Fermi–Dirac electrons and are **slow** (see below) |
 | `--opacity <analytic\|tables>` | opacity (default analytic) |
 | `--atmosphere <grey\|integrated\|krishna-swamy>` | outer boundary condition (default grey) |
+| `--neutrinos` | thermal-neutrino losses (Itoh et al. 1996; off by default) |
+| `--red-giant` | the red-giant physics: full EOS, tables, Krishna Swamy atmosphere, neutrinos (overrides the four options above; **very slow**) |
 | `-v, --verbose` | print every Newton iteration (every model with `--evolve`) |
 | `-h, --help` / `-V, --version` | print help / version |
+
+The Fermi–Dirac EOS is used only when asked for (`--eos degenerate|ionisation|full` or `--red-giant`),
+and the CLI prints a warning when it is: it needs a lot of computing power. One model takes from tens of
+seconds to minutes, and an evolution run up the red-giant branch to helium ignition takes many hours to
+days on a laptop. The ideal gas (the default) is enough on the main sequence.
 
 ## Examples
 

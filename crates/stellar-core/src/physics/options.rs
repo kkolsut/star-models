@@ -63,7 +63,21 @@ impl EosChoice {
     pub fn from_key(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|c| c.key() == s)
     }
+
+    /// The EOSs with Fermi–Dirac electrons: each state needs Fermi–Dirac
+    /// integrals and a root find in η, so models and above all evolution runs
+    /// are one to two orders of magnitude slower than with the ideal gas.
+    /// They are used only when asked for (see [`COMPUTE_WARNING`]).
+    pub fn is_fermi_dirac(self) -> bool {
+        matches!(self, EosChoice::Degenerate | EosChoice::Ionisation | EosChoice::Full)
+    }
 }
+
+/// Shown (app) or printed (CLI) before the Fermi–Dirac EOS is used.
+pub const COMPUTE_WARNING: &str = "The Fermi–Dirac equation of state needs a lot of computing power: \
+    one model takes from tens of seconds to minutes, and an evolution run up the red-giant branch to \
+    helium ignition takes many hours to days on a laptop. Use it only when you need degenerate or \
+    partially ionised matter (red giants, cool low-mass stars); the ideal gas is enough on the main sequence.";
 
 /// Opacity.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,5 +203,10 @@ impl PhysicsOptions {
     /// evolution runs follow a degenerate helium core up to helium ignition.
     pub fn red_giant() -> Self {
         Self { neutrinos: true, ..Self::all_upgrades() }
+    }
+
+    /// Whether these options use the (expensive) Fermi–Dirac EOS.
+    pub fn is_expensive(&self) -> bool {
+        self.eos.is_fermi_dirac()
     }
 }

@@ -68,7 +68,7 @@ fn red_giant_preset() {
 /// MIST/BaSTI tracks for solar metallicity: 0.47–0.48 M☉); the numerical part
 /// of the energy residual is below 2%.
 #[test]
-#[ignore]
+#[ignore = "very slow: Fermi–Dirac EOS evolution to helium ignition (hours to days)"]
 fn one_solar_mass_to_the_helium_flash() {
     let physics = Physics::from_options(&PhysicsOptions::red_giant());
     let params = StarParams { n_points: 400, ..StarParams::sun_calibrated() };
