@@ -213,7 +213,9 @@ fn continuation(
 ) -> Result<StarModel, SolveError> {
     // Start from the model's current mass (an evolved model may have lost mass).
     let start = StarParams { mass: from.globals.mass, ..from.params.clone() };
-    if start == *target && !from.solution.is_empty() {
+    // The same parameters with the same physics: nothing to do. With other
+    // physics (e.g. neutrinos switched on) the loop below solves once at t = 1.
+    if start == *target && !from.solution.is_empty() && from.physics == physics.describe() {
         return Ok(from.clone());
     }
     let mut current = from.clone();

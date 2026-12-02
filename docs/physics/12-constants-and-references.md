@@ -208,7 +208,7 @@ External review, 2026-11-11, and task 0.3 (same date; originals read unless stat
 | Screening: plasma free energy, $`H_{ij}`$, quantum correction $`t_{ij}`$ | 4 | agree | Chugunov & DeWitt 2009, eqs. 12, 24, 25, A4, §§II, IV; Potekhin & Chabrier 2012, eq. 22 |
 | Electron-response extension | 4 | its pieces are published, the combination is not (gate stays); a published alternative is recorded | Potekhin & Chabrier 2012, eqs. 14–17, 20–21; Chugunov & DeWitt 2009, eq. A2 |
 | Triple-α screening | 4 | basis agrees; the product form is checked in its limits only (derivation), unpublished at intermediate coupling (gate stays) | Kushnir, Waxman & Chugunov 2019, eqs. 1, 7–8 |
-| Thermal-neutrino fits | 1 | reference, processes, units (per volume) and ranges recorded; coefficients not yet transcribed | Itoh et al. 1996, §§2–6, eqs. 2.1–5.28, Tables 1–4, 12 |
+| Thermal-neutrino fits | 1 | coded (plan 9.6) with the coefficients of Timmes' implementation as distributed in MESA (`mod_neu.f90`), tested against that code compiled from source to 10⁻⁹; one deviation of MESA's copy from `sneut5` (bremsstrahlung Fermi temperature) corrected. Printed tables not compared value by value | Itoh et al. 1996, §§2–5, eqs. 2.1–5.28, Tables 1–4; MESA `neu` (fetched 2026-11-22) |
 | Bounded scale height | 5 | formula agrees with MESA. **Attribution corrected:** not in Eggleton 1971 (read in full) | Paxton et al. 2011, §5.1; Eggleton 1971, App. eq. 57; Eggleton 1972, p. 364 |
 | Exponential overshoot | 5 | factor 2, $`H_v = fH_P`$, $`D_0`$ near the edge, cut-off $`10^{-2}`$ cm² s⁻¹, $`f \simeq 0.016`$ agree. $`r_0`$ and $`H_{P,0}`$ are the MESA convention; Pedersen et al. use $`H_P`$ at the boundary. **Corrected:** $`f_0 = 0.005`$ withdrawn (no $`f_0`$ in Herwig; MESA default 0; Pedersen et al. 0.001) | Herwig 2000, §3, eq. 2, p. 954; Paxton et al. 2011, §5.2, eq. 2; Pedersen et al. 2018, §§2.1–2.2, §3.1, Table 2; MESA controls (`overshoot_f0`) |
 | General buoyancy term $`B`$ | 5, 9 | equivalent; $`B = \delta\,B_{\mathrm{MESA}}`$ | Paxton et al. 2013, §3.3, eqs. 5–8 |
@@ -247,7 +247,7 @@ comparison with the original; the reason is recorded on the page named.
 
 Still open, not gated: the modified mixing-length cubic of page 6 is a derivation of these pages and
 their reviews, with no published source compared; the coefficients of the Itoh et al. neutrino
-fits are to be transcribed from the paper (available) when task 9.6 is coded; the printed CF88
+fits were taken from Timmes' code (MESA) and not compared with the printed tables value by value; the printed CF88
 table and the books (KWW 2012, Clayton 1968, Unno et al. 1989) should be compared when they become
 available.
 

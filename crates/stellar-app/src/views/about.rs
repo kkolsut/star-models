@@ -759,6 +759,7 @@ fn profiles(ui: &mut Ui, dark: bool) {
         ("Z", "metal mass fraction"),
         ("c_s_cm_s", "adiabatic sound speed c_s = √(Γ₁ P / ρ) [cm s⁻¹]"),
         ("N2_s-2", "buoyancy frequency squared N² = (g²ρ/P)[δ(∇_ad − ∇) + ∇_μ] [s⁻²]; < 0 where Ledoux-unstable"),
+        ("eps_nu", "thermal-neutrino loss ε_ν [erg g⁻¹ s⁻¹] (0 when neutrinos are off)"),
     ];
     egui::Grid::new("csv_cols").num_columns(2).striped(true).spacing([16.0, 3.0]).show(ui, |ui| {
         for name in CSV_COLUMNS {
@@ -813,8 +814,9 @@ fn equations(ui: &mut Ui) {
     );
     bullet(
         ui,
-        "No neutrino losses, rotation in the structure, magnetic fields or element diffusion. Mass loss acts only \
-         in evolution runs with the wind on (see \"Evolution in time\").",
+        "Thermal-neutrino losses ε_ν are off unless switched on (Physics › Thermal neutrinos); reaction neutrinos are \
+         always removed in the Q values. No rotation in the structure, magnetic fields or element diffusion. Mass \
+         loss acts only in evolution runs with the wind on (see \"Evolution in time\").",
     );
 }
 
@@ -881,12 +883,22 @@ fn microphysics(ui: &mut Ui, dark: bool) {
     );
     p(
         ui,
-        "Compositions outside the tables are clamped to the nearest one. After helium burning the metals are mostly carbon and oxygen, which the scaled-solar tables do not describe (C/O-enhanced tables are not used): such results are qualitative, and the app says so.",
+        "Compositions outside the tables are clamped to the nearest one. Where helium burning has made carbon and oxygen and no hydrogen is left (X < 0.01), the OPAL type 2 tables (C/O-enhanced, X = 0, eight Z) are used with the produced carbon and oxygen as the extra C and O: linear between the tabulated C/O compositions, smooth in Z, and continuous with the scaled-solar tables when no C/O has been made. With hydrogen present, produced C/O count as metals of the scaled-solar tables (Z at most 0.1).",
     );
     muted(
         ui,
         dark,
         "The tables are embedded unchanged with attribution (see References); they are not covered by the code's licence.",
+    );
+
+    sub(ui, "Thermal-neutrino losses, optional (plan 9.6)");
+    p(
+        ui,
+        "Physics › Thermal neutrinos (off by default; on in the Red giants preset; CLI --neutrinos) removes the energy carried off by neutrinos made in the plasma itself, dL/dm = ε_nuc + ε_grav − ε_ν. ε_ν is the sum of four processes from the fits of Itoh et al. (1996): pair annihilation e⁺e⁻ → νν̄, photoneutrinos γe → eνν̄, plasmon decay and bremsstrahlung on nuclei (weakly degenerate gas and liquid-metal fits, blended between 0.05 and 0.3 of the Fermi temperature). Recombination neutrinos are left out. The coefficients follow F. X. Timmes' implementation of the paper as distributed in MESA, against which the code is tested process by process. The rates are zero below 10⁷ K and switched on smoothly up to 10^7.5 K; the photo fit's coefficient sets, which do not join at 10⁸ and 10⁹ K, are blended over ±0.05 dex.",
+    );
+    p(
+        ui,
+        "On the main sequence ε_ν is negligible (below 10⁻⁸ of ε_nuc at the solar centre). In the degenerate helium core of a red giant plasma neutrinos carry off 1–10 erg g⁻¹ s⁻¹: they cool the densest, central part, so the temperature maximum moves off-centre and helium ignites in a shell. The reaction neutrinos of the pp chain and CNO cycle are separate; they are removed in the Q values and not counted again. L_ν = ∫ε_ν dm enters the energy check of evolution runs, ε_ν is a profile column (eps_nu) and L_ν/L is plotted with the energy sources.",
     );
 
     sub(ui, "Nuclear energy generation [erg g⁻¹ s⁻¹]");
@@ -947,9 +959,14 @@ fn microphysics(ui: &mut Ui, dark: bool) {
     p(
         ui,
         "The charge products are Z₁Z₂ = 1 (p + p), 7 (p + ¹⁴N, the slowest CNO step), 4 and 8 (α + α, α + ⁸Be) and \
-         12 (¹²C + α). The exponent is not capped. At the centre of the Sun the rates differ from the weak formula by \
-         −0.8% (pp) and −12% (CNO: nitrogen is already moderately coupled). Every model reports its largest exponent, \
-         with a warning above 0.3 (see \"Results\").",
+         12 (¹²C + α). The exponent is not capped. At weak coupling the Debye–Hückel exponent with electrons \
+         (the weak limit above) is used: below Γ_ij = 0.3, with Γ_ij = 2Z_iZ_j e²/[(Z_i^⅓ + Z_j^⅓) a_e kT], the \
+         weak exponent; above 0.8 the all-regime formula; a smooth (C¹) blend between, with the limits of the \
+         weak-to-strong switch of Timmes' screen5 (MESA). At intermediate coupling the free-energy fit of a trace \
+         nucleus such as ¹⁴N is well below its Debye–Hückel form, and applied there it put the solar CNO rate 12% \
+         below Salpeter's, which is accurate to about 1% in the Sun (Gruzinov & Bahcall 1998). At the centre of the \
+         Sun the rates are now within 0.2% of the weak formula. Every model reports its largest exponent, with a \
+         warning above 0.3 (see \"Results\").",
     );
     muted(
         ui,
@@ -1753,7 +1770,7 @@ fn limitations(ui: &mut Ui, dark: bool) {
         ui,
         "Core overshoot is a step in the mixing only (α_ov, off by default); its value is a calibration, not a \
          prediction. Not included: diffusive (exponential) overshoot, envelope overshoot, semiconvection, rotational \
-         mixing, neutrino losses.",
+         mixing.",
     );
     bullet(
         ui,
@@ -1777,7 +1794,7 @@ fn limitations(ui: &mut Ui, dark: bool) {
     );
     bullet(
         ui,
-        "Neutrino losses; rotation in the structure (the 3D view can draw a rotating star, but the interior is not \
+        "Rotation in the structure (the 3D view can draw a rotating star, but the interior is not \
          recomputed); magnetic fields; element diffusion; non-radial oscillation modes.",
     );
     bullet(
@@ -1792,9 +1809,12 @@ fn limitations(ui: &mut Ui, dark: bool) {
     );
     bullet(
         ui,
-        "Helium ignition. Screening covers all regimes (Chugunov & DeWitt), but thermal-neutrino losses are \
-         missing, so runs with Fermi–Dirac electrons still stop when the core becomes degenerate; each model reports \
-         its largest screening exponent and warns above 0.3.",
+        "The helium flash. With the full red-giant physics (Physics › Red giants: Fermi–Dirac EOS, conduction, \
+         thermal neutrinos, all-regime screening) \"as far as possible\" runs climb the red-giant branch and stop at \
+         helium ignition in the degenerate core (L_He ≥ 10 L☉, η_c > 1); with any piece missing they stop when the \
+         core becomes degenerate (η_c > 1). The flash itself, and the core-mass and luminosity at the tip as \
+         quantitative predictions, are not validated (open item 5.V: a full run takes many hours with the \
+         Fermi–Dirac EOS).",
     );
     sub(ui, "Planned");
     p(
@@ -1919,6 +1939,12 @@ fn references(ui: &mut Ui, dark: bool) {
     );
     term(
         ui,
+        "Gruzinov & Bahcall (1998),",
+        "ApJ 504, 996: weak (Salpeter) screening is accurate to about 1% in the Sun; the reason the weak exponent \
+         is used below Γ_ij = 0.3.",
+    );
+    term(
+        ui,
         "Chugunov & DeWitt (2009),",
         "Phys. Rev. C 80, 014611, and Potekhin & Chabrier (2012), A&A 538, A115: electron screening in all \
          regimes, for ionic mixtures and with electron polarisation.",
@@ -1984,7 +2010,18 @@ fn references(ui: &mut Ui, dark: bool) {
         "ApJ 368, 599, and Kjeldsen & Bedding (1995), A&A 293, 87: the ν_max and Δν scaling relations.",
     );
     sub(ui, "Cool-star physics: data and methods (optional physics)");
-    term(ui, "Iglesias & Rogers (1996),", "ApJ 464, 943: the OPAL opacity tables (file GN93hz, embedded unchanged).");
+    term(
+        ui,
+        "Iglesias & Rogers (1996),",
+        "ApJ 464, 943: the OPAL opacity tables (file GN93hz and the type 2 files Gz*.x00, embedded unchanged).",
+    );
+    term(
+        ui,
+        "Itoh, Hayashi, Nishikawa & Kohyama (1996),",
+        "ApJS 102, 411: fits of the thermal-neutrino losses (pair, photo, plasma, bremsstrahlung), with the plasma \
+         fit of Haft, Raffelt & Weiss (1994), ApJ 425, 222. Coefficients as in F. X. Timmes' implementation \
+         distributed with MESA (Paxton et al. 2011, ApJS 192, 3; module neu).",
+    );
     term(
         ui,
         "Ferguson, Alexander, Allard, Barman, Bodnarik, Hauschildt, Heffner-Wong & Tamanai (2005),",

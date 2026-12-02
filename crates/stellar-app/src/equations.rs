@@ -30,9 +30,9 @@ pub static EQUATIONS: &[Equation] = &[
     },
     Equation {
         id: "struct_dl",
-        tex: "\\frac{dL}{dm} = \\varepsilon = \\varepsilon_{pp} + \\varepsilon_{\\mathrm{CNO}} + \\varepsilon_{3\\alpha} + \\varepsilon_{\\mathrm{C}\\alpha}",
+        tex: "\\frac{dL}{dm} = \\varepsilon_{\\mathrm{nuc}} + \\varepsilon_{\\mathrm{grav}} - \\varepsilon_\\nu, \\quad \\varepsilon_{\\mathrm{nuc}} = \\varepsilon_{pp} + \\varepsilon_{\\mathrm{CNO}} + \\varepsilon_{3\\alpha} + \\varepsilon_{\\mathrm{C}\\alpha}",
         svg: include_bytes!("../assets/equations/struct_dl.svg"),
-        width: 252.93,
+        width: 415.02,
         height: 35.07,
     },
     Equation {
@@ -240,9 +240,9 @@ pub static EQUATIONS: &[Equation] = &[
     },
     Equation {
         id: "bc_centre",
-        tex: "r_0 = \\left(\\frac{3\\, m_0}{4\\pi\\, \\rho_0}\\right)^{1/3}, \\qquad L_0 = \\varepsilon_0\\, m_0, \\qquad m_0 = 10^{-6} M",
+        tex: "r_0 = \\left(\\frac{3\\, m_0}{4\\pi\\, \\rho_0}\\right)^{1/3}, \\qquad L_0 = (\\varepsilon_0 - \\varepsilon_{\\nu,0})\\, m_0, \\qquad m_0 = 10^{-6} M",
         svg: include_bytes!("../assets/equations/bc_centre.svg"),
-        width: 388.19,
+        width: 447.15,
         height: 45.07,
     },
     Equation {
@@ -387,9 +387,9 @@ pub static EQUATIONS: &[Equation] = &[
     },
     Equation {
         id: "evo_dl",
-        tex: "\\frac{dL}{dm} = \\varepsilon_{\\mathrm{nuc}} + \\varepsilon_{\\mathrm{grav}}",
+        tex: "\\frac{dL}{dm} = \\varepsilon_{\\mathrm{nuc}} + \\varepsilon_{\\mathrm{grav}} - \\varepsilon_\\nu",
         svg: include_bytes!("../assets/equations/evo_dl.svg"),
-        width: 134.90,
+        width: 171.31,
         height: 35.07,
     },
     Equation {
@@ -499,9 +499,9 @@ pub static EQUATIONS: &[Equation] = &[
     },
     Equation {
         id: "evo_energy",
-        tex: "\\mathcal{R} = \\frac{\\int L\\,dt - \\int\\!\\!\\int\\varepsilon_{\\mathrm{nuc}}\\,dm\\,dt + \\Delta(E_{\\mathrm{int}} + E_{\\mathrm{grav}})}{\\int L\\,dt}, \\qquad E_{\\mathrm{int}} = \\int u\\,dm, \\qquad E_{\\mathrm{grav}} = -\\int \\frac{G m}{r}\\,dm",
+        tex: "\\mathcal{R} = \\frac{\\int L\\,dt - \\int\\!\\!\\int(\\varepsilon_{\\mathrm{nuc}} - \\varepsilon_\\nu)\\,dm\\,dt + \\Delta(E_{\\mathrm{int}} + E_{\\mathrm{grav}})}{\\int L\\,dt}, \\qquad E_{\\mathrm{int}} = \\int u\\,dm, \\qquad E_{\\mathrm{grav}} = -\\int \\frac{G m}{r}\\,dm",
         svg: include_bytes!("../assets/equations/evo_energy.svg"),
-        width: 681.19,
+        width: 727.97,
         height: 44.83,
     },
     Equation {
@@ -527,9 +527,9 @@ pub static EQUATIONS: &[Equation] = &[
     },
     Equation {
         id: "evo_energy_wind",
-        tex: "E_{\\mathrm{wind}} = \\sum_{\\mathrm{steps}} \\int_{M_{\\mathrm{new}}}^{M_{\\mathrm{old}}} \\left(u - \\frac{G m}{r}\\right) dm, \\qquad \\mathcal{R} = \\frac{\\int L\\,dt - \\int\\!\\!\\int\\varepsilon_{\\mathrm{nuc}}\\,dm\\,dt + \\Delta(E_{\\mathrm{int}} + E_{\\mathrm{grav}}) + E_{\\mathrm{wind}}}{\\int L\\,dt}",
+        tex: "E_{\\mathrm{wind}} = \\sum_{\\mathrm{steps}} \\int_{M_{\\mathrm{new}}}^{M_{\\mathrm{old}}} \\left(u - \\frac{G m}{r}\\right) dm, \\qquad \\mathcal{R} = \\frac{\\int L\\,dt - \\int\\!\\!\\int(\\varepsilon_{\\mathrm{nuc}} - \\varepsilon_\\nu)\\,dm\\,dt + \\Delta(E_{\\mathrm{int}} + E_{\\mathrm{grav}}) + E_{\\mathrm{wind}}}{\\int L\\,dt}",
         svg: include_bytes!("../assets/equations/evo_energy_wind.svg"),
-        width: 687.73,
+        width: 734.52,
         height: 48.53,
     },
     Equation {

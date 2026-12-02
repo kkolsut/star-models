@@ -104,9 +104,25 @@ the default (page 11).
   inconsistent anyway; the low-mass end is computed with the full EOS (page 2). The app says so
   when tables and the ideal gas are selected.
 * **7.4 Evolved compositions.** $`X \to 0`$ uses the hydrogen-free OPAL and Ferguson tables
-  (continuous in $`X`$, test). Type 2 (C/O) tables are not used: $`Z`$ is clamped at 0.1 and the app
-  shows the note "results qualitative" when $`Z > 0.1`$ (after helium burning) or when the
-  composition lies outside the tables.
+  (continuous in $`X`$, test). $`Z`$ is clamped at 0.1; the app shows the note "results
+  qualitative" when the composition lies outside the tables.
+* **7.4b C/O-rich compositions (OPAL type 2).** Where helium burning has produced carbon or oxygen
+  and $`X < 0.01`$, the OPAL type 2 tables at $`X = 0`$ (files `Gz*.x00`, eight $`Z_0`$, 60
+  $`(\Delta X_{\mathrm C}, \Delta X_{\mathrm O})`$ tables each, GN93 base mixture; `data/opal_type2/`) are
+  used with $`\Delta X_{\mathrm C} = X_{\mathrm C}`$, $`\Delta X_{\mathrm O} = X_{\mathrm O}`$ of plan 9.5:
+  linear (barycentric) on a triangulation of the nodes of each file, which fill the triangle
+  $`\Delta X_{\mathrm C} + \Delta X_{\mathrm O} \le 1 - Z_0`$ irregularly (rows at
+  $`\Delta X_{\mathrm O} = 0, 0.01, 0.03, 0.1, 0.2, 0.4, 0.6`$ plus diagonal nodes up to pure oxygen),
+  and the C¹ cubic in $`\zeta = \ln(Z + 10^{-5})`$ between files. Composition is not a solver unknown,
+  so continuity in it is enough; each table stays bicubic C¹ in $`(\log T, \log R)`$. The weight
+  against the type 1 tables is $`1 - \mathrm{smoothstep}(X/0.01)`$; at
+  $`\Delta X_{\mathrm C} = \Delta X_{\mathrm O} = 0`$ the $`X = 0`$ type 2 table coincides with the
+  type 1 table (agreement better than 0.01 dex, test), so the switch is continuous. **[measured]**
+  Helium-burning core $`X_{\mathrm C} = 0.3`$, $`X_{\mathrm O} = 0.5`$, $`Z_0 = 0.02`$ at
+  $`\rho = 10^4`$, $`T = 1.5\times10^8`$ K: $`\log\kappa = -0.723`$ (type 2) against −0.776 (former
+  clamp to the $`Z = 0.1`$ scaled-solar table) and −0.800 for pure helium. With hydrogen present and
+  produced C/O (not reached: helium burns where hydrogen is gone), the type 1 tables with
+  $`Z = Z_0 + X_{\mathrm C} + X_{\mathrm O}`$ clamped at 0.1 remain. Only the $`X = 0`$ files are embedded.
 * **7.5 Conduction (brought forward).** $`1/\kappa = 1/\kappa_{\mathrm{rad}} + 1/\kappa_{\mathrm{cond}}`$,
   $`\kappa_{\mathrm{cond}} = 16\sigma T^3/(3\rho K)`$, $`K`$ from Potekhin's table for a pure plasma of
   charge $`Z_{\mathrm{eff}} = \langle Z^2\rangle^{1/2}`$ averaged by number over the ions (Cassisi et
@@ -180,8 +196,7 @@ $`\Delta X_{\mathrm{O}}`$, the C and O mass fractions beyond those contained in 
 $`X = 0, 0.03, 0.1, 0.35, 0.7`$ (none above 0.7) and $`Z = 0, 0.001, 0.004, 0.01, 0.02, 0.03,
 0.05, 0.1`$, with the Grevesse & Noels (1993) base mixture (OPAL "existing tables" page; method in
 Iglesias & Rogers 1993, ApJ 412, 752; the 1996 paper, p. 943 and §5, p. 953, lists C and O as
-interpolation variables). Until then, results after helium ignition stay qualitative, whatever else
-is upgraded.
+interpolation variables). Used since plan 7.4b for $`X = 0`$ (above).
 
 ### Electron conduction (with D15b)
 

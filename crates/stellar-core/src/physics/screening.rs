@@ -23,6 +23,20 @@
 //! the EOS: classical (n_e/kT) when the EOS has no Fermi–Dirac electrons (η
 //! not given), the Fermi–Dirac integrals at the EOS's η otherwise.
 //!
+//! *Weak coupling (ticket 9.7b, decided 2026-11-22).* Below Γ_ij = 0.3 the
+//! weak-screening (Debye–Hückel) exponent H_w = Z_iZ_j e²/(kT D) with the
+//! electrons in D is used; above Γ_ij = 0.8 the exponent above; in between they
+//! are blended with the C¹ weight w = 3s² − 2s³, s = (Γ_ij − 0.3)/0.5. The
+//! limits are those of the weak-to-strong blend of Timmes' `screen5` (MESA:
+//! Graboske et al. 1973 weak, Alastuey & Jancovici 1978 strong, linear in Γ₁₂
+//! between 0.3 and 0.8). Reason: at Γ_ij ≈ 0.1–1 the fit of the compound
+//! nucleus's free energy (Γ_c ≈ 2 for p + ¹⁴N at the solar centre) is well
+//! below its Debye–Hückel limit, and the formula gave the solar CNO rate 12%
+//! below Salpeter's, where Salpeter's weak screening is accurate to about 1%
+//! for all solar reactions (Gruzinov & Bahcall 1998, ApJ 504, 996) and Solar
+//! Fusion III (§X.B) recommends it. The limits of both formulas (weak, strong)
+//! are unchanged.
+//!
 //! *Triple-α.* Static two-stage form, t_ij = 1: ln f_3α = H_{2,2} + H_{4,2}
 //! (the product of pair factors, as MESA's `eval_screen_triple`). Exact in the
 //! weak limit (12e²/(kTD)) and in the strong limit; an approximation at
@@ -80,6 +94,20 @@ pub struct Pair {
     tau_t13: Option<f64>,
     /// a_ij / a_e = (Z_i^{1/3} + Z_j^{1/3})/2.
     a_ij: f64,
+    /// Z_i Z_j.
+    zz: f64,
+}
+
+/// Γ_ij below which the weak-screening exponent is used.
+pub const GAMMA_WEAK: f64 = 0.3;
+/// Γ_ij above which the all-regime exponent is used.
+pub const GAMMA_ALL_REGIME: f64 = 0.8;
+
+/// Weight of the all-regime exponent at coupling Γ_ij: 0 below
+/// [`GAMMA_WEAK`], 1 above [`GAMMA_ALL_REGIME`], 3s² − 2s³ between.
+pub fn all_regime_weight(g_ij: f64) -> f64 {
+    let s = ((g_ij - GAMMA_WEAK) / (GAMMA_ALL_REGIME - GAMMA_WEAK)).clamp(0.0, 1.0);
+    s * s * (3.0 - 2.0 * s)
 }
 
 impl Pair {
@@ -102,6 +130,7 @@ impl Pair {
             y019: y.powf(0.19),
             tau_t13,
             a_ij: 0.5 * (zi.cbrt() + zj.cbrt()),
+            zz: zi * zj,
         }
     }
 }
@@ -192,9 +221,25 @@ impl Plasma {
         (1.0 + self.k_tf2 * (1.0 / self.d_ion_inv2 + 0.36 * a_ij * a_ij)).sqrt()
     }
 
-    /// Screening exponent H_ij = ln f_ij of a pair, with electrons.
-    pub fn h_pair(&self, p: &Pair) -> f64 {
+    /// All-regime exponent of a pair with electrons: Chugunov & DeWitt (2009)
+    /// times the electron factor of Potekhin & Chabrier (2012), at any Γ.
+    pub fn h_all_regime(&self, p: &Pair) -> f64 {
         self.h_ion_pair(p) * self.electron_factor_pair(p)
+    }
+
+    /// Screening exponent H_ij = ln f_ij of a pair, with electrons: the weak
+    /// exponent below Γ_ij = 0.3, the all-regime exponent above 0.8, blended
+    /// between (see the module documentation).
+    pub fn h_pair(&self, p: &Pair) -> f64 {
+        let w = all_regime_weight(p.g_ij * self.gamma_e);
+        let weak = || p.zz * E_CHARGE * E_CHARGE / self.kt * self.d_inv2().sqrt();
+        if w <= 0.0 {
+            weak()
+        } else if w >= 1.0 {
+            self.h_all_regime(p)
+        } else {
+            (1.0 - w) * weak() + w * self.h_all_regime(p)
+        }
     }
 
     /// Rigid-background exponent between charges `zi`, `zj`; with `mu_amu`
@@ -336,6 +381,38 @@ mod tests {
         }
         // Weak: slope ½ (H ∝ ρ^½).
         assert!((slope[0] - 0.5).abs() < 0.02, "{}", slope[0]);
+    }
+
+    /// Plan 9.7b: weak exponent below Γ_ij = 0.3, all-regime above 0.8; the
+    /// blend weight is C¹ and H continuous across both ends.
+    #[test]
+    fn weak_to_all_regime_blend() {
+        assert_eq!(all_regime_weight(0.3), 0.0);
+        assert_eq!(all_regime_weight(0.8), 1.0);
+        let h = 1e-7;
+        assert!(all_regime_weight(0.3 + h) / h < 1e-5);
+        assert!((1.0 - all_regime_weight(0.8 - h)) / h < 1e-5);
+        let c = helium();
+        let p = Pair::new(2.0, 2.0, Some(2.0));
+        // Sweep ρ at 10⁸ K through the blend.
+        for lr in (0..=80).map(|i| 3.0 + 0.05 * i as f64) {
+            let pl = Plasma::new(10f64.powf(lr), 1e8, f64::NAN, &c).unwrap();
+            let g = p.g_ij * pl.gamma_e;
+            let hw = pl.h_weak(2.0, 2.0);
+            if g < GAMMA_WEAK {
+                assert!((pl.h_pair(&p) / hw - 1.0).abs() < 1e-14);
+            } else if g > GAMMA_ALL_REGIME {
+                assert_eq!(pl.h_pair(&p), pl.h_all_regime(&p));
+            }
+        }
+        for g0 in [GAMMA_WEAK, GAMMA_ALL_REGIME] {
+            // ρ where Γ_22 = g0 at 10⁸ K: Γ_e ∝ ρ^{1/3}.
+            let pl1 = Plasma::new(1.0, 1e8, f64::NAN, &c).unwrap();
+            let rho = (g0 / (p.g_ij * pl1.gamma_e)).powi(3);
+            let a = Plasma::new(rho * (1.0 - 1e-9), 1e8, f64::NAN, &c).unwrap().h_pair(&p);
+            let b = Plasma::new(rho * (1.0 + 1e-9), 1e8, f64::NAN, &c).unwrap().h_pair(&p);
+            assert!((a / b - 1.0).abs() < 1e-8, "Γ = {g0}: {a} {b}");
+        }
     }
 
     /// The electron factor gives the Debye length with electrons in the weak

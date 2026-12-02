@@ -87,6 +87,27 @@ $`\ln T`$ (anywhere) and $`\ln L`$ (surface) is about 0.02:
 A run stops at the chosen condition (end of the main sequence, a given age, or as far as possible),
 or when $`T_{\mathrm{eff}} < 2600`$ K, $`T_c > 3\times10^8`$ K, after 3000 steps, or at 30 Gyr.
 
+*Degenerate cores* (`evolve::Evolution::degenerate_core_stop`). With a Fermi–Dirac EOS an "as far as
+possible" run can reach a degenerate core ($`\eta_c > 1`$, `DEGENERATE_CORE_ETA`):
+
+* with the full red-giant core physics (Fermi–Dirac electrons, electron conduction, thermal neutrinos;
+  all-regime screening is always on; `Physics::red_giant_core`, the "Red giants" preset) the run goes
+  on up the red-giant branch and stops at **helium ignition in the degenerate core**,
+  $`L_{\mathrm{He}} = \int(\varepsilon_{3\alpha} + \varepsilon_{\mathrm{C}\alpha})\,dm \ge 10\,L_\odot`$
+  while $`\eta_c > 1`$ (`HELIUM_IGNITION_LSUN`). The helium flash itself is not modelled.
+* with any piece missing, it stops as soon as $`\eta_c > 1`$, as before stage 5.
+
+*Choice of the ignition criterion (decided 2026-11-22, ticket 9.7-gate).* 10 L☉ is MESA's
+`power_he_burn_upper_limit` in the `1M_pre_ms_to_wd` test case, used in published work to define the tip
+of the red-giant branch (Arancibia-Rojas et al. 2024, MNRAS 527, 11184; also used together with
+`stop_at_phase_He_Burn`). $`L_{\mathrm{He}}`$ runs away from there to about $`10^{9.5}\,L_\odot`$ within a
+few $`10^4`$ yr, so the core mass at the stop hardly depends on the threshold (thresholds of 10 to
+$`10^3\,L_\odot`$ are in use). The alternatives in the ticket (1% of $`L_{\mathrm{nuc}}`$, $`\approx 25\,L_\odot`$
+at the tip of a 1 M☉ star; the time where $`L_{\mathrm{He}}`$ grows faster than the step) select the same
+moment within the runaway. Reference values for 1 M☉, solar metallicity: core mass at the flash
+$`\approx 0.48\,M_\odot`$, $`L_{\mathrm{tip}} \approx 10^{3.4}\,L_\odot`$, ignition off-centre at about half the
+core mass (Bildsten et al. 2012, ApJ 744, L6, MESA).
+
 ### Fuel accounting
 
 The code compares the hydrogen burnt with the energy radiated; with per-channel energies each step's
@@ -131,7 +152,8 @@ Conventions that keep every term counted once:
   $`\varepsilon_{\mathrm{nuc}}`$. Today $`u = \tfrac32 P_{\mathrm{gas}}/\rho + aT^4/\rho`$, returned by
   the EOS (`EosState::u`).
 * $`\varepsilon_{\mathrm{nuc}}`$ is the heat given to the gas, with reaction neutrinos already
-  removed in the $`Q`$ values. $`\varepsilon_\nu`$ is the thermal-neutrino loss only (zero today).
+  removed in the $`Q`$ values. $`\varepsilon_\nu`$ is the thermal-neutrino loss only (plan 9.6; zero
+  unless switched on, see [Structure equations](01-structure-equations.md#thermal-neutrino-losses-f7-plan-96)).
 * The work done at the surface, $`4\pi R^2 P_{\mathrm{ph}}\,dR/dt`$, is omitted; it is negligible
   for a photospheric boundary.
 

@@ -116,9 +116,18 @@ pub enum EvolutionStep {
 
 /// Central hydrogen fraction below which hydrogen counts as exhausted.
 pub const X_EXHAUSTED: f64 = 1e-3;
-/// Central degeneracy parameter at which "as far as possible" runs with a
-/// Fermi–Dirac EOS stop (until the red-giant physics of stage 5 exists).
+/// Central degeneracy parameter above which the core counts as degenerate.
+/// "As far as possible" runs with a Fermi–Dirac EOS but without the full
+/// red-giant core physics ([`Physics::red_giant_core`]) stop there.
 pub const DEGENERATE_CORE_ETA: f64 = 1.0;
+/// Helium-burning luminosity [L☉] that marks helium ignition in a degenerate
+/// core (η_c > [`DEGENERATE_CORE_ETA`]), where runs with the red-giant core
+/// physics stop: the helium flash itself is not modelled. 10 L☉ is the MESA
+/// `power_he_burn_upper_limit` of the `1M_pre_ms_to_wd` test case, used to
+/// define the tip of the red-giant branch (e.g. Arancibia-Rojas et al. 2024,
+/// MNRAS 527, 11184). L_He runs away from there to ~10⁹ L☉ in a few 10⁴ yr, so
+/// the core mass hardly depends on the threshold.
+pub const HELIUM_IGNITION_LSUN: f64 = 10.0;
 /// Smallest time step tried before giving up [yr].
 const MIN_DT_YR: f64 = 1.0;
 
@@ -198,6 +207,38 @@ impl Evolution {
         }
     }
 
+    /// Stop of "as far as possible" runs in a degenerate core (η_c > 1). With
+    /// the red-giant core physics of stage 5 (Fermi–Dirac EOS, conduction,
+    /// neutrinos, all-regime screening; [`Physics::red_giant_core`]) the run
+    /// goes on up the red-giant branch and stops at helium ignition,
+    /// L_He ≥ [`HELIUM_IGNITION_LSUN`]. With any piece missing it stops as soon
+    /// as the core is degenerate.
+    fn degenerate_core_stop(&self, physics: &Physics) -> Option<String> {
+        let g = &self.model.globals;
+        if self.opts.stop != StopCondition::AsFarAsPossible
+            || !physics.eos.degenerate_electrons()
+            || !(g.eta_c > DEGENERATE_CORE_ETA)
+        {
+            return None;
+        }
+        if !physics.red_giant_core() {
+            return Some(format!(
+                "the core became degenerate (η_c = {:.1} > {DEGENERATE_CORE_ETA}): red-giant core physics (conduction, \
+                 thermal neutrinos) is not all switched on",
+                g.eta_c
+            ));
+        }
+        let l_he = helium_luminosity_lsun(&self.model);
+        (l_he >= HELIUM_IGNITION_LSUN).then(|| {
+            format!(
+                "helium ignited in the degenerate core (L_He = {l_he:.0} L☉, η_c = {:.1}, M_He-core = {:.3} M☉): \
+                 the helium flash is not modelled",
+                g.eta_c,
+                g.he_core_q * g.mass
+            )
+        })
+    }
+
     /// Advance by one time step (with retries at smaller Δt if needed).
     pub fn step(&mut self, physics: &Physics, ctl: &mut dyn SolveControl) -> Result<EvolutionStep, SolveError> {
         if let Some(r) = &self.finished {
@@ -207,18 +248,7 @@ impl Evolution {
             self.finished = Some(r.clone());
             return Ok(EvolutionStep::Finished(r));
         }
-        // With Fermi–Dirac electrons a run can reach a degenerate core, whose
-        // physics (conduction, neutrino losses, screening, the helium flash) is
-        // stage 5: stop there until it exists.
-        if self.opts.stop == StopCondition::AsFarAsPossible
-            && physics.eos.degenerate_electrons()
-            && self.model.globals.eta_c > DEGENERATE_CORE_ETA
-        {
-            let r = format!(
-                "the core became degenerate (η_c = {:.1} > {DEGENERATE_CORE_ETA}): red-giant core physics is not \
-                 modelled yet",
-                self.model.globals.eta_c
-            );
+        if let Some(r) = self.degenerate_core_stop(physics) {
             self.finished = Some(r.clone());
             return Ok(EvolutionStep::Finished(r));
         }
@@ -354,6 +384,12 @@ fn at_fixed_mass(
     (comps, prev)
 }
 
+/// Helium-burning luminosity (triple-α + ¹²C(α,γ)) of a model [L☉].
+pub fn helium_luminosity_lsun(model: &StarModel) -> f64 {
+    let g = &model.globals;
+    g.e_nuc * (g.frac_3a + g.frac_ca) / L_SUN
+}
+
 /// Human-readable age.
 pub fn fmt_age(yr: f64) -> String {
     if yr >= 1e9 {
@@ -466,6 +502,7 @@ fn accumulate_run(old: &StarModel, new: &StarModel, comps: &[Composition], physi
     let mut run = old.globals.run.unwrap_or_else(|| RunTotals::start(&old.globals));
     run.l_dt += new.globals.luminosity * L_SUN * dt_s;
     run.nuc_dt += new.globals.e_nuc * dt_s;
+    run.nu_dt += new.globals.e_nu * dt_s;
     // Mass removed by the wind: the old layers between M_new and M_old.
     let lost = (old.mass_g() - new.mass_g()).max(0.0);
     let p = &old.profile;

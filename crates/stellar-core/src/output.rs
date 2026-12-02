@@ -45,6 +45,7 @@ pub const CSV_COLUMNS: &[&str] = &[
     "x_He1",
     "x_He2",
     "x_H2",
+    "eps_nu",
 ];
 
 /// Profile as CSV (one row per mesh point, centre to surface).
@@ -91,6 +92,7 @@ pub fn profile_csv(model: &StarModel) -> String {
             p.x_he1.get(k).copied().unwrap_or(f64::NAN),
             p.x_he2.get(k).copied().unwrap_or(f64::NAN),
             p.x_h2.get(k).copied().unwrap_or(f64::NAN),
+            p.eps_nu_at(k),
         ];
         for (i, v) in row.iter().enumerate() {
             if i > 0 {

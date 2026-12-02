@@ -25,7 +25,8 @@ Table I lists:
 | ¹⁴N(p,γ)¹⁵O | $`1.68\times10^{-3}`$ | – | – | §IX: sum of the partial $`S(0)`$ (Table XI), 1.68 ± 0.14 keV b; no derivatives recommended |
 
 The same review confirms weak (Salpeter) screening for $`Z_1 Z_2 < 10`$ in the solar core (§X.B).
-The all-regime screening coded in plan 9.7 departs from it by −12% for p + ¹⁴N at the solar centre
+The all-regime screening coded in plan 9.7 departed from it by −12% for p + ¹⁴N at the solar centre;
+since 9.7b the weak exponent is used at weak coupling and the difference is +0.16%
 (see [the measurement](#screening-prescription-for-all-regimes-plan-97-implemented)).
 
 ### Rates
@@ -277,17 +278,30 @@ the static triple-α telescoping to $`3f_0(\Gamma_2) - f_0(\Gamma_6)`$ within 1%
 continuous from $`10^{-6}`$ to $`10^{7}`$ g cm⁻³ at $`10^8`$ K; degenerate electrons screen less than
 classical ones.
 
-**[measured]** *Solar centre* (present Sun, $`\rho = 150`$, $`T = 1.57\times10^7`$ K, $`X = 0.34`$,
-classical electrons): the rates change from the weak formula by −0.8% (pp) and −12% (CNO); stated
-tolerances 1% and 15% (unit test). The CNO change is the intermediate coupling of ¹⁴N itself,
+**[measured, before 9.7b]** *Solar centre* (present Sun, $`\rho = 150`$, $`T = 1.57\times10^7`$ K, $`X = 0.34`$,
+classical electrons): the rates changed from the weak formula by −0.8% (pp) and −12% (CNO). The CNO change is the intermediate coupling of ¹⁴N itself,
 $`\Gamma_{\mathrm N} = 7^{5/3}\Gamma_e = 1.7`$ at $`\Gamma_e = 0.067`$, where $`f_0`$ is well below its
 Debye–Hückel form (−0.87 against −1.29); the rigid-background exponent of p + ¹⁴N is 0.156 against
 0.269 in the weak limit, the electron factor 1.33 against 1.27. This is larger than the agreement
 with Salpeter screening for $`Z_1Z_2 < 10`$ in the solar core that Solar Fusion III reports (§X.B,
 above): the linear-mixing form of Chugunov & DeWitt (2009) treats a trace ion by its own ion-sphere
-coupling. **Open item:** compare p + ¹⁴N at the solar centre with a published intermediate-screening
-calculation for trace ions before the CNO rate of the Sun is quoted to better than 15%.
-*ZAMS models* (1 M☉): $`L`$ +0.07%, $`R`$ −0.05%, $`T_c`$ +0.07% against the weak formula.
+coupling. Literature (searched 2026-11-18): Gruzinov & Bahcall (1998, ApJ 504, 996) find Salpeter's
+weak screening accurate to about 1% for all important solar reactions, and intermediate prescriptions
+(Graboske et al. 1973) underestimating the ¹⁴N(p,γ) enhancement by about 16%; Turck-Chièze et al.
+(1998, Table 2) give $`f_{\mathrm{weak}} = 1.40`$ against $`f_{\mathrm{Mitler}} = 1.29`$ for ¹⁴N(p,γ).
+
+*Weak coupling (plan 9.7b, decided 2026-11-22).* So below $`\Gamma_{ij} = 0.3`$ the weak exponent
+$`H_w = Z_iZ_je^2/(kTD)`$ (electrons in $`D`$, from the EOS's η) is used, above
+$`\Gamma_{ij} = 0.8`$ the all-regime exponent, and between them
+$`H = (1 - w)H_w + wH_{\mathrm{CD}}`$ with $`w = 3s^2 - 2s^3`$, $`s = (\Gamma_{ij} - 0.3)/0.5`$
+(`screening::all_regime_weight`). The limits are those of Timmes' `screen5` as distributed in MESA
+(Graboske et al. 1973 weak, Alastuey & Jancovici 1978 with Itoh et al. 1979 strong, blended linearly
+in $`\Gamma_{12}`$ between 0.3 and 0.8); the cubic weight makes $`H`$ $`C^1`$ (rule 3). Both limits
+of the prescription are unchanged; the blend matters for $`0.3 < \Gamma_{ij} < 0.8`$ only (e.g.
+α + α near $`10^5`$–$`10^6`$ g cm⁻³ at $`10^8`$ K). **[measured]** at the solar centre
+($`\Gamma_{pp} = 0.05`$, $`\Gamma_{p,14} = 0.32`$): pp +0.05%, CNO +0.16% against the pre-9.7 weak
+formula (its $`\zeta^2 = 2X + 1.5Y + 4Z`$ against the full species sum); unit test tolerance 1%.
+*ZAMS models* (1 M☉, before 9.7b): $`L`$ +0.07%, $`R`$ −0.05%, $`T_c`$ +0.07% against the weak formula.
 
 ### Helium ignition gate
 
@@ -297,11 +311,13 @@ triple-α reactions are outside the weak regime. Plan 9.7 replaced it by the pre
 next section, which covers weak, intermediate and strong screening and takes the electron
 degeneracy from the EOS; its tests pass (`physics/screening.rs`).
 
-The gate itself is **not lifted** (lifting it is a separate decision, plan 9.7): with a Fermi–Dirac
-EOS an "as far as possible" run still stops when the core becomes degenerate ($`\eta_c > 1`$), and
-the model must not be read as predicting helium ignition (core mass, luminosity at the tip, the
-flash). Thermal-neutrino losses (plan 9.6) are still missing, and they set where a degenerate
-core ignites. The largest screening exponent of every model and run is still reported, with a
+*Gate on helium ignition (decided 2026-11-22, ticket 9.7-gate).* Lifted for runs with the full
+red-giant core physics (Fermi–Dirac EOS, conduction, thermal neutrinos of plan 9.6; the "Red giants"
+preset): their "as far as possible" runs climb the red-giant branch and stop at helium ignition,
+$`L_{\mathrm{He}} \ge 10\,L_\odot`$ with $`\eta_c > 1`$ ([Evolution](07-evolution.md#phases-and-stop-conditions)).
+With any piece missing the old stop at $`\eta_c > 1`$ remains. The core mass and luminosity at
+ignition are presented as model results, not validated predictions, until the 1 M☉ run of plan 5.V
+has been compared with published tracks; the flash itself is not modelled. The largest screening exponent of every model and run is still reported, with a
 warning above 0.3 ([Screening diagnostic](#screening-diagnostic-plan-111)).
 
 ### pp branching factor (D11, plan 1.6)
@@ -448,7 +464,8 @@ prints the central C/O ratio.
   $`1/\mu = 2X + 3Y/4 + Z_0/2 + 7X_{\mathrm C}/12 + 9X_{\mathrm O}/16`$. Conduction uses
   $`\langle Z^2\rangle^{1/2}`$ of the same list.
 * Opacity: tables and formulas are given $`Z_0 + X_{\mathrm C} + X_{\mathrm O}`$ (what they were
-  given before plan 9.5, when carbon counted in $`Z`$); C/O-enhanced tables are still not used.
+  given before plan 9.5, when carbon counted in $`Z`$), except that the tabulated opacity uses the
+  OPAL type 2 (C/O-enhanced) tables where $`X < 0.01`$ (plan 7.4b, [Opacity](03-opacity.md)).
 * Composition step: after mixing (all five fractions), H → He, then He → C by $`\varepsilon_{3\alpha}/Q_{3\alpha}`$,
   then C → O by $`\varepsilon_{\mathrm C\alpha}/Q_{\mathrm C\alpha}`$, each limited to what the point
   (or mixed zone) contains; a gram of carbon takes ⅓ g of helium. Time step: $`\Delta X_{\mathrm C}`$
@@ -468,12 +485,14 @@ is reached by continuation in $`X`$ from the solar composition (half-decades to 
 decades). Below $`X \approx 10^{-10}`$ the CNO cycle can no longer supply the luminosity and the core
 heats to helium ignition: $`T_c = 1.34\times10^8`$ K, $`L = 222\,L_\odot`$, $`R = 0.20\,R_\odot`$,
 all of it from triple-α. Evolved (with remeshing) until $`Y_c = 0.1`$: 89 models, 9.4 Myr,
-central $`X_{\mathrm C} = 0.69`$, $`X_{\mathrm O} = 0.19`$ (C/O = 3.6), $`L = 324\,L_\odot`$;
+central $`X_{\mathrm C} = 0.685`$, $`X_{\mathrm O} = 0.196`$ (C/O = 3.49; 3.6 before the weak-screening
+blend of 9.7b), $`L = 324\,L_\odot`$;
 ¹²C(α,γ) supplies 52% of the nuclear luminosity at the end (triple-α dominates at
 $`Y_c = 0.75`$). Mass fractions sum to 1 to $`10^{-12}`$ at every point; $`Z_0`$ is unchanged.
 Fuel accounting: triple-α 1.0003, ¹²C(α,γ) 1.0003, all channels against $`\int L\,dt`$ 1.0012;
 total-energy residual $`-6.6\times10^{-3}`$. The C/O ratio of the analytic physics is not
-validated (no neutrino losses, no semiconvection or overshoot at the core boundary, CF88 rate).
+validated (analytic physics: no neutrino losses, no semiconvection or overshoot at the core boundary,
+CF88 rate).
 
 ### Screening diagnostic (plan 1.11)
 

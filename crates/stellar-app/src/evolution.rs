@@ -41,6 +41,8 @@ pub struct TrackPoint {
     pub l_cno: f64,
     pub l_3a: f64,
     pub l_grav: f64,
+    /// Thermal-neutrino luminosity L_ν / L (plan 9.6; 0 when neutrinos are off).
+    pub l_nu: f64,
     pub nu_max: f64,
     pub delta_nu: f64,
     /// Asymptotic Δν from the interior [μHz].
@@ -60,8 +62,11 @@ pub struct TrackPoint {
 impl TrackPoint {
     pub fn of(m: &StarModel) -> Self {
         let g = &m.globals;
-        // frac_pp/cno/3a are shares of the nuclear luminosity; L_nuc / L = 1 − L_grav / L.
-        let nuc = 1.0 - g.frac_grav;
+        // frac_pp/cno/3a are shares of the nuclear luminosity;
+        // L = L_nuc + L_grav − L_ν.
+        let l_erg = g.luminosity * stellar_core::constants::L_SUN;
+        let l_nu = g.e_nu / l_erg;
+        let nuc = 1.0 - g.frac_grav + l_nu;
         Self {
             age_yr: g.age_yr,
             mass: g.mass,
@@ -82,6 +87,7 @@ impl TrackPoint {
             l_cno: g.frac_cno * nuc,
             l_3a: g.frac_3a * nuc,
             l_grav: g.frac_grav,
+            l_nu,
             nu_max: g.nu_max_uhz,
             delta_nu: g.delta_nu_uhz,
             delta_nu_asym: g.delta_nu_asym_uhz,
@@ -102,12 +108,12 @@ pub fn history_csv(track: &[TrackPoint]) -> String {
     let mut s = String::from(
         "step,age_yr,phase,M_msun,Mdot_msun_yr,L_lsun,R_rsun,Teff_K,log_g,Tc_K,rhoc_g_cm3,Xc,Yc,he_core_q,conv_core_q,mixed_core_q,\
          conv_env_base_r,L_pp_frac,L_cno_frac,L_3a_frac,L_grav_frac,P_fund_days,pulsator,nu_max_uHz,delta_nu_uHz,\
-         delta_nu_asym_uHz,delta_Pi1_s,screening_max,energy_residual,fuel_ratio\n",
+         delta_nu_asym_uHz,delta_Pi1_s,screening_max,energy_residual,fuel_ratio,L_nu_frac\n",
     );
     for (i, t) in track.iter().enumerate() {
         let _ = writeln!(
             s,
-            "{i},{:.6e},{:?},{:.8},{:.6e},{:.6e},{:.6e},{:.2},{:.4},{:.6e},{:.6e},{:.6},{:.6},{:.6},{:.6},{:.6},{},{:.5},{:.5},{:.5},{:.5},{},{},{:.4},{:.4},{:.4},{},{:.4},{},{}",
+            "{i},{:.6e},{:?},{:.8},{:.6e},{:.6e},{:.6e},{:.2},{:.4},{:.6e},{:.6e},{:.6},{:.6},{:.6},{:.6},{:.6},{},{:.5},{:.5},{:.5},{:.5},{},{},{:.4},{:.4},{:.4},{},{:.4},{},{},{:.5e}",
             t.age_yr,
             t.phase,
             t.mass,
@@ -137,6 +143,7 @@ pub fn history_csv(track: &[TrackPoint]) -> String {
             t.screening,
             t.energy_residual.map(|r| format!("{r:.4e}")).unwrap_or_default(),
             t.fuel_ratio.map(|r| format!("{r:.6}")).unwrap_or_default(),
+            t.l_nu,
         );
     }
     s

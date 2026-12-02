@@ -19,7 +19,7 @@ Lagrangian form). It runs from the centre ($`m = 0`$) to the surface ($`m = M`$)
 *Energy conservation*
 
 ```math
-\frac{dL}{dm} = \varepsilon = \varepsilon_{pp} + \varepsilon_{\mathrm{CNO}} + \varepsilon_{3\alpha} + \varepsilon_{\mathrm{C}\alpha}
+\frac{dL}{dm} = \varepsilon_{\mathrm{nuc}} + \varepsilon_{\mathrm{grav}} - \varepsilon_\nu, \quad \varepsilon_{\mathrm{nuc}} = \varepsilon_{pp} + \varepsilon_{\mathrm{CNO}} + \varepsilon_{3\alpha} + \varepsilon_{\mathrm{C}\alpha}
 ```
 
 *Energy transport*
@@ -43,7 +43,10 @@ functions of $`(P, T)`$ and the composition, given by the [microphysics](07-micr
 * ZAMS models are chemically homogeneous: $`X`$, $`Y`$, $`Z`$ are the same everywhere. Evolved models
   store a composition per mesh point, set by burning and convective mixing (see
   [Evolution in time](12-evolution.md)).
-* No neutrino losses, rotation, magnetic fields, mass loss or element diffusion.
+* Thermal-neutrino losses $`\varepsilon_\nu`$ (Itoh et al. 1996) are off unless switched on (Physics ›
+  Thermal neutrinos, CLI `--neutrinos`); then $`dL/dm = \varepsilon_{\mathrm{nuc}} + \varepsilon_{\mathrm{grav}} - \varepsilon_\nu`$.
+  Reaction neutrinos are always removed in the $`Q`$ values. See [Microphysics](07-microphysics.md#thermal-neutrino-losses).
+* No rotation, magnetic fields or element diffusion; mass loss only in evolution runs with a wind.
 
 ---
 ← Previous: [Profile quantities & export](05-profiles-and-export.md) · [Contents](README.md) · Next: [Microphysics](07-microphysics.md) →

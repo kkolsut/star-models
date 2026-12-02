@@ -51,7 +51,8 @@ The unknowns are $`\ln r`$, $`\ln P`$, $`\ln T`$ and $`L`$:
   and is constant within each structure solve (see "Variable mass" below).
 * A ZAMS model is chemically homogeneous and in thermal equilibrium
   ($`\varepsilon_{\mathrm{grav}} = 0`$). An evolved model has a composition per mesh point.
-* No energy loss by neutrinos other than what is already subtracted in the reaction energies.
+* Thermal-neutrino losses only when switched on (below); reaction neutrinos are always subtracted in
+  the reaction energies.
 * Newtonian gravity.
 
 ### Variable mass (E1, plans 4.1–4.2)
@@ -61,43 +62,76 @@ same gas. Each structure solve uses the current mass; the composition and the pr
 $`\ln P`$, $`\ln T`$ are interpolated to the new $`m_k`$ at fixed $`m`$ before the step. See
 [Evolution in time](07-evolution.md#mass-loss-e1-plans-41-43).
 
-## Planned
-
-### Thermal-neutrino losses (F7, plan 9.6, done with phases 6–7)
+### Thermal-neutrino losses (F7, plan 9.6)
 
 ```math
 \frac{dL}{dm} = \varepsilon_{\mathrm{nuc}} + \varepsilon_{\mathrm{grav}} - \varepsilon_\nu
 ```
 
-$`\varepsilon_\nu(\rho, T, \text{composition})`$ is the loss by *thermal* neutrinos (plasma, photo,
-pair, bremsstrahlung), from the fits of Itoh, Hayashi, Nishikawa & Kohyama (1996, ApJS 102, 411–424;
-original read 2026-11-11). It is separate from the *reaction* neutrinos, which are already
-subtracted in the $`Q`$ values of [Nuclear burning](04-nuclear-burning.md) and must not be counted
-twice.
+and $`L_0 = (\varepsilon_0 + \varepsilon_{\mathrm{grav},0} - \varepsilon_{\nu,0})\,m_0`$ at the inner
+boundary. Selectable (`PhysicsOptions::neutrinos`, CLI `--neutrinos`, app Physics › Thermal neutrinos),
+off by default (rule 7), on in `PhysicsOptions::red_giant()`. Code: `physics/neutrino.rs`.
 
-What the paper gives, for whoever codes it (no coefficients are copied here; take them from the
-paper):
+$`\varepsilon_\nu(\rho, T, \text{composition})`$ is the loss by *thermal* neutrinos, from the fits
+of Itoh, Hayashi, Nishikawa & Kohyama (1996, ApJS 102, 411–424). It is separate from the *reaction*
+neutrinos, which are already subtracted in the $`Q`$ values of [Nuclear burning](04-nuclear-burning.md)
+and are not counted twice.
 
-| Process | Location in Itoh et al. (1996) | Fit valid for |
+| Process | Itoh et al. (1996) | Fit valid for (paper) |
 |---|---|---|
-| pair | §2, eqs. 2.1–2.10, Table 1 (fit of Itoh et al. 1989) | $`10^{0} \le \rho/\mu_e \le 10^{14}`$ g cm⁻³, $`10^{7} \le T \le 10^{11}`$ K |
-| photo | §3, eqs. 3.1–3.8, Table 2 (fit of Itoh et al. 1989) | $`10^{0} \le \rho/\mu_e \le 10^{11}`$ g cm⁻³, $`10^{7} \le T \le 10^{11}`$ K |
-| plasma | §4, eqs. 4.1–4.11 (the fit of Haft, Raffelt & Weiss 1994, their eqs. 23–27, reproduced) | range not stated in the paper |
+| pair | §2, eqs. 2.1–2.10 (fit of Itoh et al. 1989) | $`10^{0} \le \rho/\mu_e \le 10^{14}`$ g cm⁻³, $`10^{7} \le T \le 10^{11}`$ K |
+| photo | §3, eqs. 3.1–3.8, Table 2 | $`10^{0} \le \rho/\mu_e \le 10^{11}`$ g cm⁻³, $`10^{7} \le T \le 10^{11}`$ K |
+| plasma | §4, eqs. 4.1–4.11 (Haft, Raffelt & Weiss 1994, eqs. 23–27) | not stated |
 | bremsstrahlung, gas | §5.1, eqs. 5.1–5.15 | $`10^{0} \le \rho/\mu_e \le 10^{12}`$ g cm⁻³, $`10^{8} \le T \le 10^{11}`$ K |
-| bremsstrahlung, liquid | §5.2–5.3, eqs. 5.16–5.28, Tables 3–4 | $`10^{4} \le \rho \le 4.3\times10^{11}`$ g cm⁻³, $`1 \le \Gamma \le 160`$ |
-| bremsstrahlung, crystal ($`\Gamma \ge 180`$) | later in §5 (lattice and phonon parts) | not recorded here |
-| recombination | §6, Table 12 | not recorded here |
+| bremsstrahlung, liquid | §5.2–5.3, eqs. 5.16–5.28 | $`10^{4} \le \rho \le 4.3\times10^{11}`$ g cm⁻³, $`1 \le \Gamma \le 160`$ |
+| bremsstrahlung, crystal ($`\Gamma \ge 180`$); recombination (§6) | not coded | — |
 
-The rates are per unit volume (erg cm⁻³ s⁻¹, §1), so $`\varepsilon_\nu`$ is the sum divided by
-$`\rho`$. The stated accuracy is about 10% (pair), 1% (photo) and 5% (plasma) where that process
-dominates; it is poor outside those regions, where the paper recommends its numerical tables
-(CD-ROM) instead (§§2–3). "Applied wherever they are valid" in plan 9.6 refers to these ranges; what
-to do outside them is still to be decided.
+The rates of the paper are per unit volume; $`\varepsilon_\nu`$ is their sum divided by $`\rho`$.
+Stated accuracy where a process dominates: about 10% (pair), 1% (photo), 5% (plasma).
 
-There is no single temperature threshold: the rate depends on density and composition as well.
-Plasma neutrinos already cool the helium cores of red giants near $`10^8`$ K, where they shift the
-temperature maximum off-centre and set the core mass at helium ignition. The term therefore belongs
-with the red-giant work (degenerate EOS and conduction, phases 6 and 7), not after it.
+*Source of the coefficients (gate 0.3).* The coefficients and the way the pieces are joined were
+transcribed from F. X. Timmes' implementation of the paper (`sneut5`) as distributed in MESA
+(`neu/private/mod_neu.f90`, LGPL, fetched 2026-11-22), not re-typed from the printed tables. The port
+is tested process by process against that code compiled from source, on 126 points with
+$`\rho = 1`$–$`10^9`$ g cm⁻³, $`T = 10^{7.2}`$–$`10^{9.5}`$ K and three mixtures (agreement to
+$`10^{-9}`$; `tools/reference/neutrino/`). MESA's copy has one deviation from `sneut5`, in the Fermi
+temperature that selects the bremsstrahlung fit (the $`1 + 1.018\,x^2`$ under the root is lost); the
+code and the reference values use the `sneut5` expression
+$`T_F = 5.9302\times10^9\,[\sqrt{1 + 1.018(\rho_6 Y_e)^{2/3}} - 1]`$ K.
+
+*Choices taken with the implementation* (as in MESA unless stated):
+
+* bremsstrahlung: the gas fit for $`T \ge 0.3\,T_F`$, the liquid-metal fit for $`T \le 0.05\,T_F`$,
+  a cosine blend between; the mixture enters through $`\bar A`$, $`\bar Z`$, $`Y_e = \bar Z/\bar A`$
+  (the liquid-metal fit is for one ion species);
+* $`\sin^2\theta_W = 0.2229`$, three neutrino families;
+* "Applied wherever valid": the sum is zero below $`10^7`$ K and multiplied by
+  $`\tfrac12[1 - \cos(\pi(\log T - 7)/0.5)]`$ up to $`10^{7.5}`$ K ($`C^1`$). Below $`10^7`$ K the pair,
+  photo and bremsstrahlung fits are outside their ranges and plasma neutrinos are many orders of
+  magnitude below $`\varepsilon_{\mathrm{nuc}}`$. No other temperature or density threshold.
+* *Not in MESA:* the photo fit has separate coefficient sets for $`10^7`$–$`10^8`$, $`10^8`$–$`10^9`$
+  and $`>10^9`$ K that do not join (jumps of 2–8% at $`10^8`$ K for $`\rho = 10^5`$–$`10^8`$ g cm⁻³,
+  $`3\times10^{-4}`$ at $`10^9`$ K). They are blended with a $`C^1`$ cosine weight over
+  $`|\log T - 8| < 0.05`$ and $`|\log T - 9| < 0.05`$, so that the finite-difference Jacobian of red-giant
+  cores (near $`10^8`$ K) does not cross a step.
+* Still discontinuous, as published: the plasma correction $`f_{xy}`$ (eq. 4.11) switches to 1 outside
+  $`|x| \le 0.7`$, $`y \ge 0`$, a step of up to 5% in $`\varepsilon_{\mathrm{plasma}}`$ along those lines.
+
+*Measured* (`tests/red_giant.rs`): at the centre of the Sun $`\varepsilon_\nu/\varepsilon_{\mathrm{nuc}}`$ is
+below $`10^{-8}`$ and the ZAMS luminosity changes by less than $`10^{-6}`$; in a degenerate helium core
+($`\rho = 10^6`$, $`T = 8\times10^7`$ K) plasma neutrinos dominate with $`\varepsilon_\nu`$ of order
+1–10 erg g⁻¹ s⁻¹.
+
+Outputs: profile column `eps_nu`; $`L_\nu = \int\varepsilon_\nu\,dm`$ (`Globals::e_nu`), included in
+`energy_ratio` and in the total-energy check of evolution runs ($`\int\!\!\int\varepsilon_\nu\,dm\,dt`$,
+`RunTotals::nu_dt`); $`L_\nu/L`$ in the history.
+
+Plasma neutrinos cool the helium cores of red giants near $`10^8`$ K, where they shift the temperature
+maximum off-centre and set the core mass at helium ignition. With Fermi–Dirac electrons, conduction and
+neutrinos all on (`Physics::red_giant_core`), "as far as possible" runs go on past a degenerate core and
+stop at helium ignition (see [Evolution](07-evolution.md)).
+
+## Planned
 
 ### Rotation (E3, plan 5.2)
 

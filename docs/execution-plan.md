@@ -433,6 +433,16 @@ the plan's "only past the main sequence"; regression values re-pinned:
   with the default physics). Its ZAMS model is reached by continuation in X; see `physics/04`.
   The gate on helium ignition in red giants is not lifted.
 
+*Status (2026-11-22, branch `agent/red-giant`).* Done: 9.6 thermal neutrinos (off by default;
+`PhysicsOptions::neutrinos`, CLI `--neutrinos`; coefficients from Timmes' code as in MESA, tested
+against it), the "Red giants" preset (`PhysicsOptions::red_giant()`, CLI `--red-giant`), the
+helium-ignition gate (decided: lifted for runs with the full stage-5 physics, stop at
+L_He ≥ 10 L☉ with η_c > 1; `physics/07`), 9.7b (weak screening below Γ_ij = 0.3, blended to the
+all-regime exponent by 0.8, as `screen5`; the solar CNO rate is back within 1% of Salpeter;
+regression values re-pinned) and 7.4b (OPAL type 2 tables at X = 0 for helium-burning cores).
+Open: 5.V, the full 1 M☉ run to the tip (test `tests/red_giant.rs::one_solar_mass_to_the_helium_flash`,
+ignored; hours with the Fermi–Dirac EOS).
+
 ### 5.R Remeshing during evolution (M) *not in `physics/`; prerequisite*
 
 * The mesh is fixed in q (p. 7, "Limits"); a hydrogen-burning shell is far thinner than the
@@ -566,7 +576,7 @@ Independent of the physics upgrades; from the scientific review of 2026-11-05.
 | Where new controls go | 2.1 | main panel; or the Advanced group |
 | ~~Conduction fit~~ | 7.5 | **decided:** Potekhin's table (coded with the tables, stage 4) |
 | Rotational-mixing coefficients | 8.4 | to be chosen when 8.1 exists |
-| Lifting the helium-ignition gate | after 9.7 | by decision, on the test results |
+| ~~Lifting the helium-ignition gate~~ | after 9.7 | **decided 2026-11-22:** lifted for the full stage-5 physics; stop at L_He ≥ 10 L☉ with η_c > 1 (`physics/07`) |
 
 Decided 2026-11-11 and not reopened here: Fermi–Dirac electrons with ideal ions and radiation;
 Pols-type pressure-ionisation term, conditional on the stability scan; Chugunov & DeWitt screening

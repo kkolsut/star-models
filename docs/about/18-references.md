@@ -13,6 +13,8 @@
 * **Böhm-Vitense (1958)**, Zeitschrift für Astrophysik 46, 108: mixing-length theory.
 * **Clayton (1968)**, *Principles of Stellar Evolution and Nucleosynthesis*, McGraw-Hill: thermonuclear
   rates and weak screening.
+* **Gruzinov & Bahcall (1998)**, ApJ 504, 996: weak (Salpeter) screening is accurate to about 1% in
+  the Sun; the reason the weak exponent is used below $`\Gamma_{ij} = 0.3`$.
 * **Chugunov & DeWitt (2009)**, Phys. Rev. C 80, 014611, and **Potekhin & Chabrier (2012)**, A&A
   538, A115: electron screening in all regimes, for ionic mixtures and with electron polarisation.
 * **Caughlan & Fowler (1988)**, At. Data Nucl. Data Tables 40, 283: the ¹²C(α,γ)¹⁶O rate.
@@ -45,7 +47,11 @@
 
 ## Cool-star physics: data and methods (optional physics)
 
-* **Iglesias & Rogers (1996)**, ApJ 464, 943: the OPAL opacity tables (file GN93hz, embedded unchanged).
+* **Iglesias & Rogers (1996)**, ApJ 464, 943: the OPAL opacity tables (file GN93hz and the type 2 files Gz*.x00, embedded unchanged).
+* **Itoh, Hayashi, Nishikawa & Kohyama (1996)**, ApJS 102, 411: fits of the thermal-neutrino losses
+  (pair, photo, plasma, bremsstrahlung), with the plasma fit of Haft, Raffelt & Weiss (1994), ApJ 425,
+  222. Coefficients as in F. X. Timmes' implementation distributed with MESA (Paxton et al. 2011, ApJS
+  192, 3; module `neu`).
 * **Ferguson, Alexander, Allard, Barman, Bodnarik, Hauschildt, Heffner-Wong & Tamanai (2005)**, ApJ 623, 585: the low-temperature opacity tables with molecules and grains (set f05.g93, embedded unchanged).
 * **Grevesse & Noels (1993)**, in Origin and Evolution of the Elements, eds. Prantzos, Vangioni-Flam & Cassé, Cambridge University Press, p. 15: the heavy-element mixture of both opacity tables.
 * **Potekhin, Pons & Page (2015)**, Space Sci. Rev. 191, 239; Cassisi, Potekhin, Pietrinferni, Catelan & Salaris (2007), ApJ 661, 1094; Cassisi, Potekhin, Salaris & Pietrinferni (2021), A&A 654, A149: the electron thermal conductivity table of A. Y. Potekhin (condtab21wd.dat, Ioffe Institute, embedded unchanged).

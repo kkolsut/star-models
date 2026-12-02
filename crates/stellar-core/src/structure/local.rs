@@ -3,6 +3,7 @@
 use crate::composition::Composition;
 use crate::constants::{A_RAD, C, FOUR_PI, G};
 use crate::physics::convection::{MltInput, MltResult, mlt};
+use crate::physics::neutrino::NeutrinoLosses;
 use crate::physics::{EosState, NuclearRates, Physics};
 
 #[derive(Clone, Copy, Debug)]
@@ -15,6 +16,8 @@ pub struct LocalState {
     pub eos: EosState,
     pub kappa: f64,
     pub nuc: NuclearRates,
+    /// Thermal-neutrino losses (zero when they are off).
+    pub nu: NeutrinoLosses,
     /// Local gravity G m / r².
     pub g: f64,
     /// Pressure scale height P / (ρ g).
@@ -28,8 +31,13 @@ impl LocalState {
     pub fn rho(&self) -> f64 {
         self.eos.rho
     }
+    /// Nuclear energy generation ε_nuc.
     pub fn eps(&self) -> f64 {
         self.nuc.total()
+    }
+    /// Thermal-neutrino loss ε_ν.
+    pub fn eps_nu(&self) -> f64 {
+        self.nu.total()
     }
     /// Actual temperature gradient d ln T / d ln P.
     pub fn nabla(&self) -> f64 {
@@ -52,6 +60,7 @@ pub fn evaluate(
     let eos = phys.eos.eval(p, t, comp);
     let kappa = phys.opacity.kappa(eos.rho, t, comp);
     let nuc = phys.nuclear.eps_eta(eos.rho, t, eos.eta, comp);
+    let nu = phys.neutrino_losses(eos.rho, t, comp);
     let g = G * m / (r * r);
     let hp = p / (eos.rho * g);
     let nabla_rad = 3.0 * kappa * l * p / (4.0 * FOUR_PI * A_RAD * C * G * m * t.powi(4));
@@ -69,5 +78,5 @@ pub fn evaluate(
         hopf_a: 1.0,
         thin_elements: phys.atmosphere.thin_elements(),
     });
-    LocalState { m, r, p, t, l, eos, kappa, nuc, g, hp, nabla_rad, mlt }
+    LocalState { m, r, p, t, l, eos, kappa, nuc, nu, g, hp, nabla_rad, mlt }
 }

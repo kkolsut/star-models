@@ -118,9 +118,15 @@ Physics › Opacity offers tabulated Rosseland means: OPAL (Iglesias & Rogers 19
 
 Electron conduction adds as a conductance, 1/κ = 1/κ_rad + 1/κ_cond, with κ_cond = 16σT³/(3ρK) and the thermal conductivity K from the table of A. Y. Potekhin (Cassisi et al. 2007, updated 2021) for an effective ion charge ⟨Z²⟩^½. At the centre of the ZAMS Sun the tables give κ = 1.56, 0.57 of the analytic value at the same state; between 0.55 and 0.96 R they give 2–3 times more.
 
-Compositions outside the tables are clamped to the nearest one. After helium burning the metals are mostly carbon and oxygen, which the scaled-solar tables do not describe (C/O-enhanced tables are not used): such results are qualitative, and the app says so.
+Compositions outside the tables are clamped to the nearest one. Where helium burning has made carbon and oxygen and no hydrogen is left (X < 0.01), the OPAL type 2 tables (C/O-enhanced, X = 0, eight Z) are used with the produced carbon and oxygen as the extra C and O: linear between the tabulated C/O compositions, smooth in Z, and continuous with the scaled-solar tables when no C/O has been made. With hydrogen present, produced C/O count as metals of the scaled-solar tables (Z at most 0.1).
 
 > The tables are embedded unchanged with attribution (see References); they are not covered by the code's licence.
+
+## Thermal-neutrino losses, optional (plan 9.6)
+
+Physics › Thermal neutrinos (off by default; on in the Red giants preset; CLI --neutrinos) removes the energy carried off by neutrinos made in the plasma itself, dL/dm = ε_nuc + ε_grav − ε_ν. ε_ν is the sum of four processes from the fits of Itoh et al. (1996): pair annihilation e⁺e⁻ → νν̄, photoneutrinos γe → eνν̄, plasmon decay and bremsstrahlung on nuclei (weakly degenerate gas and liquid-metal fits, blended between 0.05 and 0.3 of the Fermi temperature). Recombination neutrinos are left out. The coefficients follow F. X. Timmes' implementation of the paper as distributed in MESA, against which the code is tested process by process. The rates are zero below 10⁷ K and switched on smoothly up to 10<sup>7.5</sup> K; the photo fit's coefficient sets, which do not join at 10⁸ and 10⁹ K, are blended over ±0.05 dex.
+
+On the main sequence ε_ν is negligible (below 10⁻⁸ of ε_nuc at the solar centre). In the degenerate helium core of a red giant plasma neutrinos carry off 1–10 erg g⁻¹ s⁻¹: they cool the densest, central part, so the temperature maximum moves off-centre and helium ignites in a shell. The reaction neutrinos of the pp chain and CNO cycle are separate; they are removed in the Q values and not counted again. L_ν = ∫ε_ν dm enters the energy check of evolution runs, ε_ν is a profile column (eps_nu) and L_ν/L is plotted with the energy sources.
 
 ## Nuclear energy generation [erg g⁻¹ s⁻¹]
 
@@ -219,9 +225,15 @@ The charge products are:
 | α + ⁸Be | 8 |
 | ¹²C + α | 12 |
 
-The exponent is not capped. At the centre of the Sun the rates differ from the weak formula by
-−0.8% (pp) and −12% (CNO: nitrogen is already moderately coupled). Every model reports its largest
-exponent, with a warning above 0.3 (see [Results](04-results.md#screening-exponent)).
+The exponent is not capped. At weak coupling the Debye–Hückel exponent with electrons (the weak
+limit above) is used: below $`\Gamma_{ij} = 0.3`$, with
+$`\Gamma_{ij} = 2Z_iZ_j e^2/[(Z_i^{1/3} + Z_j^{1/3})\,a_e kT]`$, the weak exponent; above 0.8 the
+all-regime formula; a smooth ($`C^1`$) blend between, with the limits of the weak-to-strong switch of
+Timmes' `screen5` (MESA). At intermediate coupling the free-energy fit of a trace nucleus such as
+¹⁴N is well below its Debye–Hückel form, and applied there it put the solar CNO rate 12% below
+Salpeter's, which is accurate to about 1% in the Sun (Gruzinov & Bahcall 1998). At the centre of the
+Sun the rates are now within 0.2% of the weak formula. Every model reports its largest exponent,
+with a warning above 0.3 (see [Results](04-results.md#screening-exponent)).
 
 > EOS, opacity and nuclear rates sit behind interfaces (`Eos`, `Opacity`, `Nuclear`), so tabulated
 > physics can replace them without touching the solver.

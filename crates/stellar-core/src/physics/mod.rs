@@ -11,6 +11,7 @@ pub mod eos_fd;
 pub mod fermi_dirac;
 pub mod interp;
 pub mod mass_loss;
+pub mod neutrino;
 pub mod nuclear;
 pub mod opacity;
 pub mod opacity_table;
@@ -145,6 +146,10 @@ pub trait Eos: Send + Sync {
 pub trait Opacity: Send + Sync {
     fn name(&self) -> &'static str;
     fn kappa(&self, rho: f64, t: f64, comp: &Composition) -> f64;
+    /// Whether κ includes electron conduction, 1/κ = 1/κ_rad + 1/κ_cond.
+    fn conduction(&self) -> bool {
+        false
+    }
 }
 
 /// Nuclear energy generation rates [erg g^-1 s^-1], split by process.
@@ -223,6 +228,8 @@ pub struct Physics {
     pub nuclear: Box<dyn Nuclear>,
     /// Outer boundary condition.
     pub atmosphere: atmosphere::Atmosphere,
+    /// Thermal-neutrino losses ε_ν (plan 9.6); off in the analytic physics.
+    pub neutrinos: bool,
 }
 
 impl Physics {
@@ -235,6 +242,7 @@ impl Physics {
             opacity: Box::new(opacity::AnalyticOpacity),
             nuclear: Box::new(nuclear::AnalyticNuclear::default()),
             atmosphere: atmosphere::Atmosphere::GreyClosedForm,
+            neutrinos: false,
         }
     }
 
@@ -245,17 +253,32 @@ impl Physics {
             opacity: o.opacity.build(),
             nuclear: Box::new(nuclear::AnalyticNuclear::default()),
             atmosphere: o.atmosphere.build(),
+            neutrinos: o.neutrinos,
         }
+    }
+
+    /// Thermal-neutrino losses at (ρ, T) [erg g⁻¹ s⁻¹]; zero when they are off.
+    pub fn neutrino_losses(&self, rho: f64, t: f64, comp: &Composition) -> neutrino::NeutrinoLosses {
+        if self.neutrinos { neutrino::thermal_neutrinos(rho, t, comp) } else { Default::default() }
+    }
+
+    /// Whether every piece of the red-giant core physics of stage 5 is in use:
+    /// Fermi–Dirac electrons, electron conduction and thermal neutrinos
+    /// (all-regime screening is always on). Only then do evolution runs follow
+    /// a degenerate core up to helium ignition.
+    pub fn red_giant_core(&self) -> bool {
+        self.eos.degenerate_electrons() && self.opacity.conduction() && self.neutrinos
     }
 
     /// Short human-readable description of the physics in use.
     pub fn describe(&self) -> String {
         format!(
-            "EOS: {}; opacity: {}; nuclear: {}; atmosphere: {}",
+            "EOS: {}; opacity: {}; nuclear: {}; atmosphere: {}{}",
             self.eos.name(),
             self.opacity.name(),
             self.nuclear.name(),
-            self.atmosphere.describe()
+            self.atmosphere.describe(),
+            if self.neutrinos { "; thermal neutrinos (Itoh et al. 1996)" } else { "" }
         )
     }
 }

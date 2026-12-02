@@ -511,14 +511,15 @@ mod tests {
         assert!(e.pp_phi > 1.0 && e.pp_phi < 2.0);
     }
 
-    /// Plan 9.7: at the centre of the present Sun (classical electrons, as with
-    /// the ideal EOS) the all-regime screening changes the rates from the
-    /// former weak (Salpeter) factors, ζ² = 2X + 1.5Y + 4Z, by less than the
-    /// stated tolerance: 1% for pp, 15% for CNO. Measured −0.8% and −12%. The
-    /// CNO change is the intermediate coupling of ¹⁴N itself: Γ_N = 7^{5/3} Γ_e
-    /// = 1.7 at Γ_e = 0.067, where the free energy f₀ is well below its
-    /// Debye–Hückel form; the rigid-background exponent of p + ¹⁴N is 0.156
-    /// against 0.269 in the weak limit, the electron factor 1.33 against 1.27.
+    /// Plans 9.7 and 9.7b: at the centre of the present Sun (classical
+    /// electrons, as with the ideal EOS) the rates are within 1% of the former
+    /// weak (Salpeter) factors, ζ² = 2X + 1.5Y + 4Z. Γ_ij is 0.05 for p + p and
+    /// 0.32 for p + ¹⁴N, so both are (nearly) in the weak branch. Before 9.7b
+    /// (the all-regime exponent at every Γ) they were −0.8% and −12%: Γ_N =
+    /// 7^{5/3} Γ_e = 1.7, where the free energy f₀ is well below its
+    /// Debye–Hückel form, gave a rigid-background exponent 0.156 against 0.269.
+    /// The remaining difference is the metal term of ζ² (Σ X_i Z_i(Z_i + 1)/A_i
+    /// of GN93 against 4Z).
     #[test]
     fn solar_centre_rates_against_weak_screening() {
         let c = Composition::new(0.34, 0.02, 0.7).unwrap();
@@ -533,7 +534,7 @@ mod tests {
         let cno_old = n_p * rho * c.x_cno / (A_N14 * M_U) * (l114 + 7.0 * b).exp() * E_CNO / rho;
         let (dpp, dcno) = (new.pp / pp_old - 1.0, new.cno / cno_old - 1.0);
         eprintln!("solar centre, new/old − 1: pp {dpp:+.4e}, CNO {dcno:+.4e}");
-        assert!(dpp.abs() < 0.01 && dcno.abs() < 0.15);
+        assert!(dpp.abs() < 0.01 && dcno.abs() < 0.01);
     }
 
     /// ¹²C(α,γ)¹⁶O: positive, increasing with T over helium burning, zero

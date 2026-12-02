@@ -57,11 +57,11 @@ fn solar_zams() {
         "1 M☉ ZAMS",
         ZAMS_RTOL,
         &[
-            ("L", g.luminosity, 0.41679912),
-            ("R", g.radius, 1.1211539),
-            ("T_eff", g.teff, 4380.0156),
-            ("T_c", g.tc, 1.2523748e7),
-            ("rho_c", g.rhoc, 62.251719),
+            ("L", g.luminosity, 0.41652003),
+            ("R", g.radius, 1.1219013),
+            ("T_eff", g.teff, 4377.8233),
+            ("T_c", g.tc, 1.2514423e7),
+            ("rho_c", g.rhoc, 62.116145),
             ("env. base r/R", g.conv_env_base_r.unwrap_or(f64::NAN), 0.96690359),
             ("frac_pp", g.frac_pp, 0.99955309),
         ],
@@ -76,12 +76,12 @@ fn low_mass_zams() {
         "0.5 M☉ ZAMS",
         ZAMS_RTOL,
         &[
-            ("L", g.luminosity, 0.0099180191),
-            ("R", g.radius, 0.70049584),
-            ("T_eff", g.teff, 2176.3565),
-            ("T_c", g.tc, 7.2203005e6),
-            ("rho_c", g.rhoc, 46.079184),
-            ("env. base r/R", g.conv_env_base_r.unwrap_or(f64::NAN), 0.75555019),
+            ("L", g.luminosity, 0.0099052021),
+            ("R", g.radius, 0.70109613),
+            ("T_eff", g.teff, 2174.7214),
+            ("T_c", g.tc, 7.2075922e6),
+            ("rho_c", g.rhoc, 45.847391),
+            ("env. base r/R", g.conv_env_base_r.unwrap_or(f64::NAN), 0.75513889),
         ],
     );
 }
@@ -93,13 +93,13 @@ fn intermediate_and_massive_zams() {
         "3 M☉ ZAMS",
         ZAMS_RTOL,
         &[
-            ("L", g.luminosity, 75.462632),
-            ("R", g.radius, 1.7656348),
-            ("T_eff", g.teff, 12802.923),
-            ("T_c", g.tc, 2.3532408e7),
-            ("rho_c", g.rhoc, 37.403350),
-            ("conv. core q", g.conv_core_q, 0.17330211),
-            ("frac_cno", g.frac_cno, 0.82973341),
+            ("L", g.luminosity, 75.387016),
+            ("R", g.radius, 1.7683296),
+            ("T_eff", g.teff, 12789.958),
+            ("T_c", g.tc, 2.3497860e7),
+            ("rho_c", g.rhoc, 37.239601),
+            ("conv. core q", g.conv_core_q, 0.17332408),
+            ("frac_cno", g.frac_cno, 0.83123814),
         ],
     );
     let g = zams(5.0).globals;
@@ -107,13 +107,13 @@ fn intermediate_and_massive_zams() {
         "5 M☉ ZAMS",
         ZAMS_RTOL,
         &[
-            ("L", g.luminosity, 566.42449),
-            ("R", g.radius, 2.4343004),
-            ("T_eff", g.teff, 18047.830),
-            ("T_c", g.tc, 2.6850125e7),
-            ("rho_c", g.rhoc, 19.897476),
-            ("conv. core q", g.conv_core_q, 0.23176244),
-            ("frac_cno", g.frac_cno, 0.96231021),
+            ("L", g.luminosity, 566.22784),
+            ("R", g.radius, 2.4363734),
+            ("T_eff", g.teff, 18038.585),
+            ("T_c", g.tc, 2.6828653e7),
+            ("rho_c", g.rhoc, 19.850437),
+            ("conv. core q", g.conv_core_q, 0.23172997),
+            ("frac_cno", g.frac_cno, 0.96249616),
         ],
     );
     let g = zams(10.0).globals;
@@ -122,10 +122,10 @@ fn intermediate_and_massive_zams() {
         ZAMS_RTOL,
         &[
             ("L", g.luminosity, 6074.0872),
-            ("R", g.radius, 3.7180951),
-            ("T_eff", g.teff, 26426.314),
-            ("T_c", g.tc, 3.1174468e7),
-            ("rho_c", g.rhoc, 8.7796603),
+            ("R", g.radius, 3.7194542),
+            ("T_eff", g.teff, 26421.019),
+            ("T_c", g.tc, 3.1163830e7),
+            ("rho_c", g.rhoc, 8.7707495),
             ("conv. core q", g.conv_core_q, 0.33064479),
         ],
     );
@@ -135,10 +135,10 @@ fn intermediate_and_massive_zams() {
         ZAMS_RTOL,
         &[
             ("L", g.luminosity, 44532.184),
-            ("R", g.radius, 5.5515949),
+            ("R", g.radius, 5.5525559),
             ("T_eff", g.teff, 35586.575),
-            ("T_c", g.tc, 3.5126196e7),
-            ("rho_c", g.rhoc, 4.4828596),
+            ("T_c", g.tc, 3.5120477e7),
+            ("rho_c", g.rhoc, 4.4806768),
             ("conv. core q", g.conv_core_q, 0.47453577),
             ("frac_cno", g.frac_cno, 0.99859465),
         ],
@@ -152,9 +152,9 @@ fn sun_at_present_age() {
         "1 M☉ at 4.57 Gyr",
         EVO_RTOL,
         &[
-            ("L", g.luminosity, 0.51340759),
-            ("R", g.radius, 1.1608888),
-            ("T_c", g.tc, 1.3542437e7),
+            ("L", g.luminosity, 0.51292471),
+            ("R", g.radius, 1.1616549),
+            ("T_c", g.tc, 1.3532013e7),
             ("X_c", g.x_c, 0.50957201),
         ],
     );
@@ -163,7 +163,7 @@ fn sun_at_present_age() {
 #[test]
 fn three_solar_masses_main_sequence_lifetime() {
     let g = evolve(zams(3.0), StopCondition::EndOfMainSequence).globals;
-    check("3 M☉ end of main sequence", EVO_RTOL, &[("age [Myr]", g.age_yr / 1e6, 268.37341)]);
+    check("3 M☉ end of main sequence", EVO_RTOL, &[("age [Myr]", g.age_yr / 1e6, 268.57439)]);
 }
 
 #[test]
