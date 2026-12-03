@@ -232,31 +232,42 @@ fn settling_in_the_analytic_sun() {
     assert!(p1.y[0] > p0.y[0]);
 }
 
-/// Plan 8.5 target: the Sun over 4.57 Gyr with settling and the full
-/// stage-4 physics (calibrated solar parameters): surface Y falls by about
-/// 0.03 and Z by about 10% (Vinyoles et al. 2017, B16 models). Hours of
-/// computing with the Fermi–Dirac EOS.
+/// Plans 8.5 and 8.6: the calibrated Sun (settling and the full stage-4
+/// physics) over 4.57 Gyr: L☉, R☉ and the surface (Z/X)☉ = 0.0245; surface Y
+/// falls by about 0.03 and Z by about 10% (Vinyoles et al. 2017, B16 models).
+/// An hour or more of computing with the Fermi–Dirac EOS.
 #[test]
 #[ignore]
 fn sun_with_full_physics() {
     use stellar_core::physics::options::PhysicsOptions;
     let physics = Physics::from_options(&PhysicsOptions::all_upgrades());
-    let p = StarParams { mixing: MixingParams { settling: true, ..diffusion() }, ..StarParams::sun_calibrated() };
+    let p = StarParams { n_points: 400, ..StarParams::sun_calibrated() };
+    assert!(p.mixing.settling);
     let zams = solve_model(&p, &physics, None, &mut NoControl).unwrap();
-    let opts = EvolutionOptions { stop: StopCondition::Age(4.57e9), pulsation: false, ..Default::default() };
+    let opts = EvolutionOptions {
+        stop: StopCondition::Age(4.57e9),
+        pulsation: false,
+        dlog_target: 0.05,
+        dx_max: 0.05,
+        ..Default::default()
+    };
     let mut evo = Evolution::new(zams.clone(), opts);
     while let EvolutionStep::Advanced { .. } = evo.step(&physics, &mut NoControl).unwrap() {
         eprintln!("{:.3} Gyr, Y_s = {:.4}", evo.model.globals.age_yr / 1e9, evo.model.profile.y.last().unwrap());
     }
     let (z0, z1) = (&zams.profile, &evo.model.profile);
-    let n = z1.len();
-    let dy = z1.y[n - 1] - z0.y[n - 1];
-    let dz = z1.z[n - 1] / z0.z[n - 1] - 1.0;
+    let (n0, n) = (z0.len(), z1.len());
+    let dy = z1.y[n - 1] - z0.y[n0 - 1];
+    let dz = z1.z[n - 1] / z0.z[n0 - 1] - 1.0;
     let g = &evo.model.globals;
     eprintln!(
         "Sun at 4.57 Gyr with settling: ΔY_s = {dy:.4}, ΔZ_s/Z = {dz:.3}, L = {:.4}, R = {:.4}, envelope base {:?}",
         g.luminosity, g.radius, g.conv_env_base_r
     );
+    // Rounding of the published parameters (4 digits) moves L by about 2e-3.
+    assert!((g.luminosity - 1.0).abs() < 5e-3 && (g.radius - 1.0).abs() < 2e-3);
+    let zx = (z1.z[n - 1] + z1.x_c[n - 1] + z1.x_o[n - 1]) / z1.x[n - 1];
+    assert!((zx / 0.0245 - 1.0).abs() < 0.01, "(Z/X)_s = {zx}");
     assert!((-0.045..-0.015).contains(&dy), "ΔY_s = {dy}");
     assert!((-0.16..-0.05).contains(&dz), "ΔZ_s/Z = {dz}");
 }

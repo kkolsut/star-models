@@ -173,8 +173,7 @@ Two points on this order, from the review of these pages on 2026-11-11:
 
 Order of execution: 0 → 1 → {2, 4, 5.1} → 3 → 6 → 7 → 5.2 → 8 → 9.
 
-**Solar calibration** (provisional after phases 3, 6 and 7; repeated and final after settling
-exists in phase 8). Three parameters are adjusted, the initial helium
+**Solar calibration** (provisional after phases 3, 6 and 7; final, with settling, in 8.6). Three parameters are adjusted, the initial helium
 $`Y_0`$, the initial metallicity $`Z_0`$ and $`\alpha_{\mathrm{MLT}}`$, so that a 1 M☉ model at
 4.57 Gyr matches three observables: $`L_\odot`$, $`R_\odot`$ and the surface $`(Z/X)_\odot`$ of the
 adopted abundance mixture. The mixture and the treatment of settling must be stated with the
@@ -201,7 +200,35 @@ $`X_c = 1 - Y_C - Z_C = 0.347`$. Our $`Y_0`$ is 0.012 higher and the envelope 0.
 both in the direction expected without settling (settling lowers the surface $`Z/X`$ and deepens
 the envelope; it is plan 8.5). The parameters are the preset `StarParams::sun_calibrated()` and
 the app's *Calibrated Sun* button; `tests/cool_star.rs::calibrated_sun` (ignored, slow) re-checks
-them. The final three-parameter calibration is plan 8.6.
+them. The final three-parameter calibration (plan 8.6) follows.
+
+**Final calibration with settling (plan 8.6, done 2026-12-03)** **[measured]**, the same physics
+set and mixture, with gravitational settling of helium and metals (Thoul et al. 1994, plan 8.5; no
+other mixing outside convective zones), 400 points and the same coarse time steps; three parameters
+$`Y_0`$, $`(Z/X)_0`$, $`\alpha_{\mathrm{MLT}}`$ against $`L_\odot`$, $`R_\odot`$ and the surface
+$`(Z/X)_\odot = 0.0245`$ (`examples/solar_calibration_settling.rs`, Newton with Broyden updates, three
+iterations; log in [`docs/measurements/solar-calibration.md`](../measurements/solar-calibration.md)):
+
+| $`Y_0`$ | $`X_0`$ | $`Z_0`$ | $`\alpha_{\mathrm{MLT}}`$ | $`L`$, $`R`$ at 4.57 Gyr | $`T_{\mathrm{eff}}`$ | $`(Z/X)_s`$ | $`\Delta Y_s`$ | $`\Delta Z_s/Z_0`$ | envelope base | $`T_c`$ | $`X_c`$ |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0.2929 | 0.6874 | 0.01967 | 2.225 | 1.0001, 1.0000 | 5772 K | 0.0245 | −0.032 | −10.1% | 0.717 R | 1.578×10⁷ K | 0.315 |
+
+These replace the provisional values: `StarParams::sun_calibrated()` (settling on) and the app's
+*Calibrated Sun* button; the provisional set stays as `sun_calibrated_no_diffusion()`. Against B16-GS98:
+settling moved the envelope base from 0.733 to 0.717 R (helioseismic 0.713, B16 0.7116), $`\alpha`$
+from 2.02 to 2.225 (B16 2.18), $`Z_0`$ to 0.0197 (B16 0.0187) and the surface helium drop is B16's
+(−0.032 against −0.029). $`Y_0`$ rose to 0.293, 0.021 above B16's 0.2718: the gap was 0.012 without
+settling and is not explained by it; suspects are the same as for the low ZAMS luminosities of 7.9
+(nuclear rates, EOS, opacity mixture), none isolated. The test is
+`tests/mixing.rs::sun_with_full_physics` (ignored, an hour or more).
+
+*7.9 re-run with $`\alpha_{\mathrm{MLT}} = 2.225`$* (ZAMS table, same masses; output appended to
+[`docs/measurements/validation.md`](../measurements/validation.md)). Only stars with convective
+envelopes change: 1 M☉ $`R`$ −1.6% against the fit (was −0.1%), $`L`$ −6.2% (was −6.7%); 0.8 M☉
+$`R`$ −2.3% (was −1.5%); 0.5 M☉ unchanged within 0.1%; 1.5–20 M☉ identical to the digits shown. The
+tolerances (5% in $`L`$, 3% in $`R`$) are exceeded where they were before (bold rows below) and by
+0.5 M☉ in $`R`$ (−3.8%). The lifetimes were not re-run (hours with the Fermi–Dirac EOS; the
+intermediate-mass lifetimes do not depend on $`\alpha_{\mathrm{MLT}}`$).
 
 **Validation against published models (plan 7.9)** **[measured]**. Different physics, unlike
 track V. Reference set: the Eggleton-code models of Pols et al. (1998), represented by the ZAMS fits

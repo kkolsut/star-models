@@ -490,7 +490,7 @@ Out of reach after this stage, and stated in the app: helium flash, thermal puls
 
 ## Stage 6: rotation in the structure, mixing by diffusion
 
-*Status (2026-12-02, branch `agent/rotation`).* Done: 5.2, 8.1, 8.2, 8.3, 8.4, 8.5; 8.6 see below.
+*Status (2026-12-02, branch `agent/rotation`).* Done: 5.2 (validity comparison open), 8.1–8.6.
 All off by default: no default result changes, the regression values are untouched. New inputs:
 `StarParams::omega` (CLI `--omega`) and `StarParams::mixing` (`MixingParams`: `--diffusion`,
 `--f-ov`, `--f0-ov`, `--d-ov-min`, `--ledoux`, `--alpha-sc`, `--rotational-mixing`, `--f-c`,
@@ -507,8 +507,11 @@ All off by default: no default result changes, the regression values are untouch
 * 8.5: full Burgers system of Thoul et al. (1994), not the fits; Coulomb logarithm with the exponent
   1.2 (typo in the paper). The analytic Sun's envelope is too thin for the solar target; the target
   needs the full physics (test `sun_with_full_physics`, ignored).
-* 8.6: in progress: three-parameter calibration (Y₀, (Z/X)₀, α_MLT) with settling and the full
-  physics, `examples/solar_calibration_settling.rs` (an hour or two per evaluation).
+* 8.6 (done 2026-12-03): Y₀ = 0.2929, Z₀ = 0.01967, α_MLT = 2.225 with settling and the full
+  physics give L☉, R☉ and (Z/X)_s = 0.0245 at 4.57 Gyr; envelope base 0.717 R (was 0.733 R without
+  settling). `StarParams::sun_calibrated()` now has these values and settling on; the provisional
+  set is `sun_calibrated_no_diffusion()`. Y₀ stays 0.02 above B16 (open). 7.9 re-run for the ZAMS
+  table (only stars with convective envelopes change); lifetimes not re-run.
 
 ### 5.2 Rotation in the structure equations, E3 stage 2 (M), p. 8
 

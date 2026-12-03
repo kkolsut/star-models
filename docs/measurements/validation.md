@@ -42,3 +42,21 @@ EOS: ideal gas + radiation (fully ionized); opacity: analytic (Kramers + H⁻ + 
 | 1 | 10159.5 | 11003.1 | -7.7% |
 | 3 | 312.9 | 377.5 | -17.1% |
 | 5 | 84.6 | 104.0 | -18.7% |
+
+## Re-run with the final solar calibration's α_MLT = 2.225 (plan 8.6, 2026-12-03)
+
+`cargo run --release -p stellar-core --example validation -- all 0.70 0.02 2.225` (ZAMS only):
+
+EOS: Fermi–Dirac electrons, H/He ionisation + Pols pressure ionisation + H₂; opacity: OPAL GN93 + Ferguson et al. 2005 tables, Potekhin conduction; nuclear: Solar Fusion III pp (with pp II branching) + CNO, analytic 3α, CF88 ¹²C(α,γ) (Chugunov–DeWitt screening); atmosphere: integrated, Krishna Swamy (1966), solar T(τ), fit at τ = 3.1, with convection; X = 0.7, Z = 0.02, α_MLT = 2.225
+
+| M [M☉] | L | L (Tout+96) | ΔL | R | R (Tout+96) | ΔR | T_eff [K] | T_c [K] | ρ_c | env. base [r/R] | core [m/M] |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.6542 | 0.6977 | -6.2% | 0.8738 | 0.8882 | -1.6% | 5553 | 1.317e7 | 80.77 | 0.718 | 0.000 |
+| 0.8 | 0.2254 | 0.2363 | -4.6% | 0.7127 | 0.7292 | -2.3% | 4711 | 1.106e7 | 76.10 | 0.678 | 0.000 |
+| 0.5 | 0.0399 | 0.0379 | +5.4% | 0.4414 | 0.4588 | -3.8% | 3884 | 8.479e6 | 69.49 | 0.547 | 0.000 |
+| 1.5 | 4.4729 | 4.6280 | -3.4% | 1.4367 | 1.4372 | -0.0% | 7003 | 1.806e7 | 80.01 | 0.959 | 0.071 |
+| 2 | 14.9847 | 15.8913 | -5.7% | 1.6403 | 1.6102 | +1.9% | 8867 | 2.069e7 | 62.21 | 0.999 | 0.144 |
+| 3 | 74.9970 | 79.9830 | -6.2% | 2.0322 | 1.9791 | +2.7% | 11915 | 2.345e7 | 38.06 | 0.999 | 0.199 |
+| 5 | 511.9982 | 530.1300 | -3.4% | 2.7052 | 2.6356 | +2.6% | 16693 | 2.665e7 | 19.79 | 0.995 | 0.246 |
+| 10 | 5505.1856 | 5551.8859 | -0.8% | 3.9952 | 3.9419 | +1.4% | 24874 | 3.097e7 | 8.71 | 0.997 | 0.317 |
+| 20 | 42603.7719 | 42845.2335 | -0.6% | 5.8838 | 5.9990 | -1.9% | 34187 | 3.500e7 | 4.47 | 0.999 | 0.446 |

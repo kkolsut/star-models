@@ -1866,7 +1866,7 @@ fn limitations(ui: &mut Ui, dark: bool) {
     );
     p(
         ui,
-        "The causes were measured by swapping one ingredient at a time (plan 7.7): the opacity tables alone raise L to 0.68 L☉ (the analytic central κ is 1.8 times the OPAL value), the EOS with ionisation alone moves the envelope base to 0.76 R, and the integrated atmosphere changes R by at most 1%. Only all of them together come close: with Physics › All upgrades the same 1 M☉ model has L = 0.648 L☉, R = 0.905 R☉, T_eff = 5444 K and its envelope base at 0.727 R, uncalibrated. That set is about 130 times slower and is not the default (see docs/physics/11). Provisional solar calibration (Physics › Calibrated Sun): with all upgrades, Y₀ = 0.2834, Z₀ = 0.01714 (Z/X = 0.0245, Grevesse & Noels 1993) and α_MLT = 2.020 give L☉ and R☉ at 4.57 Gyr, T_eff = 5772 K and the envelope base at 0.733 R (helioseismic 0.713 R; no element settling yet, which deepens it). Against the published Eggleton-code grid (Tout et al. 1996, Hurley et al. 2000; plan 7.9) the full set gives ZAMS luminosities within 7% and radii within 4% for 0.5–20 M☉, and main-sequence lifetimes 8–19% shorter (that grid includes core overshoot, which is off here by default).",
+        "The causes were measured by swapping one ingredient at a time (plan 7.7): the opacity tables alone raise L to 0.68 L☉ (the analytic central κ is 1.8 times the OPAL value), the EOS with ionisation alone moves the envelope base to 0.76 R, and the integrated atmosphere changes R by at most 1%. Only all of them together come close: with Physics › All upgrades the same 1 M☉ model has L = 0.648 L☉, R = 0.905 R☉, T_eff = 5444 K and its envelope base at 0.727 R, uncalibrated. That set is about 130 times slower and is not the default (see docs/physics/11). Solar calibration (Physics › Calibrated Sun, plan 8.6): with all upgrades and gravitational settling, Y₀ = 0.2929, Z₀ = 0.01967 and α_MLT = 2.225 give L☉, R☉ and the surface Z/X = 0.0245 (Grevesse & Noels 1993) at 4.57 Gyr, T_eff = 5772 K and the envelope base at 0.717 R (helioseismic 0.713 R). Settling lowers the surface helium by 0.032 and the metals by 10%, as in standard solar models; Y₀ is 0.02 above theirs (cause not isolated). Against the published Eggleton-code grid (Tout et al. 1996, Hurley et al. 2000; plan 7.9) the full set gives ZAMS luminosities within 7% and radii within 4% for 0.5–20 M☉, and main-sequence lifetimes 8–19% shorter (that grid includes core overshoot, which is off here by default).",
     );
     p(
         ui,
@@ -2224,7 +2224,25 @@ fn references(ui: &mut Ui, dark: bool) {
     term(
         ui,
         "Vinyoles, Serenelli, Villante, Basu, Bergström, Gonzalez-Garcia, Maltoni, Peña-Garay & Song (2017),",
-        "ApJ 835, 202: the B16 standard solar models, used for comparison with the provisional solar calibration.",
+        "ApJ 835, 202: the B16 standard solar models, used for comparison with the solar calibration.",
+    );
+    term(
+        ui,
+        "Heger, Langer & Woosley (2000),",
+        "ApJ 528, 368: rotational mixing (Eddington–Sweet circulation, shear instabilities), angular-momentum transport, f_c and f_μ; the semiconvection coefficient of Langer et al. (1983) in their eq. 15.",
+    );
+    term(ui, "Langer, Sugimoto & Fricke (1983),", "A&A 126, 207: semiconvective diffusion.");
+    term(ui, "Langer, El Eid & Fricke (1985),", "A&A 145, 179: composition mixing as diffusion, D_conv = v_conv ℓ/3.");
+    term(ui, "Herwig (2000),", "A&A 360, 952: exponential diffusive overshoot.");
+    term(
+        ui,
+        "Thoul, Bahcall & Loeb (1994),",
+        "ApJ 421, 828: Burgers' equations for element diffusion (gravitational settling); Coulomb logarithm of Iben & MacDonald (1985).",
+    );
+    term(
+        ui,
+        "Georgy, Ekström, Granada et al. (2013),",
+        "A&A 553, A24: Geneva models of rotating B stars, main-sequence lifetimes against Ω/Ω_crit (comparison for rotational mixing).",
     );
     term(
         ui,

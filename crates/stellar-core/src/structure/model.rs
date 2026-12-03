@@ -159,11 +159,26 @@ impl StarParams {
         }
     }
 
-    /// The provisional solar calibration of the full physics set
-    /// (`PhysicsOptions::all_upgrades()`, plan 7.8): Y₀ = 0.2834, (Z/X) = 0.0245
-    /// (Grevesse & Noels 1993), α_MLT = 2.020, CNO fraction of the GN93 mixture.
-    /// Calibrated at 400 points without diffusion: L☉ and R☉ at 4.57 Gyr.
+    /// The solar calibration of the full physics set
+    /// (`PhysicsOptions::all_upgrades()`, plan 8.6) with gravitational settling
+    /// of helium and metals (Thoul et al. 1994): Y₀ = 0.2929,
+    /// (Z/X)₀ = 0.02862, α_MLT = 2.225, CNO fraction of the GN93 mixture. At
+    /// 4.57 Gyr L☉, R☉ and the surface (Z/X)☉ = 0.0245 of Grevesse & Noels
+    /// (1993). Calibrated at 400 points with time-step targets 0.05.
     pub fn sun_calibrated() -> Self {
+        Self {
+            x: 0.6874,
+            z: 0.01967,
+            alpha_mlt: 2.225,
+            f_cno: crate::mixture::GN93.f_cno,
+            mixing: MixingParams { settling: true, ..Default::default() },
+            ..Self::sun()
+        }
+    }
+
+    /// The provisional solar calibration without diffusion (plan 7.8):
+    /// Y₀ = 0.2834, (Z/X) = 0.0245, α_MLT = 2.020; L☉ and R☉ at 4.57 Gyr.
+    pub fn sun_calibrated_no_diffusion() -> Self {
         Self { x: 0.6994, z: 0.01714, alpha_mlt: 2.020, f_cno: crate::mixture::GN93.f_cno, ..Self::sun() }
     }
 

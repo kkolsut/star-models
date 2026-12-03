@@ -10,7 +10,8 @@
 //! finite difference in (Z/X)₀, to save evaluations of about an hour each.
 //!
 //! Run: `cargo run --release -p stellar-core --example solar_calibration_settling [points] [dlog] [dx]`
-//! (defaults 400, 0.05, 0.05 as for plan 7.8).
+//! (defaults 400, 0.05, 0.05 as for plan 7.8); append `eval Y₀ (Z/X)₀ α` to
+//! evaluate one point only.
 
 use stellar_core::mixture::GN93;
 use stellar_core::physics::options::PhysicsOptions;
@@ -110,13 +111,19 @@ fn main() {
     );
     let physics = Physics::from_options(&PhysicsOptions::all_upgrades());
     eprintln!("physics: {}", physics.describe());
-    // Start: the provisional calibration, (Z/X)₀ 10% above the surface target.
+    // Start: the provisional calibration, (Z/X)₀ 10% above the surface target;
+    // or, with `eval Y₀ (Z/X)₀ α` after the three numbers, only that point.
     let mut u = [0.2834, (1.1 * ZX_SUN).ln(), 2.02];
+    let eval_only = args.get(3).map(String::as_str) == Some("eval");
+    if eval_only {
+        let v: Vec<f64> = args[4..7].iter().map(|s| s.parse().unwrap()).collect();
+        u = [v[0], v[1].ln(), v[2]];
+    }
     let mut e = evaluate(&params(u, n), &physics, None, steps);
     // Jacobian rows (ln L, ln R, ln (Z/X)_s), columns (Y₀, ln (Z/X)₀, α);
     // Y₀ and α columns from plan 7.8, the (Z/X)₀ column by a difference.
     let mut jac = [[9.4886, 0.0, 0.0260], [2.0109, 0.0, -0.0987], [0.0, 0.0, 0.0]];
-    {
+    if !eval_only {
         let h = 0.05;
         let mut v = u;
         v[1] += h;
@@ -127,7 +134,7 @@ fn main() {
         eprintln!("  ∂/∂ln(Z/X)₀: {:+.4} {:+.4} {:+.4}", jac[0][1], jac[1][1], jac[2][1]);
     }
     for it in 0..8 {
-        if e.f.iter().all(|v| v.abs() < 3e-4) {
+        if eval_only || e.f.iter().all(|v| v.abs() < 3e-4) {
             break;
         }
         let du = solve3(jac, e.f.map(|v| -v));
@@ -148,7 +155,7 @@ fn main() {
     }
     let p = params(u, n);
     let (z0, z1) = (&e.zams.profile, &e.end.profile);
-    let k = z1.len() - 1;
+    let (k0, k) = (z0.len() - 1, z1.len() - 1);
     let g = &e.end.globals;
     println!(
         "Final solar calibration with settling ({}, {} points, time-step targets dlog = {}, dX = {}):\n",
@@ -173,8 +180,8 @@ fn main() {
         g.teff,
         (z1.z[k] + z1.x_c[k] + z1.x_o[k]) / z1.x[k],
         z1.y[k],
-        z1.y[k] - z0.y[k],
-        z1.z[k] / z0.z[k] - 1.0,
+        z1.y[k] - z0.y[k0],
+        z1.z[k] / z0.z[k0] - 1.0,
         g.conv_env_base_r.map(|r| format!("{r:.4}")).unwrap_or_else(|| "–".into()),
         g.tc,
         g.x_c

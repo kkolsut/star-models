@@ -65,7 +65,13 @@
 * **Kramida, Ralchenko, Reader & NIST ASD Team**, NIST Atomic Spectra Database: ionisation energies of H and He (retrieved 2026-11-11).
 * **Huber & Herzberg (1979)**, Molecular Spectra and Molecular Structure IV: Constants of Diatomic Molecules, Van Nostrand Reinhold: the H₂ constants.
 * **Golub & Welsch (1969)**, Math. Comp. 23, 221: Gauss quadrature nodes and weights.
-* **Vinyoles, Serenelli, Villante, Basu, Bergström, Gonzalez-Garcia, Maltoni, Peña-Garay & Song (2017)**, ApJ 835, 202: the B16 standard solar models, used for comparison with the provisional solar calibration.
+* **Vinyoles, Serenelli, Villante, Basu, Bergström, Gonzalez-Garcia, Maltoni, Peña-Garay & Song (2017)**, ApJ 835, 202: the B16 standard solar models, used for comparison with the solar calibration.
+* **Heger, Langer & Woosley (2000)**, ApJ 528, 368: rotational mixing (Eddington–Sweet circulation, shear instabilities), angular-momentum transport, f_c and f_μ; the semiconvection coefficient of Langer et al. (1983) in their eq. 15.
+* **Langer, Sugimoto & Fricke (1983)**, A&A 126, 207: semiconvective diffusion.
+* **Langer, El Eid & Fricke (1985)**, A&A 145, 179: composition mixing as diffusion, D_conv = v_conv ℓ/3.
+* **Herwig (2000)**, A&A 360, 952: exponential diffusive overshoot.
+* **Thoul, Bahcall & Loeb (1994)**, ApJ 421, 828: Burgers' equations for element diffusion (gravitational settling); Coulomb logarithm of Iben & MacDonald (1985).
+* **Georgy, Ekström, Granada et al. (2013)**, A&A 553, A24: Geneva models of rotating B stars, main-sequence lifetimes against Ω/Ω_crit (comparison for rotational mixing).
 * **Tout, Pols, Eggleton & Han (1996)**, MNRAS 281, 257: ZAMS luminosity and radius fits of the Eggleton-code models, used for validation (plan 7.9).
 * **Hurley, Pols & Tout (2000)**, MNRAS 315, 543: main-sequence lifetime fits of the same models (coefficients as in the SSE/BSE source distributed with COSMIC).
 

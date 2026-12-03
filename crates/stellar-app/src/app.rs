@@ -683,9 +683,10 @@ impl StarApp {
                 if ui
                     .button("Calibrated Sun")
                     .on_hover_text(
-                        "All upgrades with the provisional solar calibration: Y₀ = 0.2834, Z = 0.01714 \
-                         (Z/X = 0.0245, Grevesse & Noels 1993), α_MLT = 2.020 (L☉ and R☉ at 4.57 Gyr, no diffusion). \
-                         Slow: uses the Fermi–Dirac EOS (asks before switching on)",
+                        "All upgrades with the solar calibration (plan 8.6): Y₀ = 0.2929, Z₀ = 0.01967 \
+                         ((Z/X)₀ = 0.0286), α_MLT = 2.225, gravitational settling on: L☉, R☉ and the surface \
+                         Z/X = 0.0245 (Grevesse & Noels 1993) at 4.57 Gyr. Slow: uses the Fermi–Dirac EOS (asks \
+                         before switching on)",
                     )
                     .clicked()
                 {

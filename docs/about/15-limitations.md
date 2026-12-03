@@ -17,10 +17,11 @@ It is **not quantitatively solar**. With $`X = 0.70`$ and $`Z = 0.02`$:
 
 This model also has $`T_{\mathrm{eff}} \approx 4380`$ K. The causes were measured by swapping one ingredient at a time (plan 7.7): the opacity tables alone raise L to 0.68 L☉ (the analytic central κ is 1.8 times the OPAL value), the EOS with ionisation alone moves the envelope base to 0.76 R, and the integrated atmosphere changes R by at most 1%. Only all of them together come close: with Physics › All upgrades the same 1 M☉ model has L = 0.648 L☉, R = 0.905 R☉, T_eff = 5444 K and its envelope base at 0.727 R, uncalibrated. That set is about 130 times slower and is not the default (see [`docs/physics/11`](../physics/11-validity-and-roadmap.md)).
 
-*Provisional solar calibration* (Physics › Calibrated Sun): with all upgrades, $`Y_0 = 0.2834`$,
-$`Z_0 = 0.01714`$ ($`Z/X = 0.0245`$, Grevesse & Noels 1993) and $`\alpha_{\mathrm{MLT}} = 2.020`$ give $`L_\odot`$
-and $`R_\odot`$ at 4.57 Gyr, $`T_{\mathrm{eff}} = 5772`$ K and the envelope base at 0.733 R (helioseismic 0.713 R;
-no element settling yet, which deepens it). Against the published Eggleton-code grid (Tout et al. 1996, Hurley et al. 2000; plan 7.9) the full set gives ZAMS luminosities within 7% and radii within 4% for 0.5–20 M☉, and main-sequence lifetimes 8–19% shorter (that grid includes core overshoot, which is off here by default).
+*Solar calibration* (Physics › Calibrated Sun, plan 8.6): with all upgrades and gravitational settling,
+$`Y_0 = 0.2929`$, $`Z_0 = 0.01967`$ and $`\alpha_{\mathrm{MLT}}`$ = 2.225 give $`L_\odot`$, $`R_\odot`$ and the
+surface $`Z/X = 0.0245`$ (Grevesse & Noels 1993) at 4.57 Gyr, $`T_{\mathrm{eff}} = 5772`$ K and the envelope
+base at 0.717 R (helioseismic 0.713 R). Settling lowers the surface helium by 0.032 and the metals by
+10%, as in standard solar models; $`Y_0`$ is 0.02 above theirs (cause not isolated). Against the published Eggleton-code grid (Tout et al. 1996, Hurley et al. 2000; plan 7.9) the full set gives ZAMS luminosities within 7% and radii within 4% for 0.5–20 M☉, and main-sequence lifetimes 8–19% shorter (that grid includes core overshoot, which is off here by default).
 
 With $`Z = 0.008`$ the same physics reproduces the classic StatStar Sun of Carroll & Ostlie
 ($`L \approx 0.83\,L_\odot`$, $`T_{\mathrm{eff}} \approx 5500`$ K). This confirms that the
