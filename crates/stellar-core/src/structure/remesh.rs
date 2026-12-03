@@ -219,6 +219,15 @@ pub fn remap_composition(m_old: &[f64], comps: &[Composition], m_new: &[f64], f_
     out
 }
 
+/// Conservative remap of a specific quantity `v` (per gram, e.g. the specific
+/// angular momentum) from the points `m_old` to `m_new` (same total mass):
+/// each new cell gets the mass-weighted mean of the old cells it overlaps, so
+/// ∫v dm is kept to rounding.
+pub fn remap_conservative(m_old: &[f64], v: &[f64], m_new: &[f64]) -> Vec<f64> {
+    let comps: Vec<Composition> = v.iter().map(|&x| Composition { x, ..Default::default() }).collect();
+    remap_composition(m_old, &comps, m_new, 0.0).iter().map(|c| c.x).collect()
+}
+
 /// Mass of each species in the cells of `m`: ∫X dm, ∫Y dm, ∫Z₀ dm, ∫X_C dm, ∫X_O dm [g].
 pub fn species_masses(m: &[f64], comps: &[Composition]) -> [f64; 5] {
     let e = cell_edges(m);

@@ -34,6 +34,30 @@ const ROWS: &[Row] = &[
     ("X / Y / Z", |_, p| format!("{:.3} / {:.3} / {:.4}", p.x, p.y(), p.z)),
     ("α_MLT", |_, p| format!("{:.2}", p.alpha_mlt)),
     ("α_ov (core overshoot)", |_, p| format!("{:.2}", p.alpha_ov)),
+    ("Rotation Ω/Ω_crit (initial / now)", |g, p| {
+        if p.omega > 0.0 { format!("{:.2} / {:.3}", p.omega, g.omega_frac) } else { "–".into() }
+    }),
+    ("v_eq [km/s]", |g, _| if g.v_eq_km_s > 0.0 { format!("{:.1}", g.v_eq_km_s) } else { "–".into() }),
+    ("Mixing", |_, p| {
+        let m = &p.mixing;
+        if !m.diffusive() {
+            return "instant".into();
+        }
+        let mut parts = vec!["diffusion".to_string()];
+        if m.f_ov > 0.0 {
+            parts.push(format!("f_ov {:.3}", m.f_ov));
+        }
+        if m.ledoux {
+            parts.push(format!("Ledoux α_sc {:.3}", m.alpha_sc));
+        }
+        if m.rotational {
+            parts.push(format!("rotation f_c {:.3} f_μ {:.2}", m.f_c, m.f_mu));
+        }
+        if m.settling {
+            parts.push("settling".into());
+        }
+        parts.join(", ")
+    }),
     ("Radius [R☉]", |g, _| format!("{:.4}", g.radius)),
     ("Luminosity [L☉]", |g, _| fmt_value(g.luminosity)),
     ("T_eff [K]", |g, _| format!("{:.0}", g.teff)),

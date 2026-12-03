@@ -17,6 +17,7 @@ pub mod opacity;
 pub mod opacity_table;
 pub mod options;
 pub mod screening;
+pub mod settling;
 
 use crate::composition::Composition;
 

@@ -58,7 +58,103 @@ pub fn solve_model(
     ctl: &mut dyn SolveControl,
 ) -> Result<StarModel, SolveError> {
     params.validate().map_err(SolveError::InvalidParams)?;
+    let model = solve_static(params, physics, warm, ctl)?;
+    if params.omega > 0.0 || model.profile.j.iter().any(|&j| j != 0.0) {
+        spin_up(model, params, physics, ctl)
+    } else {
+        Ok(model)
+    }
+}
 
+/// Largest change of R between two passes of the rotating ZAMS iteration.
+const SPIN_TOL: f64 = 1e-6;
+
+/// Rotating ZAMS model (plan 5.2): solid rotation at Ω = ω Ω_crit(R) with
+/// Ω_crit² = 8GM/(27R³). j = ⅔Ωr² depends on the radii, so the structure is
+/// solved repeatedly, each pass warm-started from the last and with j from its
+/// radii, until R changes by less than 10⁻⁶. If a pass fails, ω is approached
+/// in smaller steps. ω = 0 gives the non-rotating model.
+fn spin_up(
+    model: StarModel,
+    params: &StarParams,
+    physics: &Physics,
+    ctl: &mut dyn SolveControl,
+) -> Result<StarModel, SolveError> {
+    let target = params.omega;
+    let mass = params.mass * crate::constants::M_SUN;
+    let comp = params.composition().map_err(|e| SolveError::InvalidParams(e.to_string()))?;
+    let mut current = model;
+    let mut done = if current.profile.j.iter().any(|&j| j != 0.0) { current.globals.omega_frac } else { 0.0 };
+    let mut step = target - done;
+    loop {
+        let w = if (target - done).abs() <= step.abs() { target } else { done + step };
+        ctl.report(SolveEvent::Stage(format!("rotating model, Ω/Ω_crit = {w:.3}")));
+        match spin_passes(&current, params, w, mass, comp, physics, ctl) {
+            Ok(m) => {
+                current = m;
+                done = w;
+                if w == target {
+                    current.params = params.clone();
+                    return Ok(current);
+                }
+                step *= 2.0;
+            }
+            Err(SolveError::Cancelled) => return Err(SolveError::Cancelled),
+            Err(e) => {
+                step *= 0.5;
+                if step.abs() < 1e-3 {
+                    return Err(e);
+                }
+            }
+        }
+    }
+}
+
+/// The passes of [`spin_up`] at one ω.
+fn spin_passes(
+    from: &StarModel,
+    params: &StarParams,
+    omega_frac: f64,
+    mass: f64,
+    comp: Composition,
+    physics: &Physics,
+    ctl: &mut dyn SolveControl,
+) -> Result<StarModel, SolveError> {
+    let q = from.profile.q.clone();
+    let mut current = from.clone();
+    for _ in 0..30 {
+        let radius = current.globals.radius * crate::constants::R_SUN;
+        let omega = omega_frac * crate::rotation::critical_omega(mass, radius);
+        let j: Vec<f64> = current.profile.r.iter().map(|r| 2.0 / 3.0 * omega * r * r).collect();
+        let next = solve_structure_rotating(
+            params,
+            params.mass,
+            physics,
+            &q,
+            vec![comp; q.len()],
+            None,
+            j,
+            current.solution.clone(),
+            current.l_scale,
+            WARM_START,
+            ctl,
+        )?;
+        let change = (next.globals.radius / current.globals.radius - 1.0).abs();
+        current = next;
+        if change < SPIN_TOL {
+            return Ok(current);
+        }
+    }
+    Err(SolveError::NoConvergence("rotating ZAMS: R did not settle in 30 passes".into()))
+}
+
+/// The static (non-rotating) solve of [`solve_model`].
+fn solve_static(
+    params: &StarParams,
+    physics: &Physics,
+    warm: Option<&StarModel>,
+    ctl: &mut dyn SolveControl,
+) -> Result<StarModel, SolveError> {
     if let Some(w) = warm {
         match continuation(w, params, physics, ctl) {
             Ok(m) => return Ok(m),
@@ -140,10 +236,30 @@ pub fn solve_structure(
     opts: NewtonOptions,
     ctl: &mut dyn SolveControl,
 ) -> Result<StarModel, SolveError> {
+    solve_structure_rotating(params, mass_msun, physics, q, comps, prev, Vec::new(), y0, l_scale, opts, ctl)
+}
+
+/// [`solve_structure`] for a rotating star: `j` is the specific angular
+/// momentum at every point [cm² s⁻¹] (empty: no rotation).
+#[allow(clippy::too_many_arguments)]
+pub fn solve_structure_rotating(
+    params: &StarParams,
+    mass_msun: f64,
+    physics: &Physics,
+    q: &[f64],
+    comps: Vec<Composition>,
+    prev: Option<PrevStep>,
+    j: Vec<f64>,
+    y0: Vec<f64>,
+    l_scale: f64,
+    opts: NewtonOptions,
+    ctl: &mut dyn SolveControl,
+) -> Result<StarModel, SolveError> {
     let mass = mass_msun * crate::constants::M_SUN;
     let mut problem = StructureProblem::new(physics, mass, q, comps[0], params.alpha_mlt, l_scale);
     problem.comp = comps;
     problem.prev = prev;
+    problem.j = j;
     let mut nr = HenyeyNewton::new(&problem, y0, opts);
     loop {
         if ctl.cancelled() {

@@ -641,12 +641,22 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState) {
             .on_hover_text("radial pulsation, shown when the star lies in the instability strip")
             .on_disabled_hover_text("this model is outside the instability strip: no classical pulsation");
     });
+    // A model computed with rotation (plan 5.2) is drawn with its own surface
+    // Ω/Ω_crit; the slider is then disabled.
+    let structural = (v.model.globals.j_total > 0.0).then_some(v.model.globals.omega_frac);
+    if let Some(w) = structural {
+        state.spin_omega = w as f32;
+    }
     ui.horizontal_wrapped(|ui| {
         ui.label("Rotation ω = Ω/Ω_crit:").on_hover_text(
             "display only: the Roche shape of a uniformly rotating star with the polar radius of this model, \
-             and gravity darkening T_eff ∝ g_eff^β. Shape only, interior not recomputed.",
+             and gravity darkening T_eff ∝ g_eff^β. Shape only, interior not recomputed. For a model \
+             computed with rotation (Rotation Ω/Ω_crit in the main panel) its surface value is used.",
         );
-        ui.add(egui::Slider::new(&mut state.spin_omega, 0.0..=rotation::OMEGA_MAX as f32).max_decimals(2));
+        ui.add_enabled(
+            structural.is_none(),
+            egui::Slider::new(&mut state.spin_omega, 0.0..=rotation::OMEGA_MAX as f32).max_decimals(2),
+        );
         ui.label("β:");
         ui.selectable_value(&mut state.gd_beta, GdBeta::Auto, "auto").on_hover_text(
             "0.08 (Lucy 1967) if the model has a convective envelope reaching below 0.99 R, else 0.25 (von Zeipel 1924)",
@@ -654,7 +664,13 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState) {
         ui.selectable_value(&mut state.gd_beta, GdBeta::VonZeipel, "0.25")
             .on_hover_text("von Zeipel (1924): radiative envelope");
         ui.selectable_value(&mut state.gd_beta, GdBeta::Lucy, "0.08").on_hover_text("Lucy (1967): convective envelope");
-        if state.spin_omega > 0.0 {
+        if structural.is_some() {
+            ui.label(
+                egui::RichText::new("from the rotating model (spherical approximation inside, Roche shape drawn)")
+                    .small()
+                    .color(theme::secondary(dark)),
+            );
+        } else if state.spin_omega > 0.0 {
             ui.label(
                 egui::RichText::new("shape only, interior not recomputed").small().color(theme::secondary(dark)),
             );
@@ -984,8 +1000,13 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState) {
     });
     let spin_note = spin.as_ref().map(|star| {
         format!(
-            "rotating (display only, interior not recomputed): ω = {:.2}, v_eq = {:.0} km/s, R_eq/R_pole = {:.3}, \
+            "rotating ({}): ω = {:.2}, v_eq = {:.0} km/s, R_eq/R_pole = {:.3}, \
              β = {:.2}, T_eff pole/equator = {:.0}/{:.0} K",
+            if structural.is_some() {
+                "rotating model, Roche shape drawn"
+            } else {
+                "display only, interior not recomputed"
+            },
             star.omega,
             star.v_equator() / 1e5,
             star.r_equator() / star.r_pole,

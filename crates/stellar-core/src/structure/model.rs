@@ -31,6 +31,103 @@ pub struct StarParams {
     /// overshoot region stays radiative. Used by evolution runs only; 0 = off.
     #[serde(default)]
     pub alpha_ov: f64,
+    /// Initial rotation on the ZAMS, ω = Ω/Ω_crit with Ω_crit² = 8GM/(27R³)
+    /// (plan 5.2): solid rotation, spherical approximation. 0 = no rotation.
+    #[serde(default)]
+    pub omega: f64,
+    /// Composition mixing by diffusion and what it enables (plans 8.1–8.5).
+    /// Used by evolution runs only; the default is instant mixing.
+    #[serde(default)]
+    pub mixing: MixingParams,
+}
+
+/// Mixing by diffusion (plan 8.1) and its options. Every option is off by
+/// default; any of them switches the evolution from instant mixing of
+/// convective zones to the diffusion step of [`super::mixing`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MixingParams {
+    /// Mix by diffusion with D_conv = ⅓ v_conv ℓ instead of instantly (8.1).
+    pub diffusion: bool,
+    /// Exponential overshoot f (Herwig 2000) at every convective boundary;
+    /// 0 = off (8.2).
+    pub f_ov: f64,
+    /// Distance f₀ H_P of the reference point r₀ inside the convective zone (8.2).
+    pub f0_ov: f64,
+    /// Cut-off of the overshoot diffusion coefficient [cm² s⁻¹] (8.2).
+    pub d_ov_min: f64,
+    /// Ledoux criterion with semiconvective mixing (8.3).
+    pub ledoux: bool,
+    /// Semiconvection efficiency α_sc of Langer et al. (1983) (8.3).
+    pub alpha_sc: f64,
+    /// Rotational mixing (8.4): Eddington–Sweet circulation, secular and
+    /// dynamical shear (Heger, Langer & Woosley 2000). Needs ω > 0.
+    pub rotational: bool,
+    /// f_c = D/ν, efficiency of rotational mixing of composition (8.4); default
+    /// 0.01 (with f_μ = 0, the second set of Heger et al. 2000).
+    pub f_c: f64,
+    /// f_μ, sensitivity of rotational mixing to μ-gradients (8.4).
+    pub f_mu: f64,
+    /// Gravitational settling of helium and metals (Thoul et al. 1994) (8.5).
+    pub settling: bool,
+}
+
+impl Default for MixingParams {
+    fn default() -> Self {
+        Self {
+            diffusion: false,
+            f_ov: 0.0,
+            f0_ov: 0.005,
+            d_ov_min: 1e-2,
+            ledoux: false,
+            alpha_sc: 0.04,
+            rotational: false,
+            f_c: 0.01,
+            f_mu: 0.0,
+            settling: false,
+        }
+    }
+}
+
+impl MixingParams {
+    pub const F_OV_RANGE: (f64, f64) = (0.0, 0.1);
+    pub const F0_OV_RANGE: (f64, f64) = (0.0, 0.05);
+    pub const ALPHA_SC_RANGE: (f64, f64) = (0.0, 1.0);
+    pub const F_C_RANGE: (f64, f64) = (0.0, 1.0);
+    pub const F_MU_RANGE: (f64, f64) = (0.0, 1.0);
+
+    /// Whether the evolution uses the diffusion step (any option on).
+    pub fn diffusive(&self) -> bool {
+        self.diffusion || self.f_ov > 0.0 || self.ledoux || self.rotational || self.settling
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let check = |name: &str, v: f64, (lo, hi): (f64, f64)| {
+            if (lo..=hi).contains(&v) { Ok(()) } else { Err(format!("{name} must be in [{lo}, {hi}]")) }
+        };
+        check("f_ov", self.f_ov, Self::F_OV_RANGE)?;
+        check("f₀", self.f0_ov, Self::F0_OV_RANGE)?;
+        check("α_sc", self.alpha_sc, Self::ALPHA_SC_RANGE)?;
+        check("f_c", self.f_c, Self::F_C_RANGE)?;
+        check("f_μ", self.f_mu, Self::F_MU_RANGE)?;
+        if !(self.d_ov_min >= 0.0 && self.d_ov_min.is_finite()) {
+            return Err("the overshoot cut-off D_min must be ≥ 0".into());
+        }
+        Ok(())
+    }
+
+    fn interpolate(&self, other: &Self, t: f64) -> Self {
+        let l = |a: f64, b: f64| a + (b - a) * t;
+        Self {
+            f_ov: l(self.f_ov, other.f_ov),
+            f0_ov: l(self.f0_ov, other.f0_ov),
+            d_ov_min: l(self.d_ov_min, other.d_ov_min),
+            alpha_sc: l(self.alpha_sc, other.alpha_sc),
+            f_c: l(self.f_c, other.f_c),
+            f_mu: l(self.f_mu, other.f_mu),
+            ..*other
+        }
+    }
 }
 
 impl Default for StarParams {
@@ -43,10 +140,23 @@ impl StarParams {
     pub const MASS_RANGE: (f64, f64) = (0.1, 100.0);
     pub const POINTS_RANGE: (usize, usize) = (100, 5000);
     pub const ALPHA_OV_RANGE: (f64, f64) = (0.0, 0.5);
+    /// Range of the initial Ω/Ω_crit. The spherical approximation is not
+    /// meant for rotation near break-up.
+    pub const OMEGA_RANGE: (f64, f64) = (0.0, 0.8);
 
     /// The Sun with the classic composition X = 0.70, Y = 0.28, Z = 0.02.
     pub fn sun() -> Self {
-        Self { mass: 1.0, x: 0.70, z: 0.02, alpha_mlt: 1.8, f_cno: 0.7, n_points: 800, alpha_ov: 0.0 }
+        Self {
+            mass: 1.0,
+            x: 0.70,
+            z: 0.02,
+            alpha_mlt: 1.8,
+            f_cno: 0.7,
+            n_points: 800,
+            alpha_ov: 0.0,
+            omega: 0.0,
+            mixing: MixingParams::default(),
+        }
     }
 
     /// The provisional solar calibration of the full physics set
@@ -87,7 +197,11 @@ impl StarParams {
         if !(olo..=ohi).contains(&self.alpha_ov) {
             return Err(format!("α_ov must be in [{olo}, {ohi}]"));
         }
-        Ok(())
+        let (wlo, whi) = Self::OMEGA_RANGE;
+        if !(wlo..=whi).contains(&self.omega) {
+            return Err(format!("Ω/Ω_crit must be in [{wlo}, {whi}]"));
+        }
+        self.mixing.validate()
     }
 
     /// Path through parameter space for continuation: geometric in mass,
@@ -102,6 +216,8 @@ impl StarParams {
             f_cno: l(self.f_cno, other.f_cno),
             n_points: other.n_points,
             alpha_ov: l(self.alpha_ov, other.alpha_ov),
+            omega: l(self.omega, other.omega),
+            mixing: self.mixing.interpolate(&other.mixing, t),
         }
     }
 
@@ -191,6 +307,28 @@ pub struct Profile {
     pub x_he2: Vec<f64>,
     #[serde(default)]
     pub x_h2: Vec<f64>,
+    /// Specific heat c_P [erg g⁻¹ K⁻¹] and δ = −(∂ln ρ/∂ln T)_P (for the
+    /// mixing coefficients).
+    #[serde(default)]
+    pub cp: Vec<f64>,
+    #[serde(default)]
+    pub delta: Vec<f64>,
+    /// Ledoux gradient ∇_L = ∇_ad + B/δ (plan 8.3).
+    #[serde(default)]
+    pub nabla_l: Vec<f64>,
+    /// Specific angular momentum j [cm² s⁻¹] and angular velocity
+    /// Ω = 3j/(2r²) [rad s⁻¹] (plan 5.2); zero without rotation.
+    #[serde(default)]
+    pub j: Vec<f64>,
+    #[serde(default)]
+    pub omega: Vec<f64>,
+    /// Diffusion coefficient of the composition D [cm² s⁻¹] and turbulent
+    /// viscosity ν [cm² s⁻¹] of the next mixing step (plans 8.1–8.5); empty
+    /// with instant mixing.
+    #[serde(default)]
+    pub d_mix: Vec<f64>,
+    #[serde(default)]
+    pub nu_mix: Vec<f64>,
 }
 
 impl Profile {
@@ -216,6 +354,26 @@ impl Profile {
     /// Ledoux instability at point `k`: N² < 0 (composition gradient included).
     pub fn ledoux_unstable(&self, k: usize) -> bool {
         self.n2[k] < 0.0
+    }
+
+    /// Convective by the Ledoux criterion at point `k`: ∇_rad > ∇_L (plan 8.3).
+    pub fn ledoux_convective(&self, k: usize) -> bool {
+        self.convective[k] && self.nabla_rad[k] > self.nabla_l.get(k).copied().unwrap_or(self.nabla_ad[k])
+    }
+
+    /// Semiconvective at point `k`: ∇_ad < ∇_rad ≤ ∇_L (plan 8.3).
+    pub fn semiconvective(&self, k: usize) -> bool {
+        self.convective[k] && !self.ledoux_convective(k)
+    }
+
+    /// Specific angular momentum at point `k` (0 if not stored).
+    pub fn j_at(&self, k: usize) -> f64 {
+        self.j.get(k).copied().unwrap_or(0.0)
+    }
+
+    /// Whether the model rotates.
+    pub fn rotating(&self) -> bool {
+        self.j.iter().any(|&j| j != 0.0)
     }
 
     /// pp branching factor φ at point `k` (1 if not stored).
@@ -348,7 +506,7 @@ pub struct RunTotals {
 impl RunTotals {
     /// Start a run at a model with total energy E_int + E_grav = `e_start`.
     pub fn start(g: &Globals) -> Self {
-        Self { e_start: g.e_int + g.e_grav, max_screening: g.screening.max_exponent, ..Default::default() }
+        Self { e_start: g.e_int + g.e_grav + g.e_rot, max_screening: g.screening.max_exponent, ..Default::default() }
     }
 }
 
@@ -518,7 +676,8 @@ pub struct Globals {
     pub frac_3a: f64,
     #[serde(default)]
     pub frac_ca: f64,
-    /// Virial check: ∫3P/ρ dm / ∫G m/r dm (should be ≈ 1).
+    /// Virial check: (∫3P/ρ dm + ∫⅔Ω²r² dm) / ∫G m/r dm (should be ≈ 1; the
+    /// rotational term is zero without rotation).
     pub virial_ratio: f64,
     /// Energy check: (Σ Δm (ε_nuc − ε_ν + ε_grav) + L₀) / L_surface with the solver's midpoint rule (≈ 1).
     /// This is a discretisation consistency check: it integrates the same
@@ -537,6 +696,20 @@ pub struct Globals {
     /// Central electron degeneracy parameter η_c.
     #[serde(default)]
     pub eta_c: f64,
+    /// Rotation (plan 5.2): surface angular velocity Ω_s [rad s⁻¹], Ω_s/Ω_crit
+    /// with Ω_crit² = 8GM/(27R³), equatorial velocity Ω_s R [km s⁻¹], total
+    /// angular momentum J = ∫j dm [g cm² s⁻¹] and rotational energy
+    /// E_rot = ∫½ jΩ dm [erg]. All zero without rotation.
+    #[serde(default)]
+    pub omega_s: f64,
+    #[serde(default)]
+    pub omega_frac: f64,
+    #[serde(default)]
+    pub v_eq_km_s: f64,
+    #[serde(default)]
+    pub j_total: f64,
+    #[serde(default)]
+    pub e_rot: f64,
 }
 
 /// Outer boundary of a model: where the last mesh point sits relative to the
@@ -578,7 +751,7 @@ impl Globals {
         if !(run.l_dt > 0.0) {
             return None;
         }
-        let delta_e = self.e_int + self.e_grav - run.e_start;
+        let delta_e = self.e_int + self.e_grav + self.e_rot - run.e_start;
         let residual = (run.l_dt - run.nuc_dt + run.nu_dt + delta_e + run.wind_energy) / run.l_dt;
         let composition = run.comp_term / run.l_dt;
         Some(EnergyCheck {
@@ -711,6 +884,11 @@ pub(crate) fn build_model(
         pr.x_he2.push(s.eos.x_he2);
         pr.x_h2.push(s.eos.x_h2);
         delta.push(s.eos.delta);
+        pr.cp.push(s.eos.cp);
+        pr.delta.push(s.eos.delta);
+        let j = problem.j_at(k);
+        pr.j.push(j);
+        pr.omega.push(1.5 * j / (s.r * s.r));
     }
     // The outermost point sits on the photosphere; there the local ∇ is
     // dominated by the boundary condition, not by transport, so classify it
@@ -727,6 +905,7 @@ pub(crate) fn build_model(
         eos.eval(pr.p[k], pr.t[k], &comps[j]).rho.ln()
     });
     pr.n2 = seismic::buoyancy_n2_general(&gravity, &pr.rho, &pr.p, &delta, &pr.nabla_ad, &pr.nabla, &b_term);
+    pr.nabla_l = (0..n).map(|k| pr.nabla_ad[k] + b_term[k] / delta[k]).collect();
     pr.b_comp = b_term;
     let g_cavities = seismic::g_cavities(&pr, &gravity);
 
@@ -794,6 +973,13 @@ pub(crate) fn build_model(
         e_grav += dm * eg;
     }
     let thermal = trap(&|k| 3.0 * pr.p[k] / pr.rho[k]);
+    // Rotation: ∫⅔Ω²r² dm = 2 E_rot in the virial check; J and E_rot with the
+    // point masses of the mixing step, which conserves J exactly.
+    let rot2 = trap(&|k| 2.0 / 3.0 * (pr.omega[k] * pr.r[k]).powi(2));
+    let dm_points = super::evolve::point_masses(&pr.m);
+    let j_total: f64 = (0..n).map(|k| dm_points[k] * pr.j[k]).sum();
+    let e_rot: f64 = (0..n).map(|k| dm_points[k] * 0.5 * pr.j[k] * pr.omega[k]).sum();
+    let omega_s = pr.omega[n - 1];
     let grav = trap(&|k| G * pr.m[k] / pr.r[k]);
     // Energies for the total-energy check; the central point mass m₀ is taken
     // as a uniform sphere.
@@ -852,12 +1038,22 @@ pub(crate) fn build_model(
         frac_cno: e_cno / e_tot,
         frac_3a: e_3a / e_tot,
         frac_ca: e_ca / e_tot,
-        virial_ratio: thermal / grav,
+        virial_ratio: (thermal + rot2) / grav,
         energy_ratio: (e_nuc_mid - e_nu_mid + e_grav + pr.l[0]) / lum,
         newton_iterations,
         max_correction,
         residuals,
+        omega_s,
+        omega_frac: omega_s / crate::rotation::critical_omega(mass, radius),
+        v_eq_km_s: omega_s * radius * 1e-5,
+        j_total,
+        e_rot,
     };
+    if params.mixing.diffusive() {
+        let c = super::mixing::coefficients(&pr, &zones, params);
+        pr.d_mix = c.d;
+        pr.nu_mix = c.nu;
+    }
 
     StarModel {
         params: params.clone(),

@@ -34,12 +34,25 @@ Every model provides these quantities at every mesh point, from the centre to th
 | 27 | `Z` | metal mass fraction |
 | 28 | `c_s_cm_s` | adiabatic sound speed $`c_s = \sqrt{\Gamma_1 P/\rho}`$ [cm s⁻¹] |
 | 29 | `N2_s-2` | buoyancy frequency squared $`N^2`$ [s⁻²]; negative where the layer is Ledoux-unstable |
+| 30 | `B_comp` | composition term $`B`$ of $`N^2`$ and of the Ledoux gradient ($`= \nabla_\mu`$ for the ideal EOS) |
+| 31 | `eta_degeneracy` | electron degeneracy parameter $`\eta`$ |
+| 32 | `Gamma_C` | Coulomb coupling $`\Gamma_C`$ of the ions |
+| 33 | `x_H` | ionisation fraction H⁺/H |
+| 34 | `x_He1` | ionisation fraction He⁺/He |
+| 35 | `x_He2` | ionisation fraction He²⁺/He |
+| 36 | `x_H2` | fraction of hydrogen in H₂ |
+| 37 | `eps_nu` | thermal-neutrino loss $`\varepsilon_\nu`$ [erg g⁻¹ s⁻¹] (0 when neutrinos are off) |
+| 38 | `nabla_L` | Ledoux gradient $`\nabla_{\mathrm{L}} = \nabla_{\mathrm{ad}} + B/\delta`$ |
+| 39 | `omega_rad_s` | angular velocity $`\Omega = 3j/(2r^2)`$ [rad s⁻¹] (0 without rotation) |
+| 40 | `j_cm2_s` | specific angular momentum $`j`$ [cm² s⁻¹] (0 without rotation) |
+| 41 | `D_mix_cm2_s` | diffusion coefficient $`D`$ of the composition for the next mixing step [cm² s⁻¹] (empty with instant mixing) |
+| 42 | `nu_mix_cm2_s` | turbulent viscosity $`\nu`$ for the angular momentum [cm² s⁻¹] (empty with instant mixing) |
 
 ## Summary JSON
 
 | Key | Contents |
 |---|---|
-| `params` | the input parameters: `mass`, `x`, `z`, `alpha_mlt`, `f_cno`, `n_points`, `alpha_ov` |
+| `params` | the input parameters: `mass`, `x`, `z`, `alpha_mlt`, `f_cno`, `n_points`, `alpha_ov`, `omega` and `mixing` (`diffusion`, `f_ov`, `f0_ov`, `d_ov_min`, `ledoux`, `alpha_sc`, `rotational`, `f_c`, `f_mu`, `settling`) |
 | `physics` | the description of the physics used |
 | `globals` | every quantity of [Results: global quantities](04-results.md), plus `newton_iterations`, `max_correction` and `residuals` |
 | `convective_zones` | one entry per zone, with `q_inner`, `q_outer`, `r_inner` and `r_outer` ($`r`$ in units of $`R`$) |

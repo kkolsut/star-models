@@ -2,7 +2,9 @@
 
 ## Implemented
 
-The structure is non-rotating. Rotation is shown for display only (stage 1, below).
+Rotation enters the structure in a spherical approximation (stage 2, plan 5.2; off by default) and
+the mixing as diffusion coefficients (stage 3, plan 8.4; off by default). Without them the 3D view
+can still show the shape of a rotating star for display only (stage 1).
 
 ### Stage 1: shape and gravity darkening, display only (E3, plan 5.1)
 
@@ -69,25 +71,11 @@ $`10^{-12}`$; $`\oint\sigma T_{\mathrm{eff}}^4\,dA = L`$ to $`2\times10^{-4}`$ w
 an independent quadrature (Simpson's rule in $`\cos\theta`$) for $`\omega`$ up to 0.95 and both
 exponents.
 
-## Why it matters
-
-The ratio of centrifugal to gravitational acceleration at the equator is
-
-```math
-\epsilon_{\mathrm{rot}} = \frac{\Omega^2 R^3}{G M}
-```
-
-* Sun (period 25.4 d): $`2\times10^{-5}`$, negligible.
-* Stars above about 1.3 M☉ are not braked by a magnetised wind. They typically rotate at
-  150–300 km/s, which is 30–60% of the break-up speed (about 500 km/s for the 5 M☉ model).
-
-For those stars rotation supports part of the weight, flattens the star, makes the poles hotter than
-the equator, and mixes fresh hydrogen into the core (main sequence 20–30% longer in fast rotators,
-literature value).
-
-## Planned
-
 ### Stage 2: structure (E3, plan 5.2)
+
+Source: `structure/equations.rs`, `structure/local.rs`, `structure/solve.rs` (`spin_up`),
+`structure/evolve.rs`, `structure/mixing.rs` (`solid_runs`, `transport_j`).
+
 
 **A spherical approximation**, not the Kippenhahn & Thomas (1970) / Endal & Sofia (1976) method.
 Here the radial centrifugal force is averaged over a sphere
@@ -162,21 +150,169 @@ gravity enters the convection formulas: $`g \to g\,f_P`$ in $`H_P`$, $`U`$ and
 $`v_{\mathrm{conv}}`$; $`\nabla_{\mathrm{ad}}`$ is unchanged. The Schwarzschild criterion compares
 $`\nabla_{\mathrm{rad,rot}}`$ with $`\nabla_{\mathrm{ad}}`$.
 
+*Implemented.* Input `StarParams::omega` = Ω/Ω_crit on the ZAMS (CLI `--omega`, app "Rotation
+Ω/Ω_crit"), default 0, range 0–0.8. Choices made:
+
+* $`\Omega_{\mathrm{crit}}^2 = 8GM/(27R^3)`$ with $`R`$ the radius of the model, the definition of stage 1
+  (Roche model with $`R_{\mathrm{pole}} = R`$). Geneva models (e.g. Georgy et al. 2013) use the polar
+  radius at critical rotation instead, so their $`\omega`$ is not the same number; compare
+  $`v_{\mathrm{eq}}`$.
+* Every point carries $`j_k`$; an interval uses the mean of its two end values and $`f_P`$ at the
+  midpoint. $`\nabla_{\mathrm{rad}}/f_P`$, $`g f_P`$ in $`H_P`$, $`U`$, $`v_{\mathrm{conv}}`$ (`evaluate_rotating`). The
+  outer boundary uses the effective gravity $`GMf_P/R^2`$ in the photospheric pressure (grey closed
+  form) and in the integrated atmosphere. The inner boundary is unchanged ($`f_P \to 1`$ as
+  $`r \to 0`$).
+* ZAMS: after the non-rotating solve, passes of $`\Omega = \omega\,\Omega_{\mathrm{crit}}(R)`$,
+  $`j = \tfrac23\Omega r^2`$ from the radii of the last pass, each warm-started, until $`R`$ changes by
+  less than $`10^{-6}`$ (3–5 passes); if a pass fails, $`\omega`$ is approached in smaller steps. Solid
+  rotation then holds to $`10^{-4}`$ (the radii move between passes).
+* Evolution: the composition step of the previous model also moves $`j`$. With instant mixing every
+  mixed zone (convective, with its step overshoot) is made solid by the formula above; with the
+  diffusion step (stage 3) $`\Omega`$ diffuses with the viscosity $`\nu`$, which makes convective zones
+  solid as its limit. Radiative shells keep their $`j`$ while the structure is solved, so $`\Omega`$
+  changes as they contract or expand. Remeshing remaps $`j`$ conservatively (as the composition);
+  with a wind $`j`$ is interpolated at fixed $`m`$ and the removed layers take theirs.
+* Outputs: `Profile::j`, `Profile::omega`; `Globals::omega_s`, `omega_frac`, `v_eq_km_s`
+  ($`\Omega_s R`$), `j_total`, `e_rot`; the virial ratio includes $`\int\tfrac23\Omega^2r^2\,dm`$; the
+  total-energy check includes $`E_{\mathrm{rot}}`$ (and the wind energy the $`\tfrac12 j\Omega`$ of the
+  removed layers). The 3D view draws a rotating model at its own surface $`\Omega/\Omega_{\mathrm{crit}}`$.
+
+**[measured]** (`tests/rotation.rs`, `examples/rotation_zams.rs`, analytic physics, 400 points)
+
+| 5 M☉ ZAMS, ω | L [L☉] | R [R☉] | T_eff [K] | T_c [K] | v_eq [km/s] | 1 − f_P(R) | virial − 1 |
+|---|---|---|---|---|---|---|---|
+| 0 | 566.17 | 2.4362 | 18039 | 2.6831e7 | 0 | 0 | −2.9e−6 |
+| 0.2 | 564.48 | 2.4431 | 18000 | 2.6825e7 | 68 | 0.008 | −2.9e−6 |
+| 0.4 | 559.60 | 2.4641 | 17884 | 2.6809e7 | 136 | 0.032 | −3.0e−6 |
+| 0.6 | 552.09 | 2.5000 | 17695 | 2.6784e7 | 202 | 0.071 | −3.0e−6 |
+| 0.8 | 542.74 | 2.5520 | 17439 | 2.6752e7 | 266 | 0.126 | −3.1e−6 |
+
+* $`\omega = 0`$ gives the non-rotating model exactly ($`j = 0`$, the regression values unchanged).
+* $`L`$ falls and $`R`$ grows monotonically with $`\omega`$; at $`\omega = 0.6`$ $`L`$ is 2.5% lower, $`R`$
+  2.6% larger, $`T_c`$ 0.17% lower.
+* Between radiative neighbours $`d\ln T/dm`$ equals the diffusion law
+  $`-3\kappa L/(64\pi^2acr^4T^4)`$ to $`2\times10^{-5}`$ at every $`\omega`$.
+* $`J`$ is conserved to $`4\times10^{-16}`$ over 40 steps of a 3 M☉ run ($`\omega = 0.5`$, instant
+  mixing, remeshing on). With the de Jager wind a 20 M☉ star ($`\omega = 0.4`$) loses 2.37% of $`J`$ in
+  30 steps against 2.40% from $`\sum j_s\,\Delta M`$ (surface $`j`$ of the previous model times the mass
+  lost).
+* Main-sequence lifetime, 5 M☉, diffusion step: 71.99 Myr without rotation, 72.87 Myr (+1.2%) at
+  $`\omega = 0.5`$ without rotational mixing.
+
 *Range of validity: not established.* No error bound is claimed. The approximation is expected to
 be adequate while $`1 - f_P`$ is a few percent at the surface, and to fail well before break-up,
 where the surface is far from spherical. Before the feature is presented as more than
 illustrative, compare $`L`$, $`R`$ and $`T_c`$ against published rotating models at two or three
 rotation rates and record the differences here.
 
-Not included at this stage: rotational mixing, magnetic braking, the geometric factors
-$`f_P`$ and $`f_T`$ of the full method.
+*Comparison attempted (2026-12-02).* The Geneva grid of Georgy et al. (2013, A&A 553, A24,
+arXiv:1303.2321, Table 2) lists main-sequence lifetimes and $`v_{\mathrm{eq}}`$ against $`\omega`$, not
+ZAMS $`L`$, $`R`$, $`T_c`$; the VizieR tables with the tracks (J/A+A/537/A146, Ekström et al. 2012) could
+not be reached. Their lifetimes grow by 24% for 5 M☉ ($`\omega_{\mathrm{ini}} = 0.5`$,
+$`v_{\mathrm{eq}} = 192`$ km/s), almost all of it from rotational mixing (shellular rotation with
+horizontal turbulence, Zahn 1992), which stage 2 does not include: the +1.2% here is the structural
+effect alone. The comparison of $`L`$, $`R`$, $`T_c`$ remains open; until it is made the feature stays
+labelled illustrative.
 
-### Stage 3: rotational mixing (plan phase 8)
+Not included: magnetic braking, the geometric factors $`f_P`$ and $`f_T`$ of the full method,
+rotationally enhanced winds.
 
-Rotation mixes composition by slow circulation and shear. It enters as additional terms in the
-diffusion coefficient $`D`$ of the composition-diffusion step
-([Convection and mixing](05-convection-and-mixing.md)). The coefficients are to be chosen when that
-step exists.
+### Stage 3: rotational mixing (E3, plan 8.4)
+
+Source: `structure/mixing.rs` (`rotational`). Option `MixingParams::rotational` (CLI
+`--rotational-mixing`, default off; needs $`\omega > 0`$; switches on the diffusion step of
+[Convection and mixing](05-convection-and-mixing.md)).
+
+*Coefficients (decided 2026-12-02).* The parametric prescription of Heger, Langer & Woosley (2000,
+ApJ 528, 368, §2.3 and §3; read in arXiv:astro-ph/9904132) **[compared]**, after Endal & Sofia (1978)
+and Pinsonneault et al. (1989). Three of their five processes are coded, all in radiative layers
+only:
+
+* **Dynamical shear** (eqs. 20–22): unstable where $`Ri < Ri_c = 1/4`$;
+  $`D_{\mathrm{DSI}} = \min(d_{\mathrm{inst}}, H_P)^2\,(1 - \max(Ri/Ri_c, 0))^2/\tau_{\mathrm{dyn}}`$,
+  $`\tau_{\mathrm{dyn}} = \sqrt{r^3/Gm}`$.
+* **Secular shear** (eqs. 26–34): unstable where both $`Ri_{s,1} = (P_r Re_c/8)\,N_T^2/(d\Omega/d\ln r)^2`$
+  and $`Ri_{s,2} = N_\mu^2/(d\Omega/d\ln r)^2`$ are below $`Ri_c`$; $`Re_c = 2500`$; Prandtl number from the
+  ion and radiative viscosities of eqs. 28–30 (Spitzer 1962) and $`\chi = K`$;
+  $`v = \sqrt{\nu/Re_c\,|d\Omega/d\ln r|}`$ limited to $`c_s`$; $`D_{\mathrm{SSI}} = v\,\min(H_v, H_P)\,(1 - \max(Ri_{s,1}, Ri_{s,2})/Ri_c)^2`$.
+* **Eddington–Sweet circulation** (eqs. 35–40): $`v_e`$ of Kippenhahn (1974) (formula below), the
+  μ-current $`v_\mu = (H_P/\tau^*_{\mathrm{KH}})\,f_\mu B/(\delta|\nabla - \nabla_{\mathrm{ad}}|)`$ with
+  $`\tau^*_{\mathrm{KH}} = Gm^2/[r(L + m\varepsilon_\nu)]`$, $`v_{\mathrm{ES}} = \max(|v_e| - |v_\mu|, 0)`$ limited to
+  $`c_s`$, $`D_{\mathrm{ES}} = \min(d_{\mathrm{inst}}, H_{v})\,v_{\mathrm{ES}}`$.
+
+```math
+v_e = \frac{\nabla_{\mathrm{ad}}}{\delta\,(\nabla_{\mathrm{ad}} - \nabla)}\, \frac{\Omega^2 r^3 L}{(G m)^2} \left[\frac{2\,(\varepsilon_{\mathrm{nuc}} - \varepsilon_\nu)\, r^2}{L} - \frac{2 r^2}{m} - \frac{3}{4\pi\rho r}\right]
+```
+
+```math
+D = D_{\mathrm{conv}} + D_{\mathrm{ov}} + D_{\mathrm{sc}} + f_c\left(D_{\mathrm{DSI}} + D_{\mathrm{SSI}} + D_{\mathrm{ES}}\right), \qquad \nu = D_{\mathrm{conv}} + D_{\mathrm{ov}} + D_{\mathrm{sc}} + D_{\mathrm{DSI}} + D_{\mathrm{SSI}} + D_{\mathrm{ES}}
+```
+
+(eqs. 53–54). $`f_c = 1/30`$ (Chaboyer & Zahn 1992) with $`f_\mu = 0.05`$ is Heger et al.'s calibration
+against nitrogen and helium enrichment of 10–20 M☉ stars (their "B" models, §3); both are user
+parameters (`f_c`, `f_mu`). Heger et al. offer a second set, $`f_c = 0.01`$, $`f_\mu = 0`$ (their models
+without "B", supported by solar Li, Be, B calibrations, Fliegner 1993); **it is the default here**
+(see the measurement below). Angular momentum diffuses with $`\nu`$ (eq. 46 in the form for
+$`\Omega`$ with $`i = \tfrac23 r^2`$; the advection term vanishes for a thin shell).
+
+Choices and deviations, stated:
+
+* $`\varphi\nabla_\mu \to B`$, the general composition term of the model ($`= \nabla_\mu`$ for the ideal
+  EOS), multiplied by $`f_\mu`$; negative $`B`$ is set to 0.
+* **The Richardson numbers are written dimensionally**, $`Ri = N^2/(d\Omega/d\ln r)^2`$ with
+  $`N^2 = (\rho g^2/P)[\delta(\nabla_{\mathrm{ad}} - \nabla) + f_\mu B]`$. The text extraction of the arXiv copy
+  shows eqs. 20, 21 and 26 with single powers ($`g`$, $`\min\{d, H_P\}`$) that are not dimensionally
+  consistent; the squares are implied by the definitions ($`Ri`$ dimensionless, $`D`$ in cm² s⁻¹).
+* $`c_V \approx c_P/\Gamma_1`$ in the Prandtl number (exact for an ideal gas); the ion of the plasma
+  viscosity is the mean ion of the composition.
+* Not coded: the Solberg–Høiland and Goldreich–Schubert–Fricke instabilities (Heger et al. find
+  them important only in late phases and for steep $`j`$ gradients); the rotationally enhanced wind
+  of their eq. 48.
+* The derivatives $`d\Omega/d\ln r`$ and $`H_v`$ are centred differences between mesh points;
+  $`d_{\mathrm{inst}}`$ is the radial extent of the contiguous unstable run.
+
+**[measured]** (`tests/mixing.rs`, analytic physics, 400 points) 5 M☉, $`\omega = 0.5`$, diffusion step, to the end of the
+main sequence:
+
+| | main sequence [Myr] | change |
+|---|---|---|
+| no rotation | 71.99 | – |
+| $`\omega = 0.5`$, no rotational mixing | 72.87 | +1.2% |
+| rotational mixing, $`f_c = 1/30`$, $`f_\mu = 0.05`$ (Heger et al. "B" set) | 72.93 | +1.3% |
+| rotational mixing, $`f_c = 1/30`$, $`f_\mu = 0`$ | 121.84 | +69% |
+| rotational mixing, $`f_c = 0.01`$, $`f_\mu = 0`$ (**default**; Heger et al.'s second set) | 91.20 | +27% |
+
+The μ-gradient decides. At 35 Myr the rotational coefficients are $`10^6`$–$`10^7`$ cm² s⁻¹ in the
+deep envelope (rising to $`10^{14}`$ near the surface, where the circulation velocity reaches its
+$`c_s`$ cap), but with $`f_\mu = 0.05`$ they are zero in the layer just above the core, where the
+receding core has left $`B \approx 0.8`$: no hydrogen reaches the core. With $`f_\mu = 0`$ the mixing
+crosses that layer. The default $`f_c = 0.01`$, $`f_\mu = 0`$ is chosen because it gives the +20–30% of
+the literature (Georgy et al. 2013: +24% for 5 M☉ at $`\omega_{\mathrm{ini}} = 0.5`$; Heger et al. support
+it by solar Li, Be, B calibrations); it is a calibration, not a prediction. $`\omega = 0`$ reproduces
+the diffusion step exactly (the coefficients vanish); $`J`$ is conserved to $`10^{-14}`$ over the run;
+species masses to rounding.
+
+Not included: magnetic braking, angular-momentum transport by magnetic torques or waves, the
+advective (Zahn 1992) treatment of the circulation used by the Geneva models.
+
+
+## Why it matters
+
+The ratio of centrifugal to gravitational acceleration at the equator is
+
+```math
+\epsilon_{\mathrm{rot}} = \frac{\Omega^2 R^3}{G M}
+```
+
+* Sun (period 25.4 d): $`2\times10^{-5}`$, negligible.
+* Stars above about 1.3 M☉ are not braked by a magnetised wind. They typically rotate at
+  150–300 km/s, which is 30–60% of the break-up speed (about 500 km/s for the 5 M☉ model).
+
+For those stars rotation supports part of the weight, flattens the star, makes the poles hotter than
+the equator, and mixes fresh hydrogen into the core (main sequence 20–30% longer in fast rotators,
+literature value).
+
+## Planned
 
 ### With non-radial modes
 

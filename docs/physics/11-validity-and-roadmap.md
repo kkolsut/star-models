@@ -113,13 +113,13 @@ The degeneracy coefficient is where $`P_{\mathrm{nd}} = P_{\mathrm{nr}}`$ in the
 | Tabulated opacity (D14) | measured: central $`\kappa`$ 0.57 of the analytic value; alone raises the ZAMS Sun's $`L`$ by 63% | done, stage 4 (selectable) |
 | Ionisation in the EOS (D15a) | measured: $`\nabla_{\mathrm{ad}}`$ 0.40 → 0.12 near 10⁴ K; envelope base 0.967 → 0.761 R alone, 0.727 R with tables and atmosphere | done, stage 4 (selectable) |
 | Electron degeneracy (D15b) | measured: ZAMS Sun $`\eta_c = -1.5`$, $`L`$ −7%; enables < 0.4 M☉ and red giants | done, stage 4 (selectable); red-giant cores need stage 5 |
-| Core overshoot (D16) | main sequence 10–25% longer above 1.2 M☉; measured +26% (3 M☉) and +23% (5 M☉) at $`\alpha_{\mathrm{ov}} = 0.2`$ | step overshoot done (phase 2, off by default); diffusive form phase 8 |
+| Core overshoot (D16) | main sequence 10–25% longer above 1.2 M☉; measured +26% (3 M☉) and +23% (5 M☉) at $`\alpha_{\mathrm{ov}} = 0.2`$ | step overshoot done (phase 2, off by default); exponential form done (8.2, off by default): $`f = 0.01, 0.02`$ gives +15%, +30% (3 M☉) |
 | Mass loss (E1) | 1% of $`M`$ at 20 M☉, 10–20% at 60 M☉ on the main sequence; measured with the standard rates: 60 M☉ loses 14.3% on the main sequence, 20 M☉ 2.4%, 5 M☉ 0.10% | done, phase 4 (off by default) |
-| Rotation (E3) | a few % in structure, 20–30% in lifetime for fast rotators | shape and gravity darkening for display done (5.1); structure planned, phases 5 and 8 |
+| Rotation (E3) | a few % in structure, 20–30% in lifetime for fast rotators | display done (5.1); structure done (5.2, spherical approximation, off by default, illustrative): 5 M☉ at $`\omega = 0.6`$ $`L`$ −2.5%, $`R`$ +2.6%; rotational mixing done (8.4, off by default) : 5 M☉ at $`\omega = 0.5`$ main sequence +27% with the default $`f_c = 0.01`$, $`f_\mu = 0`$, +1.3% with $`f_\mu = 0.05`$ |
 | Integrated, non-grey atmosphere (D13, F3) | measured on the analytic ZAMS Sun: $`R`$ −1% (grey integrated), −0.1% (Krishna Swamy); $`P_{\mathrm{phot}}`$ up to 2× | done, stage 4 (selectable) |
 | pp branching and newer rates (D11) | pp rate 5–7% low, CNO rate about 2× high, plus up to 50% from $`\psi`$; measured with the per-channel $`Q`$ and the other stage-1 changes: ZAMS Sun $`L`$ −1.0%, 1 M☉ main sequence 14.03 → 15.12 Gyr, 3 M☉ 285.9 → 268.6 Myr | done, phase 1: $`\psi`$, pp and ¹⁴N(p,γ) rates from Solar Fusion III |
 | Separate $`Q`$ for CNO (D12) | CNO-burning lifetimes 4% too long; measured −4.3% (3 M☉), −4.4% (5 M☉) | done, phase 1 |
-| Element settling (F1) | Sun: surface $`Y`$ −0.03, $`Z`$ −10% in 4.6 Gyr | planned, phase 8 |
+| Element settling (F1) | Sun: surface $`Y`$ −0.03, $`Z`$ −10% in 4.6 Gyr | done (8.5, off by default): full physics, 4.57 Gyr: $`\Delta Y_s = -0.032`$, $`Z_s`$ −10.2% |
 | Molecular hydrogen (F2) | decides full convection at 0.1–0.5 M☉ | done, stage 4 (in the full EOS) |
 | Non-radial modes (E4) | a new output, not a correction | diagnostics ($`N^2`$, $`S_l`$, spacings) done in phase 2; modes planned, phase 9 |
 | General relativity (E2) | $`10^{-6}`$ to $`10^{-5}`$ | not planned; redshift output done (phase 1) |

@@ -491,6 +491,17 @@ fn parameters(ui: &mut Ui, dark: bool, pr: &StarParams) {
     param(
         ui,
         dark,
+        "Rotation  Ω/Ω_crit",
+        &format!("default 0 (no rotation) · range 0 – 0.8 · current {:.2}", pr.omega),
+        "Solid rotation of the ZAMS model at Ω = ω Ω_crit, Ω_crit² = 8GM/(27R³), in the spherical approximation of \
+         \"Structure equations\". Rotation supports part of the weight: the star is slightly larger and fainter. \
+         During evolution radiative shells keep their angular momentum, mixed zones rotate as solid bodies, a wind \
+         removes the angular momentum of the lost layers; no magnetic braking. Illustrative: not validated against \
+         detailed rotating models. CLI --omega.",
+    );
+    param(
+        ui,
+        dark,
         "CNO fraction of Z  f_CNO  (Advanced)",
         &format!("default 0.7 · range 0 – 1 · current {:.2}", pr.f_cno),
         "Fraction of the metals that is carbon, nitrogen and oxygen. The CNO-cycle rate uses X_CNO = f_CNO · Z. \
@@ -507,6 +518,24 @@ fn parameters(ui: &mut Ui, dark: bool, pr: &StarParams) {
          model does not change. A larger α_ov feeds more hydrogen into the core and lengthens the main sequence of \
          stars with convective cores; it has no effect on stars without one. Calibrations for intermediate-mass \
          stars give α_ov ≈ 0.2, with a dependence on mass; the value is not universal.",
+    );
+    let mx = &pr.mixing;
+    param(
+        ui,
+        dark,
+        "Mixing (evolution)",
+        &format!(
+            "all off by default · current: diffusion {}, f_ov {:.3}, f₀ {:.4}, Ledoux {}, α_sc {:.3}, rotational {}, \
+             f_c {:.3}, f_μ {:.2}, settling {}",
+            mx.diffusion, mx.f_ov, mx.f0_ov, mx.ledoux, mx.alpha_sc, mx.rotational, mx.f_c, mx.f_mu, mx.settling
+        ),
+        "Options of evolution runs; any of them replaces instant mixing by the diffusion step of \"Evolution in \
+         time\" (no effect on a ZAMS model). Diffusion (--diffusion): D_conv = ⅓ v_conv ℓ. Exponential overshoot f \
+         (--f-ov, 0–0.1, typical 0.016) at every convective boundary, reference point f₀ H_P inside the zone \
+         (--f0-ov, default 0.005, no sourced value), cut-off 10⁻² cm² s⁻¹ (--d-ov-min). Ledoux criterion (--ledoux) \
+         with semiconvection of efficiency α_sc (--alpha-sc, default 0.04). Rotational mixing (--rotational-mixing; \
+         needs Ω/Ω_crit > 0): Eddington–Sweet circulation and shear with f_c = 0.01 (--f-c) and f_μ = 0 (--f-mu). \
+         Gravitational settling (--settling) of helium and metals, for stars with convective envelopes.",
     );
     param(
         ui,
@@ -760,6 +789,21 @@ fn profiles(ui: &mut Ui, dark: bool) {
         ("c_s_cm_s", "adiabatic sound speed c_s = √(Γ₁ P / ρ) [cm s⁻¹]"),
         ("N2_s-2", "buoyancy frequency squared N² = (g²ρ/P)[δ(∇_ad − ∇) + ∇_μ] [s⁻²]; < 0 where Ledoux-unstable"),
         ("eps_nu", "thermal-neutrino loss ε_ν [erg g⁻¹ s⁻¹] (0 when neutrinos are off)"),
+        ("B_comp", "composition term B of N² and of the Ledoux gradient (= ∇_μ for the ideal EOS)"),
+        ("eta_degeneracy", "electron degeneracy parameter η"),
+        ("Gamma_C", "Coulomb coupling Γ_C of the ions"),
+        ("x_H", "ionisation fraction H⁺/H"),
+        ("x_He1", "ionisation fraction He⁺/He"),
+        ("x_He2", "ionisation fraction He²⁺/He"),
+        ("x_H2", "fraction of hydrogen in H₂"),
+        ("nabla_L", "Ledoux gradient ∇_L = ∇_ad + B/δ"),
+        ("omega_rad_s", "angular velocity Ω = 3j/(2r²) [rad s⁻¹] (0 without rotation)"),
+        ("j_cm2_s", "specific angular momentum j [cm² s⁻¹] (0 without rotation)"),
+        (
+            "D_mix_cm2_s",
+            "diffusion coefficient of the composition D of the next mixing step [cm² s⁻¹] (empty with instant mixing)",
+        ),
+        ("nu_mix_cm2_s", "turbulent viscosity ν for the angular momentum [cm² s⁻¹] (empty with instant mixing)"),
     ];
     egui::Grid::new("csv_cols").num_columns(2).striped(true).spacing([16.0, 3.0]).show(ui, |ui| {
         for name in CSV_COLUMNS {
@@ -772,7 +816,7 @@ fn profiles(ui: &mut Ui, dark: bool) {
     sub(ui, "Summary JSON");
     p(
         ui,
-        "params: the input parameters (mass, x, z, alpha_mlt, f_cno, n_points, alpha_ov).\n\
+        "params: the input parameters (mass, x, z, alpha_mlt, f_cno, n_points, alpha_ov, omega, mixing).\n\
          physics: the description of the physics used.\n\
          globals: every quantity of \"Results: global quantities\", plus newton_iterations, max_correction and residuals.\n\
          convective_zones: one entry per zone, with q_inner, q_outer, r_inner and r_outer (r in units of R).",
@@ -801,6 +845,33 @@ fn equations(ui: &mut Ui) {
          with ln r, ln P, ln T and L, which keeps quantities spanning many orders of magnitude well conditioned. ρ, κ, ε \
          and ∇ are functions of (P, T, composition) given by the microphysics.",
     );
+    sub(ui, "Rotation (option)");
+    p(
+        ui,
+        "With Rotation Ω/Ω_crit above 0 (CLI --omega) the structure is rotating, in a spherical approximation: the \
+         centrifugal force is averaged over each spherical shell, and every shell keeps a specific angular momentum j. \
+         Hydrostatic equilibrium gains a factor f_P:",
+    );
+    math(ui, "struct_rot", "");
+    p(
+        ui,
+        "Radiative diffusion on spherical shells is unchanged by rotation, so the radiative gradient carries the inverse \
+         factor, and convection sees the reduced gravity:",
+    );
+    math(ui, "struct_rot_nabla", "");
+    p(
+        ui,
+        "The input is the rotation on the ZAMS, solid, as a fraction of the critical rate of a Roche model with polar radius R:",
+    );
+    math(ui, "struct_rot_crit", "");
+    p(
+        ui,
+        "Since j depends on the radii, the ZAMS model is solved a few times, until R changes by less than 10⁻⁶. A 5 M☉ \
+         star at ω = 0.6 (v_eq = 202 km/s) is 2.5% fainter and 2.6% larger than without rotation. The shape is not \
+         computed (the layers stay spherical); the 3D view draws the Roche surface for the model's surface Ω/Ω_crit. \
+         Illustrative: the accuracy against detailed rotating models has not been established, and the approximation \
+         fails well before break-up (range 0–0.8).",
+    );
     sub(ui, "Assumptions");
     bullet(
         ui,
@@ -815,8 +886,9 @@ fn equations(ui: &mut Ui) {
     bullet(
         ui,
         "Thermal-neutrino losses ε_ν are off unless switched on (Physics › Thermal neutrinos); reaction neutrinos are \
-         always removed in the Q values. No rotation in the structure, magnetic fields or element diffusion. Mass \
-         loss acts only in evolution runs with the wind on (see \"Evolution in time\").",
+         always removed in the Q values. Rotation only in the spherical approximation above (off by default); no \
+         magnetic fields. Settling and slow mixing are options of evolution runs (see \"Evolution in time\"). Mass \
+         loss acts only in evolution runs with the wind on.",
     );
 }
 
@@ -1251,6 +1323,66 @@ fn evolution(ui: &mut Ui, dark: bool) {
          limits below), and no zone burns more than it contains. The CNO catalyst abundance X_CNO = f_CNO · Z keeps its \
          initial value. Mixing uses the Schwarzschild convective zones of the previous model, so a convective core \
          that shrinks during the main sequence leaves a hydrogen gradient behind.",
+    );
+    sub(ui, "Mixing by diffusion (options)");
+    p(
+        ui,
+        "Instant mixing is the default. Any of the options in Mixing (evolution) (CLI --diffusion, --f-ov, --ledoux, \
+         --rotational-mixing, --settling) replaces it by an implicit diffusion step for every species, with zero flux \
+         at the centre and the surface:",
+    );
+    math(ui, "evo_diffusion", "");
+    p(
+        ui,
+        "The step conserves the mass of every species to rounding. A convective zone still burns as one unit after the \
+         step. The coefficients come from the previous model. Convection and exponential overshoot (Langer et al. \
+         1985; Herwig 2000, with the reference point of MESA):",
+    );
+    math(ui, "evo_dconv", "");
+    p(
+        ui,
+        "D_conv ~ 10¹⁴ cm² s⁻¹ mixes a convective core in days, so the plain diffusion step gives the same main sequence \
+         as instant mixing (3 M☉: 268.8 Myr both). The exponential overshoot acts at every convective boundary; \
+         f = 0.01, 0.02 lengthens the 3 M☉ main sequence to 308 and 349 Myr (+15%, +30%), with a smooth edge of the \
+         mixed region instead of the step's sharp one. f₀ (default 0.005) has no sourced value; keep it small \
+         compared with f.",
+    );
+    p(ui, "Ledoux criterion and semiconvection (Langer et al. 1983):");
+    math(ui, "evo_dsc", "");
+    p(
+        ui,
+        "With the Ledoux option only layers with ∇_rad > ∇_L are mixed as convective; layers that are unstable by \
+         Schwarzschild but stabilised by the composition gradient are semiconvective and mixed slowly. Mixing only: \
+         the temperature gradient of the structure is unchanged.",
+    );
+    p(
+        ui,
+        "Rotational mixing (Heger, Langer & Woosley 2000; needs Rotation Ω/Ω_crit > 0): Eddington–Sweet circulation, \
+         secular and dynamical shear as diffusion. The composition gets the fraction f_c (default 0.01) of their \
+         coefficients, the angular momentum all of it; composition gradients count with the weight f_μ (default 0):",
+    );
+    math(ui, "evo_drot", "");
+    math(ui, "evo_ves", "Eddington–Sweet circulation velocity, reduced by the μ-current v_μ");
+    p(
+        ui,
+        "Main-sequence lifetime of 5 M☉ at ω = 0.5 (72.0 Myr without rotation): 72.9 Myr (+1.3%) with f_c = 1/30, f_μ = 0.05, which shuts the mixing off at the composition gradient left above the core, and 91.2 Myr (+27%) with the default f_c = 0.01, f_μ = 0 (the published range for fast rotators is 20–30%). Both sets are calibrations of Heger et al. (2000), not predictions.",
+    );
+    p(
+        ui,
+        "Angular momentum: radiative shells keep their j; with instant mixing every mixed zone is made to rotate as a \
+         solid body, with the diffusion step Ω diffuses with the viscosity ν (which makes convective zones solid); a \
+         wind carries off the j of the removed layers; no magnetic braking. The total angular momentum is conserved \
+         to 10⁻¹⁴ without a wind.",
+    );
+    math(ui, "evo_rot_j", "");
+    p(
+        ui,
+        "Gravitational settling (Thoul, Bahcall & Loeb 1994): the velocities w_i of helium and the metals relative to \
+         hydrogen come from Burgers' equations for electrons, H, He and O, solved at every mesh face (they reproduce \
+         the published solar fits to 1–6%). Helium and metals sink; hydrogen rises. The option is meant for stars \
+         with convective envelopes: without radiative levitation it empties the surface of a radiative envelope. \
+         With the full stage-4 physics the Sun's surface helium falls by 0.032 and its surface metals \
+         by 10% in 4.57 Gyr, as in standard solar models (about 0.03 and 10%).",
     );
     sub(ui, "Structure with gravitational energy");
     p(ui, "The energy equation gains the gravitational term:");
@@ -1768,9 +1900,11 @@ fn limitations(ui: &mut Ui, dark: bool) {
     );
     bullet(
         ui,
-        "Core overshoot is a step in the mixing only (α_ov, off by default); its value is a calibration, not a \
-         prediction. Not included: diffusive (exponential) overshoot, envelope overshoot, semiconvection, rotational \
-         mixing.",
+        "Core overshoot (step α_ov or exponential f) acts on the mixing only and is off by default; its value is a \
+         calibration, not a prediction. Semiconvection, rotational mixing and settling are options of the diffusion \
+         step (off by default): their coefficients are order-of-magnitude prescriptions with calibrated efficiency \
+         factors. Rotation in the structure is a spherical approximation, labelled illustrative. Settling has no \
+         radiative levitation.",
     );
     bullet(
         ui,
@@ -1794,8 +1928,8 @@ fn limitations(ui: &mut Ui, dark: bool) {
     );
     bullet(
         ui,
-        "Rotation in the structure (the 3D view can draw a rotating star, but the interior is not \
-         recomputed); magnetic fields; element diffusion; non-radial oscillation modes.",
+        "Rotation beyond the spherical approximation (distorted shells, f_T, magnetic braking, rotationally \
+         enhanced winds); magnetic fields; radiative levitation; non-radial oscillation modes.",
     );
     bullet(
         ui,
@@ -1869,6 +2003,26 @@ fn cli(ui: &mut Ui, dark: bool) {
         ("--alpha <α>", "mixing-length parameter (default 1.8)"),
         ("--f-cno <f>", "CNO fraction of Z (default 0.7)"),
         ("--points <N>", "mesh points (default 800)"),
+        ("--alpha-ov <α>", "step overshoot of a convective core, 0–0.5 (default 0; mixing only, used by --evolve)"),
+        (
+            "--omega <ω>",
+            "rotation: initial Ω/Ω_crit on the ZAMS, 0–0.8 (default 0; spherical approximation, illustrative)",
+        ),
+        ("--diffusion", "mix the composition by diffusion instead of instantly (used by --evolve)"),
+        ("--f-ov <f>", "exponential overshoot at every convective boundary, 0–0.1 (default 0; implies --diffusion)"),
+        ("--f0-ov <f₀>", "reference point of the exponential overshoot, f₀ H_P inside the zone (default 0.005)"),
+        ("--d-ov-min <D>", "cut-off of the overshoot diffusion coefficient [cm² s⁻¹] (default 0.01)"),
+        ("--ledoux", "Ledoux criterion with semiconvective mixing (implies --diffusion)"),
+        ("--alpha-sc <α>", "semiconvection efficiency (default 0.04)"),
+        (
+            "--rotational-mixing",
+            "Eddington–Sweet circulation and shear (Heger et al. 2000); needs --omega; implies --diffusion",
+        ),
+        (
+            "--f-c <f>, --f-mu <f>",
+            "rotational mixing: share given to the composition (default 0.01), weight of μ-gradients (default 0)",
+        ),
+        ("--settling", "gravitational settling of helium and metals (Thoul et al. 1994; implies --diffusion)"),
         ("-o, --output <file>", "write the profile CSV"),
         ("--json <file>", "write the summary JSON"),
         ("--sweep <M1,M2,…>", "solve a ZAMS sequence by continuation and print a table"),

@@ -77,6 +77,15 @@ centre, see [Energy transport](08-energy-transport.md)).
 
 Real solar models calibrate $`\alpha_{\mathrm{MLT}} \approx 1.7\text{–}2.2`$ to match the Sun.
 
+## Rotation $`\Omega/\Omega_{\mathrm{crit}}`$
+
+Default 0 (no rotation) · range 0–0.8 · CLI `--omega`. Solid rotation of the ZAMS model at
+$`\Omega = \omega\,\Omega_{\mathrm{crit}}`$, $`\Omega_{\mathrm{crit}}^2 = 8GM/(27R^3)`$, in the spherical
+approximation of [Structure equations](06-structure-equations.md#rotation-option). Rotation supports
+part of the weight: the star is slightly larger and fainter. During evolution radiative shells keep
+their angular momentum, mixed zones rotate as solid bodies, a wind removes the angular momentum of the
+lost layers; no magnetic braking. Illustrative: not validated against detailed rotating models.
+
 ## CNO fraction of $`Z`$: $`f_{\mathrm{CNO}}`$ (Advanced)
 
 The fraction of the metals that is carbon, nitrogen and oxygen. The CNO-cycle rate uses
@@ -96,6 +105,24 @@ the whole region is mixed (see [Evolution in time](12-evolution.md#composition))
   stars with convective cores. Stars without one are not affected.
 * Calibrations for intermediate-mass stars give $`\alpha_{\mathrm{ov}} \approx 0.2`$, with a dependence
   on mass; the value is not universal.
+
+## Mixing (evolution)
+
+Options of evolution runs, all off by default. Any of them replaces instant mixing by the diffusion
+step of [Evolution in time](12-evolution.md#mixing-by-diffusion-options). They do not change a ZAMS
+model.
+
+| Control | CLI | Default · range | Meaning |
+|---|---|---|---|
+| Diffusion | `--diffusion` | off | mix by diffusion with $`D_{\mathrm{conv}} = \tfrac13 v_{\mathrm{conv}}\ell`$ |
+| Exponential overshoot $`f`$ | `--f-ov` | 0 (off) · 0–0.1 | Herwig (2000) overshoot at every convective boundary; $`f \approx 0.016`$ is typical for intermediate-mass stars |
+| Overshoot $`f_0`$ | `--f0-ov` | 0.005 · 0–0.05 | reference point $`f_0 H_P`$ inside the zone (no sourced value) |
+| Overshoot cut-off | `--d-ov-min` | 10⁻² cm² s⁻¹ | $`D_{\mathrm{ov}}`$ below it is set to 0 (Herwig 2000) |
+| Ledoux criterion | `--ledoux` | off | convective only where $`\nabla_{\mathrm{rad}} > \nabla_{\mathrm{L}}`$; semiconvective layers mixed slowly |
+| Semiconvection $`\alpha_{\mathrm{sc}}`$ | `--alpha-sc` | 0.04 · 0–1 | efficiency of Langer et al. (1983) |
+| Rotational mixing | `--rotational-mixing` | off | Eddington–Sweet circulation and shear (Heger et al. 2000); needs $`\Omega/\Omega_{\mathrm{crit}} > 0`$ |
+| $`f_c`$, $`f_\mu`$ | `--f-c`, `--f-mu` | 0.01, 0 · 0–1 | share of rotational mixing given to the composition; weight of composition gradients |
+| Gravitational settling | `--settling` | off | helium and metals sink (Thoul et al. 1994); for stars with convective envelopes |
 
 ## Mesh points $`N`$ (Advanced)
 
