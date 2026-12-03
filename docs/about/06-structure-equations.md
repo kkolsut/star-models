@@ -62,9 +62,7 @@ Roche model with polar radius $`R`$:
 Since $`j`$ depends on the radii, the ZAMS model is solved a few times, until $`R`$ changes by less
 than $`10^{-6}`$. A 5 M☉ star at $`\omega = 0.6`$ ($`v_{\mathrm{eq}} = 202`$ km/s) is 2.5% fainter and 2.6%
 larger than without rotation. The shape is not computed (the layers stay spherical); the 3D view
-draws the Roche surface for the model's surface $`\Omega/\Omega_{\mathrm{crit}}`$. Illustrative: the
-accuracy against detailed rotating models has not been established, and the approximation fails well
-before break-up (range 0–0.8).
+draws the Roche surface for the model's surface $`\Omega/\Omega_{\mathrm{crit}}`$. Measured against the MIST rotating models (MESA, Choi et al. 2016) for 1.5–20 M☉ at ω = 0.40–0.78: same signs and trends; the radius shift is within 0.9 percentage points of MIST's, the drop in L is 1.2–1.9 times theirs (at most 1.6 points too large, the cost of the spherical approximation) and $`T_c`$ agrees to 0.1 points. The approximation is not measured beyond ω = 0.8 and fails well before break-up.
 
 ## Assumptions
 

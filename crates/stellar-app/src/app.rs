@@ -537,7 +537,7 @@ impl StarApp {
                  Ω_crit² = 8GM/(27R³). Spherical approximation: the centrifugal force is averaged over each \
                  shell, the layers stay spherical. During evolution radiative shells keep their angular \
                  momentum, mixed zones rotate as solid bodies, a wind carries its angular momentum away; \
-                 no magnetic braking. Illustrative: the accuracy is not established. 0 = no rotation",
+                 no magnetic braking. Against the MIST rotating models: R right to 1%, L up to 2% too faint. 0 = no rotation",
             );
             let (wlo, whi) = StarParams::OMEGA_RANGE;
             ui.add(egui::Slider::new(&mut self.params.omega, wlo..=whi).max_decimals(2));
@@ -849,7 +849,7 @@ impl StarApp {
             if g.j_total > 0.0 {
                 row(
                     "Rotation Ω/Ω_crit",
-                    "surface Ω over Ω_crit = √(8GM/27R³) (spherical approximation, illustrative)",
+                    "surface Ω over Ω_crit = √(8GM/27R³) (spherical approximation)",
                     format!("{:.3}", g.omega_frac),
                     "1.3e-4".into(),
                 );

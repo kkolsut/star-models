@@ -496,8 +496,8 @@ fn parameters(ui: &mut Ui, dark: bool, pr: &StarParams) {
         "Solid rotation of the ZAMS model at Ω = ω Ω_crit, Ω_crit² = 8GM/(27R³), in the spherical approximation of \
          \"Structure equations\". Rotation supports part of the weight: the star is slightly larger and fainter. \
          During evolution radiative shells keep their angular momentum, mixed zones rotate as solid bodies, a wind \
-         removes the angular momentum of the lost layers; no magnetic braking. Illustrative: not validated against \
-         detailed rotating models. CLI --omega.",
+         removes the angular momentum of the lost layers; no magnetic braking. Checked against the MIST rotating models: R \
+         right to 1%, L up to 2% too faint. CLI --omega.",
     );
     param(
         ui,
@@ -869,8 +869,10 @@ fn equations(ui: &mut Ui) {
         "Since j depends on the radii, the ZAMS model is solved a few times, until R changes by less than 10⁻⁶. A 5 M☉ \
          star at ω = 0.6 (v_eq = 202 km/s) is 2.5% fainter and 2.6% larger than without rotation. The shape is not \
          computed (the layers stay spherical); the 3D view draws the Roche surface for the model's surface Ω/Ω_crit. \
-         Illustrative: the accuracy against detailed rotating models has not been established, and the approximation \
-         fails well before break-up (range 0–0.8).",
+         Measured against the MIST rotating models (MESA, Choi et al. 2016) for 1.5–20 M☉ at ω = 0.40–0.78: \
+         same signs and trends; the radius shift is within 0.9 percentage points of MIST's, the drop in L is 1.2–1.9 \
+         times theirs (at most 1.6 points too large, the cost of the spherical approximation) and T_c agrees to 0.1 \
+         points. The approximation is not measured beyond ω = 0.8 and fails well before break-up.",
     );
     sub(ui, "Assumptions");
     bullet(
@@ -1903,7 +1905,8 @@ fn limitations(ui: &mut Ui, dark: bool) {
         "Core overshoot (step α_ov or exponential f) acts on the mixing only and is off by default; its value is a \
          calibration, not a prediction. Semiconvection, rotational mixing and settling are options of the diffusion \
          step (off by default): their coefficients are order-of-magnitude prescriptions with calibrated efficiency \
-         factors. Rotation in the structure is a spherical approximation, labelled illustrative. Settling has no \
+         factors. Rotation in the structure is a spherical approximation: against the MIST rotating models (ω = 0.4–0.8) \
+         it gets ΔR right to 0.9 percentage points but overestimates the drop in L by up to 1.6 points. Settling has no \
          radiative levitation.",
     );
     bullet(
@@ -2006,7 +2009,7 @@ fn cli(ui: &mut Ui, dark: bool) {
         ("--alpha-ov <α>", "step overshoot of a convective core, 0–0.5 (default 0; mixing only, used by --evolve)"),
         (
             "--omega <ω>",
-            "rotation: initial Ω/Ω_crit on the ZAMS, 0–0.8 (default 0; spherical approximation, illustrative)",
+            "rotation: initial Ω/Ω_crit on the ZAMS, 0–0.8 (default 0; spherical approximation, checked against MIST to ≲2% in L, 1% in R)",
         ),
         ("--diffusion", "mix the composition by diffusion instead of instantly (used by --evolve)"),
         ("--f-ov <f>", "exponential overshoot at every convective boundary, 0–0.1 (default 0; implies --diffusion)"),
@@ -2140,7 +2143,7 @@ fn references(ui: &mut Ui, dark: bool) {
     term(
         ui,
         "Choi et al. (2016),",
-        "ApJ 823, 102 (MIST), §3.1: Y_p and ΔY/ΔZ of the \"helium follows metallicity\" mode.",
+        "ApJ 823, 102 (MIST), §3.1: Y_p and ΔY/ΔZ of the \"helium follows metallicity\" mode; its rotating tracks (v/v_crit = 0.4, MESA) are the reference for the structural effect of rotation (plan 5.2).",
     );
     term(ui, "IAU 2015 Resolution B3:", "nominal solar radius, luminosity and effective temperature.");
     term(

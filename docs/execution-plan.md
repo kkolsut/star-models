@@ -490,7 +490,7 @@ Out of reach after this stage, and stated in the app: helium flash, thermal puls
 
 ## Stage 6: rotation in the structure, mixing by diffusion
 
-*Status (2026-12-02, branch `agent/rotation`).* Done: 5.2 (validity comparison open), 8.1–8.6.
+*Status (2026-12-02, branch `agent/rotation`).* Done: 5.2, 8.1–8.6 (5.2 validity measured 2026-12-03).
 All off by default: no default result changes, the regression values are untouched. New inputs:
 `StarParams::omega` (CLI `--omega`) and `StarParams::mixing` (`MixingParams`: `--diffusion`,
 `--f-ov`, `--f0-ov`, `--d-ov-min`, `--ledoux`, `--alpha-sc`, `--rotational-mixing`, `--f-c`,
@@ -498,8 +498,9 @@ All off by default: no default result changes, the regression values are untouch
 (`structure/mixing.rs`). Measured numbers are in `physics/05` and `physics/08`; tests in
 `tests/rotation.rs` and `tests/mixing.rs`.
 
-* 5.2: validity against published rotating models not established. Georgy et al. (2013) give
-  lifetimes and v_eq, not ZAMS L, R, T_c; VizieR was unreachable. Labelled illustrative.
+* 5.2: validity measured against the MIST v1.2 rotating tracks (Choi et al. 2016; the Geneva tables
+  on VizieR were unreachable): 1.5–20 M☉ at ω = 0.40–0.78, ΔR within 0.9 percentage points, ΔL 1.2–1.9
+  times MIST's (the f_T = 1 bias), ΔT_c within 0.1 points (`examples/rotation_mist.rs`, `physics/08`).
 * 8.3: the Ledoux criterion acts on the mixing only; the structure keeps the Schwarzschild ∇.
 * 8.4: coefficients decided: Heger, Langer & Woosley (2000) (Eddington–Sweet, secular and dynamical
   shear). Default f_c = 0.01, f_μ = 0 (their second set): 5 M☉ at ω = 0.5 lives 27% longer; their

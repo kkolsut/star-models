@@ -176,7 +176,7 @@ Also, a ZAMS model is the *young* Sun; the present Sun has evolved for 4.6 Gyr.
   (the flash is not modelled). A full 1 M☉ run takes hours with the Fermi–Dirac EOS and has not yet
   been compared with published tracks (plan 5.V).
 * **Rotation and mixing by diffusion** (stage 6): rotation in the structure in a spherical
-  approximation (`--omega`, illustrative), and an implicit diffusion step for the composition with
+  approximation (`--omega`, checked against the MIST rotating models), and an implicit diffusion step for the composition with
   exponential overshoot (`--f-ov`), the Ledoux criterion with semiconvection (`--ledoux`), rotational
   mixing (`--rotational-mixing`) and gravitational settling (`--settling`); all off by default (app:
   *Rotation Ω/Ω_crit*, *Mixing (evolution)*). Equations and measured effects in

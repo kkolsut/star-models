@@ -55,7 +55,8 @@ equations are solved accurately. They say nothing about how realistic the physic
   off by default; its value is a calibration, not a prediction.
 * **Semiconvection, rotational mixing and settling** are options of the diffusion step (off by
   default). Their coefficients are order-of-magnitude prescriptions with calibrated efficiency factors.
-  Rotation in the structure is a spherical approximation, labelled illustrative. Settling has no
+  Rotation in the structure is a spherical approximation: against the MIST rotating models (ω = 0.4–0.8)
+  it gets ΔR right to 0.9 percentage points but overestimates the drop in L by up to 1.6 points. Settling has no
   radiative levitation.
 * **Mass loss** (off by default) uses two fitted rates: de Jager et al. (1988) in its linear form,
   times a metallicity factor taken from Vink et al. (2001), above 8000 K, and Reimers below. The

@@ -25,7 +25,8 @@
 * **Paxton et al. (2011)**, ApJS 192, 3 (MESA), §5.1: the bounded pressure scale height in the mixing
   length.
 * **Choi et al. (2016)**, ApJ 823, 102 (MIST), §3.1: $`Y_p`$ and $`\Delta Y/\Delta Z`$ of the "helium follows
-  metallicity" mode.
+  metallicity" mode; its rotating tracks (v/v_crit = 0.4, MESA) are the reference for the
+  structural effect of rotation (plan 5.2, `examples/rotation_mist.rs`).
 * **de Jager, Nieuwenhuijzen & van der Hucht (1988)**, A&AS 72, 259: the hot-star mass-loss rate
   (linear form, §4 remark 3).
 * **Vink, de Koter & Lamers (2001)**, A&A 369, 574: the metallicity factor $`(Z/0.019)^{0.69}`$ of the

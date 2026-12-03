@@ -199,20 +199,32 @@ $`\nabla_{\mathrm{rad,rot}}`$ with $`\nabla_{\mathrm{ad}}`$.
 * Main-sequence lifetime, 5 M☉, diffusion step: 71.99 Myr without rotation, 72.87 Myr (+1.2%) at
   $`\omega = 0.5`$ without rotational mixing.
 
-*Range of validity: not established.* No error bound is claimed. The approximation is expected to
-be adequate while $`1 - f_P`$ is a few percent at the surface, and to fail well before break-up,
-where the surface is far from spherical. Before the feature is presented as more than
-illustrative, compare $`L`$, $`R`$ and $`T_c`$ against published rotating models at two or three
-rotation rates and record the differences here.
+*Range of validity (measured 2026-12-03, `examples/rotation_mist.rs`).* Compared with the MIST
+v1.2 grid (Choi et al. 2016, ApJ 823, 102; MESA with the full $`f_P`$, $`f_T`$ of Endal & Sofia 1976),
+[Fe/H] = 0, $`v/v_{\mathrm{crit}} = 0.4`$ against 0. The MIST shifts are rotating minus non-rotating at
+the same central hydrogen just after the ZAMS (EEP ≈ 215, before rotational mixing has changed the
+composition), read from the `*.track.eep` files. MIST divides by $`\sqrt{GM/R^3}`$, so its 0.4 is
+$`\omega = 0.40`$–$`0.78`$ here (its surface $`\Omega`$ converted with this code's $`\Omega_{\mathrm{crit}}`$);
+these five masses give the comparison at five rates. Same composition here (X = 0.7154, Z = 0.0142);
+only the shifts are compared, not the absolute values.
 
-*Comparison attempted (2026-12-02).* The Geneva grid of Georgy et al. (2013, A&A 553, A24,
-arXiv:1303.2321, Table 2) lists main-sequence lifetimes and $`v_{\mathrm{eq}}`$ against $`\omega`$, not
-ZAMS $`L`$, $`R`$, $`T_c`$; the VizieR tables with the tracks (J/A+A/537/A146, Ekström et al. 2012) could
-not be reached. Their lifetimes grow by 24% for 5 M☉ ($`\omega_{\mathrm{ini}} = 0.5`$,
-$`v_{\mathrm{eq}} = 192`$ km/s), almost all of it from rotational mixing (shellular rotation with
-horizontal turbulence, Zahn 1992), which stage 2 does not include: the +1.2% here is the structural
-effect alone. The comparison of $`L`$, $`R`$, $`T_c`$ remains open; until it is made the feature stays
-labelled illustrative.
+| M [M☉] | ω | v_eq [km/s] here / MIST | ΔL/L here / MIST | ΔR/R here / MIST | ΔT_c/T_c here / MIST |
+|---|---|---|---|---|---|
+| 1.5 | 0.401 | 106 / 97 | −1.24% / −0.66% | +1.32% / +1.35% | −0.20% / −0.11% |
+| 3 | 0.778 | 241 / 227 | −4.02% / −2.38% | +4.54% / +5.43% | −0.31% / −0.20% |
+| 5 | 0.765 | 262 / 251 | −3.95% / −2.75% | +4.25% / +5.00% | −0.29% / −0.20% |
+| 10 | 0.669 | 263 / 256 | −3.21% / −2.66% | +3.12% / +3.55% | −0.23% / −0.20% |
+| 20 | 0.616 | 280 / 275 | −2.74% / −2.36% | +2.65% / +3.01% | −0.19% / −0.19% |
+
+(analytic physics, 400 points.) Signs and trends agree at every mass. The radius shift is within
+0.9 percentage points of MIST (here 0–17% smaller), the luminosity drop is 0.4–1.6 points larger
+(1.2–1.9 times MIST's), and $`T_c`$ agrees to 0.1 points. The larger drop in L is the expected bias of
+$`f_T = 1`$: the full method has $`f_T/f_P`$ instead of $`1/f_P`$ in $`\nabla_{\mathrm{rad}}`$, and
+$`f_T < 1`$ partly offsets $`1/f_P`$. *Error bound:* for $`\omega \le 0.8`$ the structural
+shifts are right to within about a factor 2 in L and 20% in R, i.e. absolute errors below 2% in L,
+1% in R and 0.1% in $`T_c`$. Beyond ω ≈ 0.8 (the input limit) not measured. The earlier attempt with
+the Geneva grid (Georgy et al. 2013; Ekström et al. 2012 tracks on VizieR) failed because the
+tables were unreachable; Georgy et al. give lifetimes only (see stage 3 for those).
 
 Not included: magnetic braking, the geometric factors $`f_P`$ and $`f_T`$ of the full method,
 rotationally enhanced winds.

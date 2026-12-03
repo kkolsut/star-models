@@ -16,7 +16,7 @@ cargo run --release -p stellar-cli -- [options]
 | `--f-cno <f>` | CNO fraction of $`Z`$ (default 0.7) |
 | `--points <N>` | mesh points (default 800) |
 | `--alpha-ov <α>` | step overshoot of a convective core, 0–0.5 (default 0; mixing only, used by `--evolve`) |
-| `--omega <ω>` | rotation: initial Ω/Ω_crit on the ZAMS, 0–0.8 (default 0; spherical approximation, illustrative) |
+| `--omega <ω>` | rotation: initial Ω/Ω_crit on the ZAMS, 0–0.8 (default 0; spherical approximation, checked against MIST to ≲2% in L, 1% in R) |
 | `--diffusion` | mix the composition by diffusion instead of instantly (used by --evolve) |
 | `--f-ov <f>` | exponential overshoot at every convective boundary, 0–0.1 (default 0; implies --diffusion) |
 | `--f0-ov <f₀>` | reference point of the exponential overshoot, f₀ H_P inside the zone (default 0.005) |
