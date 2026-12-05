@@ -561,6 +561,9 @@ pub struct ConvectiveZone {
 /// Evolutionary phase of a model.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Phase {
+    /// Pre-main-sequence contraction (plan 9.4): gravitational contraction,
+    /// before the nuclear luminosity reaches the ZAMS criterion.
+    PreMainSequence,
     /// Zero-age main sequence: homogeneous, just started burning hydrogen.
     #[default]
     Zams,
@@ -577,6 +580,7 @@ pub enum Phase {
 impl Phase {
     pub fn label(self) -> &'static str {
         match self {
+            Phase::PreMainSequence => "pre-main sequence (contraction)",
             Phase::Zams => "zero-age main sequence",
             Phase::MainSequence => "main sequence (core H burning)",
             Phase::ShellHydrogen => "H-shell burning (subgiant / Hertzsprung gap)",
@@ -589,7 +593,8 @@ impl Phase {
 /// Global properties of a converged model.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Globals {
-    /// Age since the ZAMS [yr].
+    /// Age since the ZAMS [yr]; in a run started on the pre-main sequence
+    /// (plan 9.4), since the start of the contraction.
     #[serde(default)]
     pub age_yr: f64,
     #[serde(default)]

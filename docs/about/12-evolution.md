@@ -223,11 +223,38 @@ luminosity. Below about 15 M☉ the wind is negligible on the main sequence. The
 decompresses; in the 60 M☉ run this absorbs about $`10^{-4}`$ of the luminosity in the outer 1% of the
 mass. Halving every step limit changes the final 60 M☉ mass by $`5\times10^{-5}`$ of itself.
 
+## Pre-main-sequence contraction
+
+Optional (CLI `--pre-ms`, app checkbox **start on the pre-main sequence**). The run starts from a
+large, fully convective star instead of the ZAMS: an $`n = 1.5`$ polytrope
+
+```math
+\rho_c = 5.991\,\bar\rho, \qquad P_c = 0.770\,\frac{G M^{2}}{R^{4}}
+```
+
+with the radius at which its central temperature is $`10^6`$ K, solved as a converged structure model
+whose only energy source is homologous contraction at a rate $`1/\tau`$,
+$`\varepsilon_{\mathrm{grav}} = c_P T (4\nabla_{\mathrm{ad}} - 1)/\tau`$ ($`\tau`$ is adjusted until the radius
+is right). From there the run is an ordinary run with $`\varepsilon_{\mathrm{grav}}`$ against the previous
+model; the first time step is $`10^{-3}`$ of the Kelvin–Helmholtz time $`t_{\mathrm{KH}} = GM^2/(RL)`$. Nuclear
+burning is computed all along and takes over as $`T_c`$ rises; the model where it first supplies 99% of the
+luminosity is labelled ZAMS, and the age counts from the start of the contraction. Deuterium burning and
+the approach of ³He and ¹²C to equilibrium are not modelled. With the analytic opacity the Hayashi track
+is far too cool (see below); the track is qualitative.
+
+Measured for 1 M☉ (default composition, analytic physics, 800 points): the starting model has
+$`R = 7.5\,R_\odot`$ and $`L = 0.56\,L_\odot`$; the star descends the Hayashi line at about 1850 K (far too cool:
+the analytic opacity) and reaches the ZAMS after 569 steps at 86 Myr, with $`L`$ 1.0%, $`R`$ 0.09% and
+$`T_{\mathrm{eff}}`$ 0.2% above the static ZAMS model of the same mass. While contraction is the only source the
+total-energy residual is $`2.3\times10^{-3}`$ and halves with the time step; the virial ratio stays within
+$`10^{-5}`$ of 1.
+
 ## Evolutionary phases
 
 | Phase | Condition |
 |---|---|
-| Zero-age main sequence | age 0, homogeneous composition |
+| Pre-main sequence | a run started on the pre-main sequence, until $`(L_{\mathrm{nuc}} - L_\nu)/L`$ first reaches 0.99 |
+| Zero-age main sequence | age 0, homogeneous composition; or the first model with $`(L_{\mathrm{nuc}} - L_\nu)/L \ge 0.99`$ of a pre-main-sequence run |
 | Main sequence | core hydrogen burning, $`X_c \ge 10^{-3}`$ |
 | H-shell burning (subgiant / Hertzsprung gap) | central hydrogen exhausted ($`X_c < 10^{-3}`$); hydrogen burns in a shell around the helium core |
 | Red giant | shell burning, radius above 5 × the ZAMS radius and $`T_{\mathrm{eff}} < 5000`$ K |
@@ -237,6 +264,7 @@ mass. Halving every step limit changes the final 60 M☉ mass by $`5\times10^{-5
 
 | Choice | The run stops when |
 |---|---|
+| ZAMS | (pre-main-sequence runs) the model is labelled zero-age main sequence |
 | End of main sequence | central hydrogen is below $`10^{-3}`$ |
 | Age | the chosen age is reached; the last step is shortened to land on it |
 | As far as possible | $`T_{\mathrm{eff}}`$ drops below 2600 K (outside the range of the analytic opacities), $`T_c`$ exceeds $`3 \times 10^8`$ K, or the solver cannot continue even with tiny steps. Results after the main sequence are qualitative only (see [Accuracy & limitations](15-limitations.md#evolution)) |

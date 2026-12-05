@@ -2,7 +2,9 @@
 //! previously converged model, with step halving when Newton fails.
 
 use super::equations::{I_LNP, I_LNR, I_LNT, NVAR, PrevStep, StructureProblem};
-use super::initial::polytrope_guess;
+use super::initial::{
+    PRE_MS_TC, PRE_MS_TEFF_GUESS, polytrope_guess, pre_main_sequence_guess, pre_main_sequence_radius,
+};
 use super::mesh::{make_mesh, remap};
 use super::model::{Residuals, StarModel, StarParams, build_model, sanity_check};
 use crate::composition::Composition;
@@ -260,7 +262,20 @@ pub fn solve_structure_rotating(
     problem.comp = comps;
     problem.prev = prev;
     problem.j = j;
-    let mut nr = HenyeyNewton::new(&problem, y0, opts);
+    run_newton(params, &problem, q, y0, opts, ctl)
+}
+
+/// Newton iterations on a set-up structure problem, with the convergence and
+/// sanity checks of a model.
+fn run_newton(
+    params: &StarParams,
+    problem: &StructureProblem,
+    q: &[f64],
+    y0: Vec<f64>,
+    opts: NewtonOptions,
+    ctl: &mut dyn SolveControl,
+) -> Result<StarModel, SolveError> {
+    let mut nr = HenyeyNewton::new(problem, y0, opts);
     loop {
         if ctl.cancelled() {
             return Err(SolveError::Cancelled);
@@ -290,7 +305,7 @@ pub fn solve_structure_rotating(
                         residuals.max()
                     )));
                 }
-                let model = build_model(params, &problem, q, nr.into_solution(), iters, info.max_correction, residuals);
+                let model = build_model(params, problem, q, nr.into_solution(), iters, info.max_correction, residuals);
                 sanity_check(&model).map_err(SolveError::NoConvergence)?;
                 return Ok(model);
             }
@@ -298,6 +313,73 @@ pub fn solve_structure_rotating(
         }
     }
 }
+
+/// Starting model of a pre-main-sequence run (plan 9.4): a fully convective
+/// star contracting homologously, solved from an n = 1.5 polytrope guess.
+///
+/// The radius is that of an n = 1.5 polytrope with central temperature
+/// [`PRE_MS_TC`] (ideal gas, the model's μ). The model has no previous step,
+/// so its only energy source is the homologous-contraction term
+/// ε_grav = c_P T (4∇_ad − 1)/τ. The first τ = (3/7) G M²/(R L) is the
+/// contraction time of an n = 1.5 polytrope (L = −dE/dt, E = −(3/7) G M²/R)
+/// with L from T_eff = [`PRE_MS_TEFF_GUESS`]; τ is then corrected until the
+/// converged model has the target radius to 2%. Nuclear burning is included
+/// and negligible at T_c ≈ 10⁶ K. Chemically homogeneous, not rotating (ω is
+/// ignored).
+pub fn solve_pre_main_sequence(
+    params: &StarParams,
+    physics: &Physics,
+    ctl: &mut dyn SolveControl,
+) -> Result<StarModel, SolveError> {
+    use crate::constants::{FOUR_PI, G, M_SUN, SIGMA_SB};
+    params.validate().map_err(SolveError::InvalidParams)?;
+    let comp = params.composition().map_err(|e| SolveError::InvalidParams(e.to_string()))?;
+    let q = make_mesh(params.n_points);
+    let mass = params.mass * M_SUN;
+    let radius = pre_main_sequence_radius(mass, comp.mu(), PRE_MS_TC);
+    let lum = FOUR_PI * radius * radius * SIGMA_SB * PRE_MS_TEFF_GUESS.powi(4);
+    ctl.report(SolveEvent::Stage(format!(
+        "pre-main-sequence start: n=1.5 polytrope, R = {:.1} R☉ (M = {:.3} M☉)",
+        radius / crate::constants::R_SUN,
+        params.mass
+    )));
+    let guess = pre_main_sequence_guess(physics, params.mass, &comp, &q, params.alpha_mlt, radius, lum);
+    let mut problem = StructureProblem::new(physics, mass, &q, comp, params.alpha_mlt, guess.l_scale);
+    // The model's radius follows from τ through the surface condition: with a
+    // roughly fixed T_eff (Hayashi track), L ∝ 1/(Rτ) ∝ R², so 1/τ ∝ R³.
+    // τ is corrected until R is within PRE_MS_RADIUS_TOL of the target, in
+    // steps of at most 0.3 in ln R.
+    problem.contraction = 7.0 * radius * lum / (3.0 * G * mass * mass);
+    let mut model = run_newton(params, &problem, &q, guess.y, COLD_START, ctl)?;
+    for _ in 0..PRE_MS_RADIUS_ITERATIONS {
+        let r = model.globals.radius * crate::constants::R_SUN;
+        let d = (radius / r).ln();
+        if d.abs() < PRE_MS_RADIUS_TOL {
+            break;
+        }
+        // At most a factor e^0.3 per correction: larger homologous jumps fail.
+        let d = d.clamp(-0.3, 0.3);
+        ctl.report(SolveEvent::Stage(format!(
+            "pre-main-sequence start: R = {:.2} R☉, adjusting the contraction rate",
+            r / crate::constants::R_SUN
+        )));
+        problem.contraction *= (3.0 * d).exp();
+        // Homologous guess at the target radius.
+        let mut y = model.solution.clone();
+        for k in 0..q.len() {
+            y[k * NVAR + I_LNR] += d;
+            y[k * NVAR + I_LNP] -= 4.0 * d;
+            y[k * NVAR + I_LNT] -= d;
+        }
+        model = run_newton(params, &problem, &q, y, COLD_START, ctl)?;
+    }
+    Ok(model)
+}
+
+/// Relative tolerance on the radius of the pre-main-sequence starting model.
+const PRE_MS_RADIUS_TOL: f64 = 0.02;
+/// Largest number of corrections of the contraction rate.
+const PRE_MS_RADIUS_ITERATIONS: usize = 20;
 
 /// Homology-scaled guess for `target` built from the converged `model`.
 fn homology_guess(model: &StarModel, target: &StarParams) -> (Vec<f64>, Vec<f64>, f64) {

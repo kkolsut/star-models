@@ -316,6 +316,19 @@ impl EvolutionRun {
         &self.snapshots[self.selected.min(self.snapshots.len() - 1)]
     }
 
+    /// Replace the first model of a run that has no other model yet: the
+    /// pre-main-sequence starting model (plan 9.4) computed by the worker.
+    pub fn set_start(&mut self, model: StarModel) {
+        if self.track.len() != 1 {
+            return;
+        }
+        let model = Arc::new(model);
+        self.ranges = RunRanges::of(&model);
+        self.track = vec![TrackPoint::of(&model)];
+        self.snapshots = vec![model];
+        self.selected = 0;
+    }
+
     /// Add a newly computed model.
     pub fn push(&mut self, model: StarModel) {
         self.track.push(TrackPoint::of(&model));
@@ -354,6 +367,8 @@ impl EvolutionRun {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopChoice {
+    /// Arrival on the ZAMS (runs started on the pre-main sequence).
+    Zams,
     EndOfMainSequence,
     Age,
     AsFarAsPossible,
@@ -370,6 +385,8 @@ pub struct EvolutionSettings {
     pub reimers_eta: f64,
     /// Remeshing during evolution (plan 5.R; on by default).
     pub remesh: bool,
+    /// Start new runs on the pre-main sequence (plan 9.4; off by default).
+    pub pre_ms: bool,
 }
 
 impl Default for EvolutionSettings {
@@ -381,6 +398,7 @@ impl Default for EvolutionSettings {
             wind_efficiency: 1.0,
             reimers_eta: REIMERS_ETA_DEFAULT,
             remesh: true,
+            pre_ms: false,
         }
     }
 }
@@ -388,6 +406,7 @@ impl Default for EvolutionSettings {
 impl EvolutionSettings {
     pub fn options(&self) -> EvolutionOptions {
         let stop = match self.stop {
+            StopChoice::Zams => StopCondition::Zams,
             StopChoice::EndOfMainSequence => StopCondition::EndOfMainSequence,
             StopChoice::Age => StopCondition::Age(self.target_age_gyr * 1e9),
             StopChoice::AsFarAsPossible => StopCondition::AsFarAsPossible,
@@ -442,7 +461,23 @@ pub fn controls(
     let mut action = None;
     ui.label(RichText::new("Evolution").strong());
     ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut settings.pre_ms, "start on the pre-main sequence").on_hover_text(
+            "a new run starts from a large, fully convective star contracting homologously (an n = 1.5 \
+             polytrope with T_c = 10⁶ K) instead of the ZAMS, and follows the gravitational contraction \
+             down to the ZAMS (L_nuc/L ≥ 0.99). Deuterium burning is neglected; the track is qualitative \
+             with the analytic physics. The age counts from the start of the contraction. Applies to the \
+             next new run.",
+        );
+        if !settings.pre_ms && settings.stop == StopChoice::Zams {
+            settings.stop = StopChoice::EndOfMainSequence;
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
         ui.label("Stop at:");
+        if settings.pre_ms {
+            ui.radio_value(&mut settings.stop, StopChoice::Zams, "ZAMS")
+                .on_hover_text("stop on arrival at the zero-age main sequence (L_nuc/L ≥ 0.99)");
+        }
         ui.radio_value(&mut settings.stop, StopChoice::EndOfMainSequence, "end of main sequence")
             .on_hover_text("stop when the central hydrogen is exhausted (X_c < 0.001)");
         ui.radio_value(&mut settings.stop, StopChoice::AsFarAsPossible, "as far as possible").on_hover_text(

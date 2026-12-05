@@ -4,6 +4,7 @@
 //! stellar-cli --mass 1 --x 0.70 --z 0.02 -o sun.csv --json sun.json
 //! stellar-cli --sweep 0.5,1,2,5,10
 //! stellar-cli --mass 60 --evolve --wind --track m60.csv
+//! stellar-cli --mass 1 --evolve --pre-ms --until zams
 //! stellar-cli --mass 1 --eos full --opacity tables --atmosphere krishna-swamy
 //! ```
 
@@ -85,12 +86,17 @@ struct Args {
     /// Comma-separated list of masses: solve a ZAMS sequence by continuation
     #[arg(long, value_delimiter = ',')]
     sweep: Option<Vec<f64>>,
-    /// Evolve the star from the ZAMS (see --until and --max-age)
+    /// Evolve the star from the ZAMS, or from the pre-main sequence with --pre-ms (see --until and --max-age)
     #[arg(long)]
     evolve: bool,
-    /// Stop condition for --evolve: tams (end of main sequence), age (needs --max-age) or max (as far as possible)
+    /// Stop condition for --evolve: tams (end of main sequence), age (needs --max-age), max (as far as
+    /// possible) or zams (arrival on the ZAMS, with --pre-ms)
     #[arg(long, default_value = "tams")]
     until: String,
+    /// Start --evolve on the pre-main sequence: a contracting, fully convective n = 1.5 polytrope with
+    /// T_c = 10⁶ K (deuterium burning neglected); the age counts from there
+    #[arg(long)]
+    pre_ms: bool,
     /// Age to stop at [Gyr] (with --until age), or safety limit otherwise
     #[arg(long)]
     max_age: Option<f64>,
@@ -488,7 +494,9 @@ fn evolve(args: &Args, base: &StarParams, physics: &Physics, ctl: &mut Printer) 
         "tams" => StopCondition::EndOfMainSequence,
         "age" => StopCondition::Age(args.max_age.context("--until age needs --max-age <Gyr>")? * 1e9),
         "max" => StopCondition::AsFarAsPossible,
-        other => bail!("unknown --until {other} (use tams, age or max)"),
+        "zams" if args.pre_ms => StopCondition::Zams,
+        "zams" => bail!("--until zams needs --pre-ms"),
+        other => bail!("unknown --until {other} (use tams, age, max or zams)"),
     };
     let wind = if args.wind {
         stellar_core::Wind::Standard { efficiency: args.wind_efficiency, reimers_eta: args.reimers_eta }
@@ -504,8 +512,11 @@ fn evolve(args: &Args, base: &StarParams, physics: &Physics, ctl: &mut Printer) 
         opts.max_age_yr = a * 1e9;
     }
     let t0 = Instant::now();
-    let zams = solve_model(base, physics, None, ctl)?;
-    let mut evo = Evolution::new(zams, opts);
+    let mut evo = if args.pre_ms {
+        Evolution::pre_main_sequence(stellar_core::solve_pre_main_sequence(base, physics, ctl)?, opts)
+    } else {
+        Evolution::new(solve_model(base, physics, None, ctl)?, opts)
+    };
     // The run's first model carries the wind rate set by `Evolution::new`.
     let mut track = vec![evo.model.clone()];
     println!(

@@ -588,6 +588,14 @@ only there); the "later" ticket (non-adiabatic modes) stays unscheduled.
 | 9.8 *new* | E3 | 8 | 9.1; 5.2 for Ω | Rotational splitting: Ledoux constant C_nl from the eigenfunctions, δν = m(1 − C_nl)Ω/2π. Tests: C_nl → 0 for high-order p modes, → 1/[l(l+1)] for high-order g modes | S |
 | 9.4 | F8 | 7 | 3.x, 7.x for accuracy | Pre-main-sequence contraction: n = 1.5 start in `structure/initial.rs`; ε_grav only until hydrogen ignites; first step from t_KH; new phase labels. Tests: L = −d(E_int + E_grav)/dt; the track ends on the ZAMS model of the same mass | M |
 
+*Status of 9.4 (2026-12-05).* Done, off by default (`--pre-ms`,
+app checkbox; `StopCondition::Zams`, `Phase::PreMainSequence`); no default result changes. The starting
+model is the n = 1.5 polytrope at T_c = 10⁶ K solved with homologous-contraction ε_grav; nuclear burning
+is not switched off but negligible until T_c ≈ 10⁷ K; ZAMS when L_nuc/L ≥ 0.99. Deuterium neglected.
+1 M☉ (analytic physics) arrives after 86 Myr with L, R, T_eff within 1.0%, 0.09%, 0.2% of the ZAMS
+model; the energy residual (2.3 × 10⁻³) is first order in the step. The analytic Hayashi line is near
+1850 K, so the track is qualitative; numbers in `physics/07`, tests in `tests/pre_main_sequence.rs`.
+
 Limits to document with 9.1–9.3: no excitation; composition steps from instant mixing exaggerate
 mode trapping (better after 8.1); g modes need more points in the core.
 

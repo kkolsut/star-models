@@ -19,7 +19,10 @@
 //!
 //! During evolution, ε_grav = −T ds/dt = −c_P T (d ln T/dt − ∇_ad d ln P/dt)
 //! is evaluated implicitly against the previous model on the same mass mesh.
-//! For a static (ZAMS) model, ε_grav = 0. ε_ν is the thermal-neutrino loss
+//! For a static (ZAMS) model, ε_grav = 0. The starting model of a
+//! pre-main-sequence run (plan 9.4) has no previous model; it contracts
+//! homologously at a given rate 1/τ = −d ln R/dt (ln P, ln T change by 4/τ, 1/τ
+//! at fixed m), so ε_grav = c_P T (4∇_ad − 1)/τ. ε_ν is the thermal-neutrino loss
 //! (plan 9.6; zero unless [`Physics::neutrinos`] is on).
 //!
 //! Boundary conditions:
@@ -68,6 +71,9 @@ pub struct StructureProblem<'a> {
     /// Specific angular momentum at every mesh point [cm² s⁻¹] (plan 5.2);
     /// empty for a non-rotating star.
     pub j: Vec<f64>,
+    /// Homologous contraction rate 1/τ = −d ln R/dt [s⁻¹] of a model without a
+    /// previous step (pre-main-sequence starting model, plan 9.4); 0 otherwise.
+    pub contraction: f64,
     /// The last atmosphere integrated, keyed on (r_N, L): the outer boundary
     /// condition does not depend on P_N, T_N, so the Jacobian columns of those
     /// reuse it.
@@ -85,6 +91,7 @@ impl<'a> StructureProblem<'a> {
             l_scale,
             prev: None,
             j: Vec::new(),
+            contraction: 0.0,
             atm_cache: std::cell::RefCell::new(None),
         }
     }
@@ -123,11 +130,15 @@ impl<'a> StructureProblem<'a> {
     }
 
     /// ε_grav = −c_P T (Δ ln T − ∇_ad Δ ln P) / Δt for a state against the
-    /// previous model's (ln P, ln T) at the same mass.
-    fn eps_grav(&self, eos: &EosState, t: f64, ln_p: f64, ln_t: f64, old_ln_p: f64, old_ln_t: f64) -> f64 {
-        match &self.prev {
-            None => 0.0,
-            Some(prev) => -eos.cp * t * ((ln_t - old_ln_t) - eos.nabla_ad * (ln_p - old_ln_p)) / prev.dt,
+    /// previous model's (ln P, ln T) at the same mass; without a previous model
+    /// the homologous-contraction term c_P T (4∇_ad − 1)/τ (0 when static).
+    fn eps_grav(&self, eos: &EosState, t: f64, ln_p: f64, ln_t: f64, old: Option<(f64, f64)>) -> f64 {
+        match (&self.prev, old) {
+            (Some(prev), Some((old_ln_p, old_ln_t))) => {
+                -eos.cp * t * ((ln_t - old_ln_t) - eos.nabla_ad * (ln_p - old_ln_p)) / prev.dt
+            }
+            _ if self.contraction == 0.0 => 0.0,
+            _ => eos.cp * t * (4.0 * eos.nabla_ad - 1.0) * self.contraction,
         }
     }
 
@@ -150,23 +161,23 @@ impl<'a> StructureProblem<'a> {
             mid(I_L) * self.l_scale,
             centrifugal_factor(j, m, r),
         );
-        let eps_grav = match &self.prev {
-            None => 0.0,
-            Some(prev) => {
-                let old_p = 0.5 * (prev.ln_p[k] + prev.ln_p[k + 1]);
-                let old_t = 0.5 * (prev.ln_t[k] + prev.ln_t[k + 1]);
-                self.eps_grav(&s.eos, s.t, mid(I_LNP), mid(I_LNT), old_p, old_t)
-            }
-        };
+        let old = self
+            .prev
+            .as_ref()
+            .map(|prev| (0.5 * (prev.ln_p[k] + prev.ln_p[k + 1]), 0.5 * (prev.ln_t[k] + prev.ln_t[k + 1])));
+        let eps_grav = self.eps_grav(&s.eos, s.t, mid(I_LNP), mid(I_LNT), old);
         (s, eps_grav)
     }
 
     /// ε_grav at mesh point `k` for unknowns `y` (for output).
     pub fn eps_grav_at(&self, k: usize, y: &[f64]) -> f64 {
-        let Some(prev) = &self.prev else { return 0.0 };
+        if self.prev.is_none() && self.contraction == 0.0 {
+            return 0.0;
+        }
         let t = y[I_LNT].exp();
         let eos = self.physics.eos.eval(y[I_LNP].exp(), t, &self.comp[k]);
-        self.eps_grav(&eos, t, y[I_LNP], y[I_LNT], prev.ln_p[k], prev.ln_t[k])
+        let old = self.prev.as_ref().map(|prev| (prev.ln_p[k], prev.ln_t[k]));
+        self.eps_grav(&eos, t, y[I_LNP], y[I_LNT], old)
     }
 }
 
@@ -211,9 +222,8 @@ impl BvpProblem for StructureProblem<'_> {
         out[0] = y0[I_LNR] - (3.0 * m0 / (FOUR_PI * eos.rho)).ln() / 3.0;
         let mut eps = self.physics.nuclear.eps_eta(eos.rho, t, eos.eta, comp).total()
             - self.physics.neutrino_losses(eos.rho, t, comp).total();
-        if let Some(prev) = &self.prev {
-            eps += self.eps_grav(&eos, t, y0[I_LNP], y0[I_LNT], prev.ln_p[0], prev.ln_t[0]);
-        }
+        let old = self.prev.as_ref().map(|prev| (prev.ln_p[0], prev.ln_t[0]));
+        eps += self.eps_grav(&eos, t, y0[I_LNP], y0[I_LNT], old);
         out[1] = y0[I_L] - eps * m0 / self.l_scale;
     }
 

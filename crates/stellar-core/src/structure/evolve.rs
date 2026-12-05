@@ -61,6 +61,10 @@ pub enum StopCondition {
     EndOfMainSequence,
     /// Stop at the given age [yr].
     Age(f64),
+    /// Stop on arrival at the ZAMS ([`ZAMS_NUCLEAR_FRACTION`]); for a run
+    /// started on the pre-main sequence (plan 9.4). A run started on the ZAMS
+    /// stops at once.
+    Zams,
     /// Continue until the solver can no longer follow the star, or a safety limit is reached.
     AsFarAsPossible,
 }
@@ -128,6 +132,14 @@ pub const DEGENERATE_CORE_ETA: f64 = 1.0;
 /// MNRAS 527, 11184). L_He runs away from there to ~10⁹ L☉ in a few 10⁴ yr, so
 /// the core mass hardly depends on the threshold.
 pub const HELIUM_IGNITION_LSUN: f64 = 10.0;
+/// Nuclear fraction of the luminosity, L_nuc/L, at which a pre-main-sequence
+/// run (plan 9.4) arrives on the ZAMS: the model is labelled [`Phase::Zams`]
+/// and from there the run is an ordinary main-sequence run. Gravitational
+/// contraction then supplies 1% of L; L_nuc/L approaches 1 only asymptotically.
+pub const ZAMS_NUCLEAR_FRACTION: f64 = 0.99;
+/// First time step of a pre-main-sequence run as a fraction of the
+/// Kelvin–Helmholtz time t_KH = G M²/(R L) of the starting model.
+pub const PRE_MS_FIRST_STEP: f64 = 1e-3;
 /// Smallest time step tried before giving up [yr].
 const MIN_DT_YR: f64 = 1.0;
 
@@ -152,6 +164,8 @@ pub struct Evolution {
     pub steps: usize,
     pub opts: EvolutionOptions,
     r_zams: f64,
+    /// Still on the pre-main sequence (plan 9.4).
+    pre_ms: bool,
     finished: Option<String>,
 }
 
@@ -164,7 +178,27 @@ impl Evolution {
         zams.globals.run = Some(RunTotals::start(&zams.globals));
         zams.globals.mdot_msun_yr = wind_mdot(&opts.wind, &zams);
         let dt = (0.1 * burn_limit_s(&zams, opts.dx_max) / YEAR).clamp(MIN_DT_YR, 1e6);
-        Self { model: zams, dt_yr: dt, steps: 0, opts, r_zams, finished: None }
+        Self { model: zams, dt_yr: dt, steps: 0, opts, r_zams, pre_ms: false, finished: None }
+    }
+
+    /// Start evolving from a pre-main-sequence model (plan 9.4; see
+    /// [`crate::structure::solve::solve_pre_main_sequence`]). The first time
+    /// step is [`PRE_MS_FIRST_STEP`] × t_KH, t_KH = G M²/(R L). Age 0 is the
+    /// start of the contraction. The ZAMS radius of the run (for the red-giant
+    /// label) is that of the first model with L_nuc/L ≥ [`ZAMS_NUCLEAR_FRACTION`].
+    pub fn pre_main_sequence(mut start: StarModel, opts: EvolutionOptions) -> Self {
+        start.globals.age_yr = 0.0;
+        start.globals.phase = Phase::PreMainSequence;
+        start.globals.run = Some(RunTotals::start(&start.globals));
+        start.globals.mdot_msun_yr = wind_mdot(&opts.wind, &start);
+        let dt = (PRE_MS_FIRST_STEP * kelvin_helmholtz_yr(&start)).max(MIN_DT_YR);
+        let r = start.globals.radius;
+        Self { model: start, dt_yr: dt, steps: 0, opts, r_zams: r, pre_ms: true, finished: None }
+    }
+
+    /// Whether the run is still on the pre-main sequence.
+    pub fn on_pre_main_sequence(&self) -> bool {
+        self.pre_ms
     }
 
     /// Continue an earlier run from its latest model.
@@ -173,7 +207,8 @@ impl Evolution {
             model.globals.run = Some(RunTotals::start(&model.globals));
         }
         model.globals.mdot_msun_yr = wind_mdot(&opts.wind, &model);
-        Self { model, dt_yr: dt_yr.max(MIN_DT_YR), steps: 0, opts, r_zams, finished: None }
+        let pre_ms = model.globals.phase == Phase::PreMainSequence;
+        Self { model, dt_yr: dt_yr.max(MIN_DT_YR), steps: 0, opts, r_zams, pre_ms, finished: None }
     }
 
     pub fn r_zams(&self) -> f64 {
@@ -196,6 +231,7 @@ impl Evolution {
             StopCondition::EndOfMainSequence if g.x_c < X_EXHAUSTED => {
                 Some("central hydrogen exhausted: end of the main sequence".into())
             }
+            StopCondition::Zams if !self.pre_ms => Some("arrived on the zero-age main sequence".into()),
             StopCondition::Age(a) if g.age_yr >= a * (1.0 - 1e-9) => {
                 Some(format!("reached the target age of {}", fmt_age(a)))
             }
@@ -339,7 +375,17 @@ impl Evolution {
                         continue;
                     }
                     m.globals.age_yr = age + dt;
-                    m.globals.phase = classify(&m, self.r_zams);
+                    m.globals.phase = if self.pre_ms {
+                        if nuclear_fraction(&m) >= ZAMS_NUCLEAR_FRACTION {
+                            self.pre_ms = false;
+                            self.r_zams = m.globals.radius;
+                            Phase::Zams
+                        } else {
+                            Phase::PreMainSequence
+                        }
+                    } else {
+                        classify(&m, self.r_zams)
+                    };
                     m.globals.run = Some(accumulate_run(old, &m, &comps_burnt, physics, dt * YEAR));
                     m.globals.mdot_msun_yr = wind_mdot(&self.opts.wind, &m);
                     if self.opts.pulsation {
@@ -390,6 +436,19 @@ fn at_fixed_mass(
         dt: dt_s,
     };
     (comps, prev)
+}
+
+/// Kelvin–Helmholtz time t_KH = G M²/(R L) of a model [yr].
+pub fn kelvin_helmholtz_yr(model: &StarModel) -> f64 {
+    let g = &model.globals;
+    let (m, r) = (g.mass * crate::constants::M_SUN, g.radius * crate::constants::R_SUN);
+    G * m * m / (r * g.luminosity * L_SUN) / YEAR
+}
+
+/// Nuclear fraction of the luminosity, (L_nuc − L_ν)/L.
+pub fn nuclear_fraction(model: &StarModel) -> f64 {
+    let g = &model.globals;
+    (g.e_nuc - g.e_nu) / (g.luminosity * L_SUN)
 }
 
 /// Helium-burning luminosity (triple-α + ¹²C(α,γ)) of a model [L☉].

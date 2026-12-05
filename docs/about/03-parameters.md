@@ -151,8 +151,14 @@ physics discards the current model and evolution run.
 
 ## Evolution settings
 
-**Stop at** offers three choices:
+**Start on the pre-main sequence** (off by default): a new run starts from a large, fully convective
+star contracting homologously (an $`n = 1.5`$ polytrope with $`T_c = 10^6`$ K) instead of the ZAMS and
+follows the contraction down to the ZAMS; the age counts from the start of the contraction (see
+[Evolution in time](12-evolution.md#pre-main-sequence-contraction)).
 
+**Stop at** offers three choices, four with a pre-main-sequence start:
+
+* the ZAMS ($`L_{\mathrm{nuc}}/L \ge 0.99`$; only with a pre-main-sequence start);
 * the end of the main sequence ($`X_c < 10^{-3}`$, the default);
 * a given age in Gyr (default 4.57);
 * as far as possible.

@@ -334,6 +334,13 @@ impl StarApp {
                         self.zams.done = true;
                     }
                 }
+                Msg::EvolutionStart { job, model } => {
+                    if let Some(run) = &mut self.evolution
+                        && run.job == Some(job)
+                    {
+                        run.set_start(*model);
+                    }
+                }
                 Msg::Evolved { job, model } => {
                     if let Some(run) = &mut self.evolution
                         && run.job == Some(job)
@@ -348,7 +355,7 @@ impl StarApp {
                     {
                         run.job = None;
                         run.finished = Some(reason);
-                        run.resume = Some((dt_yr, r_zams));
+                        run.resume = (dt_yr > 0.0).then_some((dt_yr, r_zams));
                     }
                 }
             }
@@ -449,7 +456,7 @@ impl StarApp {
             let latest_age = run.latest().globals.age_yr;
             let target_reached = matches!(opts.stop, stellar_core::StopCondition::Age(a) if a <= latest_age);
             if !target_reached {
-                run.job = Some(self.worker.submit_evolution(run.latest().clone(), Some(resume), opts));
+                run.job = Some(self.worker.submit_evolution(run.latest().clone(), Some(resume), opts, false));
                 run.finished = None;
                 run.follow = true;
                 return;
@@ -458,7 +465,7 @@ impl StarApp {
         let mut run = EvolutionRun::new(zams.clone());
         // The ZAMS point of the track shows the wind rate the run starts with.
         run.track[0].mdot = stellar_core::structure::evolve::wind_mdot(&opts.wind, &zams);
-        run.job = Some(self.worker.submit_evolution(zams, None, opts));
+        run.job = Some(self.worker.submit_evolution(zams, None, opts, self.evo_settings.pre_ms));
         self.evolution = Some(run);
     }
 
@@ -1341,6 +1348,7 @@ pub const POST_MS_NOTE: &str = "With the default (analytic) physics, not modelle
 fn short_phase(p: stellar_core::Phase) -> &'static str {
     use stellar_core::Phase::*;
     match p {
+        PreMainSequence => "pre-MS",
         Zams => "ZAMS",
         MainSequence => "main seq.",
         ShellHydrogen => "H shell",

@@ -33,7 +33,8 @@ cargo run --release -p stellar-cli -- [options]
 | `--modes-csv <file>` | write the modes of `--modes` as CSV |
 | `--sweep <M1,M2,…>` | solve a ZAMS sequence by continuation and print a table |
 | `--evolve` | evolve the star from the ZAMS and print the track |
-| `--until <tams\|age\|max>` | stop condition: end of main sequence (default), age, or as far as possible |
+| `--pre-ms` | start `--evolve` on the pre-main sequence: a contracting n = 1.5 polytrope with $`T_c = 10^6`$ K; the age counts from there (deuterium burning neglected) |
+| `--until <tams\|age\|max\|zams>` | stop condition: end of main sequence (default), age, as far as possible, or arrival on the ZAMS (with `--pre-ms`) |
 | `--max-age <Gyr>` | target age with `--until age`; otherwise a safety limit |
 | `--wind` | mass loss during `--evolve`: de Jager et al. (1988) for $`T_{\mathrm{eff}} \ge 8000`$ K, Reimers below (off by default) |
 | `--wind-efficiency <f>` | factor applied to both wind rates (default 1) |
@@ -61,6 +62,7 @@ stellar-cli --mass 1 --points 1600 --modes 0,1,2 --modes-csv modes.csv
 stellar-cli --mass 3 --z 0.008 -v
 stellar-cli --mass 1 --evolve --until age --max-age 4.57
 stellar-cli --mass 5 --evolve --until max --track track.csv -o final_profile.csv
+stellar-cli --mass 1 --evolve --pre-ms --until zams --track pre_ms.csv
 stellar-cli --mass 3 --evolve --alpha-ov 0.2
 stellar-cli --mass 3 --evolve --f-ov 0.016
 stellar-cli --mass 5 --omega 0.5 --evolve --rotational-mixing

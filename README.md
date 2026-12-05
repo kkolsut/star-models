@@ -71,7 +71,12 @@ usually takes 20–100 ms.
 * the structure is re-solved each step with the gravitational energy term ε_grav = −T ds/dt, using adaptive time steps;
 * optionally (off by default), the star loses mass by a stellar wind: de Jager et al. (1988) above 8000 K, Reimers below.
 
-Stop at the end of the main sequence, at a given age, or "as far as possible". A **timeline** above the views lets you scrub, step or play through the computed ages; every tab shows the selected model. **Continue** resumes a stopped or finished run.
+Optionally (off by default) the run starts on the **pre-main sequence**: a large, fully convective
+star contracting from T_c = 10⁶ K (an n = 1.5 polytrope) down to the ZAMS, which it reaches when nuclear
+burning supplies 99% of the luminosity (deuterium burning is neglected).
+
+Stop at the end of the main sequence, at a given age, "as far as possible", or (with a pre-main-sequence
+start) on arrival at the ZAMS. A **timeline** above the views lets you scrub, step or play through the computed ages; every tab shows the selected model. **Continue** resumes a stopped or finished run.
 
 The **Scale** switch (Evolution section of the left panel, also repeated in the timeline; it can be set before a run starts) controls what moves during playback:
 
