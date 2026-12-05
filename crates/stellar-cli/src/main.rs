@@ -129,6 +129,16 @@ struct Args {
     /// (hours to days for a run to helium ignition)
     #[arg(long)]
     red_giant: bool,
+    /// Non-radial (and radial) oscillation modes of the static model: comma-separated degrees, e.g. 0,1,2.
+    /// The range runs from the g mode of order ~20 to the acoustic cut-off. l = 0 uses the full equations
+    #[arg(long, value_delimiter = ',')]
+    modes: Option<Vec<u32>>,
+    /// Solve the modes with the full equations (perturbed potential) instead of the Cowling approximation
+    #[arg(long)]
+    full_modes: bool,
+    /// Write the modes of --modes to this CSV file
+    #[arg(long)]
+    modes_csv: Option<String>,
     /// Print every Newton iteration
     #[arg(short, long)]
     verbose: bool,
@@ -423,6 +433,51 @@ fn main() -> Result<()> {
     if let Some(path) = &args.json {
         std::fs::write(path, summary_json(&model)).with_context(|| format!("writing {path}"))?;
         eprintln!("summary written to {path}");
+    }
+    if let Some(degrees) = &args.modes {
+        print_modes(&model, degrees, args.full_modes, args.modes_csv.as_deref())?;
+    }
+    Ok(())
+}
+
+/// Scan for the modes of the given degrees, print them and optionally write CSV.
+fn print_modes(model: &StarModel, degrees: &[u32], full: bool, csv: Option<&str>) -> Result<()> {
+    use stellar_core::nonradial::{Approximation, ScanOptions, modes_csv, scan_modes};
+    let mut spectra = Vec::new();
+    for &l in degrees {
+        let approx = if full || l == 0 { Approximation::Full } else { Approximation::Cowling };
+        let opts = ScanOptions::default_for(model, l, approx);
+        let t0 = Instant::now();
+        let s = scan_modes(model, &opts).map_err(anyhow::Error::msg)?;
+        println!(
+            "\nl = {l} ({} equations): {} modes between {:.2} and {:.1} μHz ({:.2}s)",
+            approx.label(),
+            s.modes.len(),
+            opts.freq_min_uhz,
+            opts.freq_max_uhz,
+            t0.elapsed().as_secs_f64()
+        );
+        println!("{:>6} {:>12} {:>12} {:>9} {:>11}", "mode", "ν [μHz]", "period [h]", "C_nl", "inertia");
+        for m in &s.modes {
+            println!(
+                "{:>6} {:12.4} {:12.5} {:9.5} {:11.3e}",
+                m.label(),
+                m.freq_uhz,
+                m.period_s / 3600.0,
+                m.ledoux_c,
+                m.inertia
+            );
+        }
+        if !s.missing.is_empty() {
+            println!("warning: orders not found between the modes listed: {:?}", s.missing);
+        }
+        spectra.push(s);
+    }
+    if let Some(path) = csv {
+        let pr = &model.profile;
+        let omega = (pr.rotating() && pr.omega.len() == pr.len()).then_some(pr.omega.as_slice());
+        std::fs::write(path, modes_csv(&spectra, &pr.q, omega)).with_context(|| format!("writing {path}"))?;
+        eprintln!("modes written to {path}");
     }
     Ok(())
 }

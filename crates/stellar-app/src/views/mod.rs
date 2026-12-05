@@ -7,6 +7,7 @@ pub mod extra;
 pub mod history;
 pub mod hr;
 pub mod model3d;
+pub mod modes;
 pub mod profiles;
 
 use std::sync::Arc;

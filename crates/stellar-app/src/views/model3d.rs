@@ -217,6 +217,9 @@ pub struct Model3dState {
     pub spin_omega: f32,
     /// Gravity-darkening exponent of the rotating display.
     pub gd_beta: GdBeta,
+    /// Non-radial mode chosen in the Oscillations tab: its surface pattern
+    /// Re Y_l^m e^{−iωt} is drawn on the surface (plan 9.3).
+    pub surface_mode: Option<crate::views::modes::SurfaceMode>,
     sim_time: f64,
     /// Zoom onto the envelope on the next frame (needs the canvas size).
     pending_surface_zoom: bool,
@@ -243,6 +246,7 @@ impl Default for Model3dState {
             true_size: false,
             spin_omega: 0.0,
             gd_beta: GdBeta::Auto,
+            surface_mode: None,
             sim_time: 0.0,
             pending_surface_zoom: false,
             scene: None,
@@ -676,6 +680,26 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState) {
             );
         }
     });
+    if let Some(mode) = &state.surface_mode {
+        let mut clear = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!(
+                "Surface pattern of the {} mode, l = {}, m = {} ({:.2} μHz)",
+                mode.label, mode.l, mode.m, mode.freq_uhz
+            ))
+            .on_hover_text(
+                "Re[Y_l^m(θ, φ) e^(−iωt)] about the rotation (vertical) axis: outward (red) and inward (blue) \
+                 displacement, exaggerated, one cycle per 1.6 s. The radial eigenfunction sets only the \
+                 amplitude at the surface; the cut faces are not displaced.",
+            );
+            if ui.button("Clear").clicked() {
+                clear = true;
+            }
+        });
+        if clear {
+            state.surface_mode = None;
+        }
+    }
     ui.horizontal(|ui| {
         ui.add(egui::Slider::new(&mut state.zoom, 0.3..=400.0).logarithmic(true).text("zoom").max_decimals(1));
         if ui.button("Zoom to surface layers").on_hover_text("magnify the outer envelope at the cut").clicked() {
@@ -802,8 +826,18 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState) {
     let mut colors = Vec::with_capacity(scene.verts.len());
     // The surface is hottest and brightest near maximum compression.
     let pulse_light = if pulse.is_some() { 1.0 - 2.5 * amp * pulse_s } else { 1.0 };
+    // Non-radial mode on the surface: Re Y_l^m(θ, φ) e^{−iωt} about the y axis.
+    let surface_mode = state.surface_mode.as_ref();
+    let mode_phase = f64::from(TAU * t / PULSE_VIS_PERIOD);
+    let ylm = |p: V3| -> f32 {
+        surface_mode.map_or(0.0, |m| {
+            let phi = f64::from(p[2]).atan2(f64::from(p[0]));
+            stellar_core::nonradial::ylm_real(m.l, m.m, colatitude(p), phi, mode_phase) as f32
+        })
+    };
     for vtx in &scene.verts {
-        let (s, z) = project(scale(vtx.p, disp(vtx.r)));
+        let y_mode = if vtx.kind == Kind::Surface { ylm(vtx.p) } else { 0.0 };
+        let (s, z) = project(scale(vtx.p, disp(vtx.r) * (1.0 + 0.6 * amp * y_mode)));
         let spun = spin.as_ref().filter(|_| vtx.kind != Kind::Face);
         let n = rot.apply(if spun.is_some() { roche_normal(spin_omega, vtx.p) } else { vtx.n });
         screen.push(s);
@@ -817,6 +851,13 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState) {
                 let k = (0.38 + 0.62 * diffuse) * gran * pulse_light;
                 // Rotating: black-body colour at the gravity-darkened local T_eff.
                 let base = spun.map_or(vtx.c, |star| blackbody(star.teff(colatitude(vtx.p))));
+                let base = if surface_mode.is_some() {
+                    let w = y_mode.abs().min(1.0) * 0.75;
+                    let tint = if y_mode > 0.0 { [0.95, 0.25, 0.18] } else { [0.20, 0.42, 0.95] };
+                    [0, 1, 2].map(|i| base[i] * (1.0 - w) + tint[i] * w)
+                } else {
+                    base
+                };
                 base.map(|c| c * k + 0.30 * spec)
             }
             Kind::Face => {

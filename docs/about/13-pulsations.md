@@ -63,6 +63,83 @@ by $`4\times10^{-5}`$. The ZAMS Sun's fundamental radial mode comes out at 1.00 
 Sun; the standard solar model Model S (Christensen-Dalsgaard et al. 1996) gives 64.6 minutes
 (258 μHz). The agreement is partly a coincidence, since the model Sun has $`R = 1.12\,R_\odot`$.
 
+## Non-radial modes
+
+The **Oscillations** tab computes the adiabatic modes of degree $`l = 0`$–3 of the shown model (plans
+9.1, 9.2). The equations are written in the dimensionless variables of Dziembowski (1971), set up
+from Christensen-Dalsgaard (2014, eqs. 4.61–4.68):
+
+```math
+y_1 = \frac{\xi_r}{r},\quad y_2 = \frac{1}{g r}\left(\frac{p'}{\rho} + \Phi'\right),\quad y_3 = \frac{\Phi'}{g r},\quad y_4 = \frac{1}{g}\frac{d\Phi'}{dr}, \qquad x = \frac{r}{R},\quad \bar\omega^2 = \frac{\omega^2 R^3}{G M}
+```
+
+```math
+V_g = \frac{g r \rho}{\Gamma_1 P},\qquad U = \frac{4\pi r^3\rho}{m},\qquad c_1 = \frac{(r/R)^3}{m/M},\qquad A^* = \frac{r N^2}{g}
+```
+
+```math
+\begin{aligned} x\frac{dy_1}{dx} &= (V_g - 3)\,y_1 + \left[\frac{l(l+1)}{c_1\bar\omega^2} - V_g\right] y_2 + V_g\,y_3 \\ x\frac{dy_2}{dx} &= (c_1\bar\omega^2 - A^*)\,y_1 + (A^* - U + 1)\,y_2 - A^* y_3 \\ x\frac{dy_3}{dx} &= (1 - U)\,y_3 + y_4 \\ x\frac{dy_4}{dx} &= U A^* y_1 + U V_g\,y_2 + \left[l(l+1) - U V_g\right] y_3 - U y_4 \end{aligned}
+```
+
+```math
+c_1\bar\omega^2 y_1 - l\,y_2 = 0,\;\; y_4 - l\,y_3 = 0 \;\;(\text{centre}), \qquad y_1 - y_2 + y_3 = 0,\;\; U y_1 + (l+1)\,y_3 + y_4 = 0 \;\;(\text{surface})
+```
+
+* The **Cowling approximation** (default, fast) drops $`\Phi'`$ and keeps $`y_1`$, $`y_2`$; the **full
+  problem** keeps all four.
+* Radial modes ($`l = 0`$) always use the full equations with the radial central condition
+  ($`3\xi + \delta P/(\Gamma_1 P) = 0`$, $`y_4 = 0`$); they agree with the radial solver to $`10^{-6}`$.
+* On the model mesh the solution is carried across each interval by the matrix exponential of the
+  mean coefficient matrix (second-order Magnus scheme):
+
+```math
+y_{k+1} = \exp\!\left[\tfrac12\left(\ln x_{k+1} - \ln x_k\right)\left(\mathsf{M}_k + \mathsf{M}_{k+1}\right)\right] y_k
+```
+
+* Modes are the zeros of a matching determinant at $`r \approx R/2`$ between the solutions regular at
+  the centre ($`Y_c`$) and at the surface ($`Y_s`$). The starting vectors are continuous in $`\omega`$ and
+  are rescaled only by positive factors, so the determinant has no poles and every sign change is a
+  mode:
+
+```math
+\mathcal{D}(\bar\omega) = \det\left[\,Y_c(x_f)\;\middle|\;Y_s(x_f)\,\right], \qquad x_f \approx \tfrac12
+```
+
+* The frequency scan steps by a quarter of the local asymptotic spacing ($`\Delta\nu`$ for p modes,
+  $`\Delta\Pi_l`$ for g modes); roots are refined by Brent's method. The eigenfunction is the null vector of
+  the banded system of the same difference equations (inverse iteration).
+* Each mode is labelled by its radial order $`n = n_p - n_g`$ from the zeros of $`\xi_r`$
+  (Eckart–Scuflaire–Osaki): p modes $`n > 0`$, the f mode $`n = 0`$, g modes $`n < 0`$; radial modes are
+  numbered from 1. A jump in $`n`$ between neighbouring modes triggers a finer scan; orders still
+  missing are listed. In the full problem the scheme can mislabel low-order dipole modes.
+
+**Checks.** The $`n = 2`$ polytrope (Cowling, $`l = 2`$) reproduces Robe's (1968) frequencies g₆ … p₆ to
+$`5\times10^{-4}`$; the $`n = 3`$ polytrope (full) agrees with published values to $`8\times10^{-5}`$. In the
+ZAMS Sun high-order p modes are spaced 1.5% closer than the asymptotic $`\Delta\nu`$ and high-order dipole
+g modes 4% closer than $`\Delta\Pi_1`$, as expected at order 15–25. The Cowling approximation is several
+percent off for low-order modes (14% in $`\omega^2`$ for p₁ of the $`n = 3`$ polytrope, $`l = 2`$) and
+approaches the full result slowly with order.
+
+### Rotational splitting
+
+Rotation splits a mode into $`2l + 1`$ components ($`m = -l \dots l`$, $`m > 0`$ prograde). To first order in
+$`\Omega`$ the Ledoux constant $`C_{nl}`$, computed from the eigenfunctions, sets the splitting (plan 9.8).
+For a model with rotation in the structure the kernel integral over $`\Omega(r)`$ is used; otherwise a
+solid rotation rate entered in the tab (the display value $`\Omega/\Omega_{\mathrm{crit}}`$) gives an
+illustrative splitting.
+
+```math
+C_{nl} = \frac{\int_0^M \left(2\,\xi_r\,\xi_h + \xi_h^{2}\right) dm}{\int_0^M \left[\xi_r^{2} + l(l+1)\,\xi_h^{2}\right] dm}, \qquad \xi_h = \frac{r\,y_2}{c_1\bar\omega^2}
+```
+
+```math
+\delta\nu_{nlm} = m\,(1 - C_{nl})\,\frac{\Omega}{2\pi} \;\;(\text{solid}), \qquad \delta\nu_{nlm} = \frac{m}{2\pi}\int_0^M K_{nl}(r)\,\Omega(r)\,dm \;\;(\Omega(r))
+```
+
+$`C_{nl} \to 0`$ for high-order p modes and $`\to 1/[l(l+1)]`$ for high-order g modes (0.006 and 0.494 for
+$`l = 1`$ at orders 24 and 20 in the ZAMS Sun). Second-order effects (centrifugal distortion) are not
+included.
+
 ## What is calculated and what is not
 
 | | |
@@ -71,10 +148,13 @@ Sun; the standard solar model Model S (Christensen-Dalsgaard et al. 1996) gives 
 | **Empirical inference** | membership of the instability strip, from the model's position in the HR diagram |
 | **Scaling relations** | $`\nu_{\max}`$ and $`\Delta\nu`$, estimated from $`g`$, $`T_{\mathrm{eff}}`$ and the mean density |
 | **Asymptotic estimates** | $`\Delta\nu`$ from the sound travel time, and $`\Delta\Pi_1`$ for every candidate g-mode cavity, from the profiles of $`c_s`$ and $`N`$ |
-| **Not modelled** | driving and damping (growth rates), the excitation mechanism, amplitudes and non-radial mode frequencies. Radial overtones are computed by the library (and tested) but not shown in the app |
+| **Calculated on request** | in the Oscillations tab, the adiabatic radial and non-radial modes ($`l \le 3`$) with their order, inertia, Ledoux constant and splitting |
+| **Not modelled** | driving and damping (growth rates), the excitation mechanism and amplitudes: which of the computed modes a star shows is not predicted |
 
-δ Scuti stars in particular usually pulsate in several radial and non-radial modes at once, which a
-fundamental radial-mode solver cannot represent.
+δ Scuti stars in particular usually pulsate in several radial and non-radial modes at once; the
+Oscillations tab lists the adiabatic frequencies, but not which of them are excited. Composition steps
+left by instant mixing trap g modes more strongly than a smooth profile would, and high-order g modes
+need more mesh points in the core.
 
 ## Which stars pulsate: the instability strip
 

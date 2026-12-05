@@ -28,6 +28,9 @@ cargo run --release -p stellar-cli -- [options]
 | `--settling` | gravitational settling of helium and metals (Thoul et al. 1994; implies --diffusion) |
 | `-o, --output <file>` | write the profile CSV |
 | `--json <file>` | write the summary JSON |
+| `--modes <l1,l2,…>` | print the oscillation modes of these degrees (Cowling; $`l = 0`$ with the full equations) |
+| `--full-modes` | solve the modes of `--modes` with the full equations (perturbed potential) |
+| `--modes-csv <file>` | write the modes of `--modes` as CSV |
 | `--sweep <M1,M2,…>` | solve a ZAMS sequence by continuation and print a table |
 | `--evolve` | evolve the star from the ZAMS and print the track |
 | `--until <tams\|age\|max>` | stop condition: end of main sequence (default), age, or as far as possible |
@@ -54,6 +57,7 @@ days on a laptop. The ideal gas (the default) is enough on the main sequence.
 ```sh
 stellar-cli --mass 1 -o sun.csv --json sun.json
 stellar-cli --sweep 0.5,1,2,5,10,20
+stellar-cli --mass 1 --points 1600 --modes 0,1,2 --modes-csv modes.csv
 stellar-cli --mass 3 --z 0.008 -v
 stellar-cli --mass 1 --evolve --until age --max-age 4.57
 stellar-cli --mass 5 --evolve --until max --track track.csv -o final_profile.csv

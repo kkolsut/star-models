@@ -30,13 +30,23 @@ enum Tab {
     Model3d,
     Hr,
     History,
+    Modes,
     Compare,
     About,
 }
 
 impl Tab {
-    const ALL: [Tab; 8] =
-        [Tab::Profiles, Tab::Extra, Tab::CrossSection, Tab::Model3d, Tab::Hr, Tab::History, Tab::Compare, Tab::About];
+    const ALL: [Tab; 9] = [
+        Tab::Profiles,
+        Tab::Extra,
+        Tab::CrossSection,
+        Tab::Model3d,
+        Tab::Hr,
+        Tab::History,
+        Tab::Modes,
+        Tab::Compare,
+        Tab::About,
+    ];
 
     fn title(self) -> &'static str {
         match self {
@@ -46,6 +56,7 @@ impl Tab {
             Tab::Model3d => "3D model",
             Tab::Hr => "HR diagram",
             Tab::History => "Time evolution",
+            Tab::Modes => "Oscillations",
             Tab::Compare => "Compare",
             Tab::About => "About",
         }
@@ -59,6 +70,7 @@ impl Tab {
             Tab::Model3d => "model3d",
             Tab::Hr => "hr",
             Tab::History => "history",
+            Tab::Modes => "modes",
             Tab::Compare => "compare",
             Tab::About => "about",
         }
@@ -118,6 +130,7 @@ pub struct StarApp {
     about: AboutState,
     history: HistoryState,
     compare: CompareState,
+    modes: crate::views::modes::ModesState,
     zams: ZamsLine,
     notice: Option<String>,
     capture: Option<Capture>,
@@ -221,6 +234,7 @@ impl StarApp {
                 .map(AboutState::at_section)
                 .unwrap_or_default(),
             compare: CompareState::default(),
+            modes: Default::default(),
             zams: ZamsLine::default(),
             notice: None,
             capture,
@@ -1164,6 +1178,18 @@ impl StarApp {
                     self.history_action(action);
                 }
             }
+            Tab::Modes => match crate::views::modes::show(ui, &v, &mut self.modes) {
+                Some(crate::views::modes::ModesAction::Export(name, content)) => {
+                    if let Some(msg) = save_text(&name, "CSV", "csv", &content) {
+                        self.notice = Some(msg);
+                    }
+                }
+                Some(crate::views::modes::ModesAction::ShowIn3d(mode)) => {
+                    self.model3d.surface_mode = Some(mode);
+                    self.tab = Tab::Model3d;
+                }
+                None => {}
+            },
             Tab::About => {} // handled above
             Tab::Compare => {
                 if let Some(action) = crate::views::compare::show(ui, &v, &mut self.compare) {

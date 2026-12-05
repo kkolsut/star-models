@@ -569,6 +569,17 @@ All off by default: no default result changes, the regression values are untouch
 
 ## Stage 7: new modes and phases
 
+*Status (2026-12-05, branch `agent/non-radial-pulsation`).* Done: 9.1, 9.2, 9.3, 9.8 (and 9.4, see
+its own note). Nothing changes default results. New module `nonradial.rs`: Cowling and full
+equations in Dziembowski variables, Magnus propagators, continuous two-sided discriminant, Brent
+refinement, inverse iteration for the eigenfunctions with the banded solver, Eckart–Scuflaire–Osaki
+labels with gap detection. Benchmarks: Robe (1968) n = 2 Cowling to 5×10⁻⁴; n = 3 full to 8×10⁻⁵;
+l = 0 full against the radial solver to 1.4×10⁻⁶; solar spacings within 1.5% (Δν) and 4% (ΔΠ₁);
+numbers in `physics/09` and `physics/08`. App: Oscillations tab (échelle diagram, mode table,
+splitting, CSV), Y_l^m pattern in the 3D view. CLI: `--modes`, `--full-modes`, `--modes-csv`.
+Not done: Takata's labelling for low-order dipole modes of the full problem (ESO is used, a label
+only there); the "later" ticket (non-adiabatic modes) stays unscheduled.
+
 | Task | ID | Page | Needs | Content | Effort |
 |---|---|---|---|---|---|
 | 9.1 | E4 stage 2 | 9 | 2.2 | Non-radial modes in the Cowling approximation, l ≥ 1: new `BvpProblem`; frequency scan with the two-sided matching determinant, poles told from roots; labels by node count. Tests: polytrope eigenfrequencies from the literature; spacings approach the asymptotic values of 2.2 at high order | M |
