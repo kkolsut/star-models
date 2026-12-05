@@ -13,6 +13,7 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 use stellar_core::output::{profile_csv, summary_json};
 use stellar_core::physics::options::{AtmosphereChoice, EosChoice, OpacityChoice, PhysicsOptions};
+use stellar_core::structure::model::MixingParams;
 use stellar_core::{Physics, SolveControl, SolveEvent, StarModel, StarParams, solve_model};
 
 #[derive(Parser, Debug)]
@@ -42,6 +43,39 @@ struct Args {
     /// Step overshoot of a convective core, α_ov in units of min(H_P, r_cc) (0–0.5; mixing only, used by --evolve)
     #[arg(long, default_value_t = 0.0)]
     alpha_ov: f64,
+    /// Rotation: initial Ω/Ω_crit on the ZAMS (0–0.8), solid rotation, spherical approximation (illustrative)
+    #[arg(long, default_value_t = 0.0)]
+    omega: f64,
+    /// Mix composition by diffusion (D = ⅓ v_conv ℓ) instead of instantly (used by --evolve)
+    #[arg(long)]
+    diffusion: bool,
+    /// Exponential overshoot f at every convective boundary (Herwig 2000; implies --diffusion; 0 = off)
+    #[arg(long, default_value_t = 0.0)]
+    f_ov: f64,
+    /// Reference point of the exponential overshoot, f₀ H_P inside the convective zone
+    #[arg(long, default_value_t = 0.005)]
+    f0_ov: f64,
+    /// Cut-off of the overshoot diffusion coefficient [cm² s⁻¹]
+    #[arg(long, default_value_t = 1e-2)]
+    d_ov_min: f64,
+    /// Ledoux criterion with semiconvective mixing (implies --diffusion)
+    #[arg(long)]
+    ledoux: bool,
+    /// Semiconvection efficiency α_sc (Langer et al. 1983; with --ledoux)
+    #[arg(long, default_value_t = 0.04)]
+    alpha_sc: f64,
+    /// Rotational mixing: Eddington–Sweet circulation and shear (Heger et al. 2000; needs --omega; implies --diffusion)
+    #[arg(long)]
+    rotational_mixing: bool,
+    /// Rotational mixing: f_c = D/ν (default 0.01; Heger et al. 2000 also use 1/30 with --f-mu 0.05)
+    #[arg(long, default_value_t = 0.01)]
+    f_c: f64,
+    /// Rotational mixing: f_μ, sensitivity to μ-gradients (default 0)
+    #[arg(long, default_value_t = 0.0)]
+    f_mu: f64,
+    /// Gravitational settling of helium and metals (Thoul et al. 1994; implies --diffusion)
+    #[arg(long)]
+    settling: bool,
     /// Write the radial profile to this CSV file
     #[arg(short, long)]
     output: Option<String>,
@@ -166,7 +200,7 @@ fn print_summary(m: &StarModel) {
         100.0 * g.frac_3a,
         100.0 * g.frac_ca
     );
-    if g.c_c + g.o_c > 0.0 {
+    if g.c_c + g.o_c > 1e-6 {
         let ratio = if g.o_c > 0.0 { format!("{:.3}", g.c_c / g.o_c) } else { "∞".into() };
         println!(
             "  centre: X = {:.4}, Y = {:.4}, carbon {:.4}, oxygen {:.4} (from helium burning), C/O = {ratio}",
@@ -279,6 +313,30 @@ fn print_summary(m: &StarModel) {
         );
     }
     println!("  central degeneracy η_c = {:.3}", g.eta_c);
+    if g.j_total > 0.0 {
+        println!(
+            "  rotation (spherical approximation, illustrative): Ω/Ω_crit = {:.3}, v_eq = {:.1} km/s, J = {:.4e} g cm²/s, \
+             E_rot = {:.3e} erg",
+            g.omega_frac, g.v_eq_km_s, g.j_total, g.e_rot
+        );
+    }
+    if m.params.mixing.diffusive() {
+        let mx = &m.params.mixing;
+        let mut parts = vec!["diffusion".to_string()];
+        if mx.f_ov > 0.0 {
+            parts.push(format!("exponential overshoot f = {}, f₀ = {}", mx.f_ov, mx.f0_ov));
+        }
+        if mx.ledoux {
+            parts.push(format!("Ledoux, α_sc = {}", mx.alpha_sc));
+        }
+        if mx.rotational {
+            parts.push(format!("rotational mixing f_c = {:.4}, f_μ = {}", mx.f_c, mx.f_mu));
+        }
+        if mx.settling {
+            parts.push("settling".into());
+        }
+        println!("  mixing: {}", parts.join(", "));
+    }
 }
 
 fn main() -> Result<()> {
@@ -297,6 +355,19 @@ fn main() -> Result<()> {
         f_cno: args.f_cno,
         n_points: args.points,
         alpha_ov: args.alpha_ov,
+        omega: args.omega,
+        mixing: MixingParams {
+            diffusion: args.diffusion,
+            f_ov: args.f_ov,
+            f0_ov: args.f0_ov,
+            d_ov_min: args.d_ov_min,
+            ledoux: args.ledoux,
+            alpha_sc: args.alpha_sc,
+            rotational: args.rotational_mixing,
+            f_c: args.f_c,
+            f_mu: args.f_mu,
+            settling: args.settling,
+        },
     };
     base.validate().map_err(anyhow::Error::msg)?;
     let mut ctl = Printer { verbose: args.verbose };

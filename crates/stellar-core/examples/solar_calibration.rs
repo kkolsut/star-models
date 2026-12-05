@@ -24,7 +24,7 @@ const AGE: f64 = 4.57e9;
 
 fn params(y: f64, alpha: f64, n: usize) -> StarParams {
     let x = (1.0 - y) / (1.0 + ZX_SUN);
-    StarParams { mass: 1.0, x, z: ZX_SUN * x, alpha_mlt: alpha, f_cno: GN93.f_cno, n_points: n, alpha_ov: 0.0 }
+    StarParams { mass: 1.0, x, z: ZX_SUN * x, alpha_mlt: alpha, f_cno: GN93.f_cno, n_points: n, ..StarParams::sun() }
 }
 
 /// (ln L/L☉, ln R/R☉) at 4.57 Gyr, and the model.

@@ -6,6 +6,7 @@ pub mod evolve;
 pub mod initial;
 pub mod local;
 pub mod mesh;
+pub mod mixing;
 pub mod model;
 pub mod remesh;
 pub mod solve;

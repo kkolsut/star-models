@@ -26,12 +26,14 @@ pub struct ZamsKey {
     pub z: f64,
     pub alpha: f64,
     pub f_cno: f64,
+    /// Initial Ω/Ω_crit (plan 5.2): the ZAMS line of rotating stars.
+    pub omega: f64,
     pub physics: PhysicsOptions,
 }
 
 impl ZamsKey {
     pub fn of(p: &StarParams, physics: PhysicsOptions) -> Self {
-        Self { x: p.x, z: p.z, alpha: p.alpha_mlt, f_cno: p.f_cno, physics }
+        Self { x: p.x, z: p.z, alpha: p.alpha_mlt, f_cno: p.f_cno, omega: p.omega, physics }
     }
 }
 

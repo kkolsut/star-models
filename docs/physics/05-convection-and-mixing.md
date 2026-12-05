@@ -23,8 +23,8 @@ The gradient needed to carry the whole luminosity by radiation:
 \nabla_{\mathrm{rad}} > \nabla_{\mathrm{ad}} \;\Rightarrow\; \text{convective}, \qquad \nabla_{\mathrm{rad}} \le \nabla_{\mathrm{ad}} \;\Rightarrow\; \text{radiative},\; \nabla = \nabla_{\mathrm{rad}}
 ```
 
-It is applied locally, in ZAMS and evolved models alike. Composition gradients are not taken into
-account (no Ledoux criterion).
+It is applied locally, in ZAMS and evolved models alike. The structure does not take composition
+gradients into account; the Ledoux criterion (plan 8.3, below) acts on the mixing only.
 
 ### Mixing-length theory
 
@@ -110,7 +110,8 @@ r_{\mathrm{ov}} = r_{\mathrm{cc}} + \alpha_{\mathrm{ov}}\,\min\!\left(H_P(r_{\ma
 
 Envelope overshoot and overshoot of convective shells are not included.
 
-There is no other mixing outside the Schwarzschild boundaries.
+With instant mixing (the default) there is no other mixing outside the Schwarzschild boundaries. The
+diffusion step below adds exponential overshoot, semiconvection, rotational mixing and settling.
 
 ### How good this is **[measured]**
 
@@ -135,9 +136,7 @@ There is no other mixing outside the Schwarzschild boundaries.
 * **The step is not a prediction.** Without overshoot (the default) the convection-related error of the
   evolution results is still dominated by its absence.
 
-## Planned
-
-### Ledoux criterion and semiconvection (D17, plan phase 8)
+### Ledoux criterion and semiconvection (D17, plan 8.3)
 
 ```math
 \nabla_{\mathrm{L}} = \nabla_{\mathrm{ad}} + \frac{\varphi}{\delta}\,\nabla_\mu, \qquad \nabla_\mu = \frac{d\ln\mu}{d\ln P}, \qquad \varphi = \left(\frac{\partial\ln\rho}{\partial\ln\mu}\right)_{P,T}
@@ -169,7 +168,37 @@ $`B`$ reduces to $`\varphi\nabla_\mu`$ for an ideal mixture. The partial derivat
 EOS (by differences at fixed $`P`$, $`T`$). From phase 6 on, $`B`$ is the production expression, in
 the Ledoux criterion and in $`N^2`$ ([Pulsations](09-pulsations.md)).
 
-### Mixing as diffusion (plan phase 8)
+*Implemented* (option `MixingParams::ledoux`, CLI `--ledoux`, default off; it switches on the
+diffusion step below). Source: `structure/mixing.rs`, `Profile::nabla_l`.
+
+* $`\nabla_{\mathrm{L}} = \nabla_{\mathrm{ad}} + B/\delta`$ is a profile column (`nabla_L`) of every model;
+  `Profile::ledoux_convective` ($`\nabla_{\mathrm{rad}} > \nabla_{\mathrm{L}}`$) and
+  `Profile::semiconvective` ($`\nabla_{\mathrm{ad}} < \nabla_{\mathrm{rad}} \le \nabla_{\mathrm{L}}`$) are reported
+  next to the Schwarzschild flag (`convective`) and the $`N^2 < 0`$ test (`ledoux_unstable`).
+* With the option on, only Ledoux-convective layers get $`D_{\mathrm{conv}}`$ and burn as mixed zones;
+  semiconvective layers get the coefficient of Langer, Sugimoto & Fricke (1983), as written by Heger,
+  Langer & Woosley (2000, ApJ 528, 368, eq. 15, p. 6; read in arXiv:astro-ph/9904132) **[compared]**:
+
+```math
+D_{\mathrm{sc}} = \frac{\alpha_{\mathrm{sc}}\,K}{6\,c_P\,\rho}\,\frac{\nabla - \nabla_{\mathrm{ad}}}{\nabla_{\mathrm{L}} - \nabla}, \qquad K = \frac{4acT^3}{3\kappa\rho}
+```
+
+  with $`\nabla = \nabla_{\mathrm{rad}}`$ (the radiative gradient of the layer) and the denominator
+  bounded below by $`10^{-6}`$. $`\alpha_{\mathrm{sc}}`$ (`alpha_sc`, default 0.04, the value of Heger et al.
+  2000, p. 6, after Langer 1991) is a user parameter.
+* **Mixing only.** The temperature gradient of the structure is not changed: semiconvective layers
+  keep the mixing-length gradient of the Schwarzschild criterion (close to $`\nabla_{\mathrm{ad}}`$), not
+  $`\nabla_{\mathrm{rad}}`$. The difference is at most $`B/\delta`$ in those layers. Doing it in the
+  structure would put a jump of $`B/\delta`$ into $`\nabla`$ at $`\nabla_{\mathrm{rad}} = \nabla_{\mathrm{L}}`$ and a
+  composition gradient (a non-local quantity) into the Newton problem.
+
+**[measured]** (`tests/mixing.rs`) Homogeneous models have $`\nabla_{\mathrm{L}} = \nabla_{\mathrm{ad}}`$ exactly;
+$`B`$ equals $`\nabla_\mu`$ (same differences) to $`10^{-9}`$ for the ideal EOS; species are conserved to
+$`10^{-16}`$ of $`M`$ by the step; off, the results are those of the diffusion step (8.1). A 15 M☉
+star at 6 Myr with the option on has 24 semiconvective points above its core (largest
+$`D_{\mathrm{sc}} = 4.7\times10^{7}`$ cm² s⁻¹; $`X_c = 0.435`$), and the fuel accounting closes to 0.5%.
+
+### Mixing as diffusion (plans 8.1, 8.2)
 
 Replaces instant mixing; solved implicitly on the mass mesh for each species (Langer, El Eid &
 Fricke 1985, A&A 145, 179, eq. 1, p. 180, without its nuclear term):
@@ -233,7 +262,50 @@ Instant mixing is the limit $`D \to \infty`$ inside convective zones and $`D = 0
 new step must reproduce it. Rotational mixing ([Rotation](08-rotation.md)) adds further terms to
 $`D`$.
 
-### Gravitational settling (F1, plan phase 8)
+*Implemented.* Source: `crates/stellar-core/src/structure/mixing.rs`, `solver/tridiagonal.rs`.
+Instant mixing stays the default; any of the options `MixingParams::diffusion` (CLI `--diffusion`),
+`f_ov`, `ledoux`, `rotational`, `settling` switches the composition step of an evolution run to the
+diffusion step. Choices made:
+
+* **Coefficients from the previous model**, as the instant mixing uses its zones. $`D`$ at the mesh
+  points; at a face between two points the harmonic mean of the two (zero if either is zero, so a
+  zone does not reach its first stable point, as with instant mixing), and
+  $`(4\pi r^2\rho)^2 \to (4\pi r_k^2\rho_k)(4\pi r_{k+1}^2\rho_{k+1})`$.
+* **Backward Euler on the point masses** of the composition step (half of each neighbouring
+  interval) with zero flux at both ends: $`\Delta m_k(X'_k - X_k) = \Delta t\,[F_{k+1/2} - F_{k-1/2}]`$.
+  The tridiagonal matrix has known column sums ($`\Delta m_k`$), so its Thomas elimination is
+  written with pivots that are sums of positive terms (`solve_conservative`): no cancellation when
+  the couplings exceed the cell masses by 20 orders of magnitude, as in a convective core.
+* Each of $`X`$, $`Y`$, $`Z_0`$, $`X_{\mathrm{C}}`$, $`X_{\mathrm{O}}`$ diffuses with the same $`D`$, so the sum
+  stays 1 at every point. **Burning follows the mixing**, as before: a convective zone (with its step
+  overshoot) still burns as one unit at its averaged rate; points outside burn locally.
+* $`D_{\mathrm{conv}} = \tfrac13 v_{\mathrm{conv}}\,\ell`$ with $`\ell = \alpha_{\mathrm{MLT}}\tilde H_P`$ of the model.
+* Step overshoot (2.1) with diffusion: the extension gets the mean $`D_{\mathrm{conv}}`$ of the core.
+* **Exponential overshoot** (8.2, option `f_ov`, CLI `--f-ov`, default 0 = off) at **every**
+  convective boundary (core, shells, base of the envelope), as Herwig (2000) and MESA do; the step
+  overshoot remains core-only. $`r_{\mathrm{b}}`$ is interpolated linearly in
+  $`\nabla_{\mathrm{rad}} - \nabla_{\mathrm{ad}}`$ (or $`- \nabla_{\mathrm{L}}`$ with the Ledoux option); $`r_0`$,
+  $`D_0 = D_{\mathrm{conv}}(r_0)`$ and $`H_{P,0} = \tilde H_P(r_0)`$ are interpolated linearly in $`r`$; between
+  $`r_0`$ and $`r_{\mathrm{b}}`$ the exponential replaces $`D_{\mathrm{conv}}`$ where it is smaller. $`f_0`$
+  (`f0_ov`, CLI `--f0-ov`) defaults to 0.005 **as a choice of this code, not a sourced value** (see
+  above); the cut-off (`d_ov_min`, CLI `--d-ov-min`) defaults to Herwig's absolute
+  $`10^{-2}`$ cm² s⁻¹.
+
+**[measured]** (`tests/mixing.rs`, 400 points, analytic physics)
+
+* $`D = 10^{30}`$ cm² s⁻¹ in the mixed zones and 0 elsewhere reproduces instant mixing of an evolved
+  3 M☉ model to $`1\times10^{-16}`$; every species mass is conserved by the step to
+  $`10^{-15}`$ of $`M`$ (diffusion, overshoot, Ledoux, settling).
+* With $`D_{\mathrm{conv}} = \tfrac13 v_{\mathrm{conv}}\ell`$ the 3 M☉ main-sequence lifetime is 268.76 Myr, the same as
+  with instant mixing to the printed digits ($`D_{\mathrm{conv}} \sim 10^{14}`$ cm² s⁻¹ mixes the core in
+  days); total-energy residual $`-9\times10^{-4}`$, fuel ratio 0.997.
+* Exponential overshoot, 3 M☉: $`f = 0, 0.01, 0.02`$ gives 268.8, 308.3, 349.4 Myr (+15%, +30%); compare
+  the step $`\alpha_{\mathrm{ov}} = 0.1, 0.2`$: 304.0, 338.3 Myr. $`f = 0`$ is the plain diffusion step,
+  bit for bit. The largest jump of $`X`$ between neighbouring points at 150 Myr is
+  0.024 with $`f = 0.02`$ against 0.029 with the step $`\alpha_{\mathrm{ov}} = 0.2`$ (smaller, not zero:
+  the receding core leaves a steep gradient in both).
+
+### Gravitational settling (F1, plan 8.5)
 
 Helium and metals sink slowly relative to hydrogen. An advection term with the diffusion velocity
 $`w_i`$ of each species, from Thoul, Bahcall & Loeb (1994):
@@ -260,6 +332,48 @@ Size in the Sun over 4.6 Gyr: surface $`Y`$ falls by about 0.03 and $`Z`$ by abo
 arXiv:1611.09867v4): B16-GS98 has $`Y_{\mathrm{ini}} = 0.2718`$, $`Y_S = 0.2426`$ ($`\Delta Y = -0.029`$)
 and $`Z_{\mathrm{ini}} = 0.0187`$, $`Z_S = 0.0170`$ (−9%); B16-AGSS09met has 0.2613 → 0.2317
 ($`-0.030`$) and 0.0149 → 0.0134 (−10%). These are a test target for plan 8.5, not inputs.
+
+*Implemented* (option `MixingParams::settling`, CLI `--settling`, default off). Sources:
+`physics/settling.rs` (velocities), `structure/mixing.rs` (fluxes). Choices made:
+
+* **The full Burgers system, not the fits**: TBL eqs. 11–22 for electrons, ¹H, ⁴He and one metal
+  species, fully ionised ¹⁶O (TBL find O and Fe velocities within ~20% of each other in the Sun),
+  solved in CGS units as a 10 × 10 linear system per mesh face (LU with partial pivoting after row
+  equilibration). Unknowns $`w_s`$, $`r_s`$, $`eE`$, $`g`$; $`g`$ comes out as $`-(1/\rho)\,dp/dr`$, a check.
+  The Coulomb logarithm is TBL eq. 12 **with the exponent 1.2** on $`4kT\lambda/(Z_sZ_te^2)`$: the
+  printed equation lacks it; the README of the authors' routine (sns.ias.edu/~jnb, "SNdata/Export/
+  Diffusion") calls this a typo and its code reads `CL(I,J)=0.81245*LOG(1.+0.18769*XIJ**1.2)`
+  **[compared]**. The gas pressure is taken as $`nkT`$ (radiation pressure and degeneracy neglected,
+  as in TBL); $`X_{\mathrm{C}}`$ and $`X_{\mathrm{O}}`$ from helium burning count as metals for the friction
+  but do not settle.
+* **Fluxes.** By linearity, $`w = w_0 + (\partial w/\partial Y')\,Y' + (\partial w/\partial Z')\,Z'`$ with
+  hydrogen compensating ($`'`$ = radial gradient), from three solves with one matrix. Helium and the
+  metals are the primary species and hydrogen takes the remainder: the pressure-and-temperature
+  part $`w_0`$ is upwinded and implicit, which keeps $`Y`$ and $`Z_0`$ non-negative where they drain
+  away; the self-gradient part is implicit diffusion with the face abundance frozen; the
+  cross-gradient part is explicit. All are in flux form, so the species masses are conserved.
+* Settling is applied everywhere. In a radiative envelope it empties the surface of helium and
+  metals within $`10^8`$ yr, since radiative levitation is not included: the option is meant for stars
+  with convective envelopes.
+
+**[measured]**
+
+* Velocities against the TBL fits (eqs. 3–4, accurate to 15%) at $`\rho = 150`$ g cm⁻³,
+  $`T = 1.55\times10^7`$ K (where the fits fix the Coulomb logarithms): $`A_p(\mathrm{H})`$,
+  $`A_T(\mathrm{H})`$, $`A_H(\mathrm{H})`$ within 1–6% for $`X = 0.35, 0.5, 0.7`$ (`settling.rs` tests).
+* The analytic Sun at 4.57 Gyr (its convective envelope holds $`\sim10^{-6}`$ of the mass): surface
+  $`Y`$ 0.280 → 0.010, $`Z`$ 0.0200 → 0.0005, central $`Y`$ 0.4705 → 0.4864, $`L`$ 0.513 → 0.523 L☉.
+  The surface depletion is far too large because the envelope is too thin, not because of the
+  velocities.
+* With the full stage-4 physics (Fermi–Dirac EOS with ionisation, OPAL/Ferguson tables, Krishna Swamy
+  atmosphere; 400 points), 1 M☉ with $`Y_0 = 0.2834`$, $`(Z/X)_0 = 0.0270`$, $`\alpha_{\mathrm{MLT}} = 2.02`$ at
+  4.57 Gyr (the first model of the 8.6 calibration): surface $`Y`$ 0.2834 → 0.2516
+  (**$`\Delta Y_s = -0.032`$**), surface $`Z`$ 0.01881 → 0.01688 (**−10.2%**), $`(Z/X)_s`$ 0.0270 → 0.0231. The
+  target from the B16 standard solar models (−0.029 to −0.030 in $`Y`$, −9 to −10% in $`Z`$) is met;
+  test `tests/mixing.rs::sun_with_full_physics` (ignored: hours).
+
+
+## Planned
 
 ### Mixing-length cubic in the atmosphere (D13, plan phase 3)
 

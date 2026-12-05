@@ -49,7 +49,8 @@ and the same for helium.
   by the time-step limits below. No zone burns more than it contains.
 * The CNO catalyst abundance $`X_{\mathrm{CNO}} = f_{\mathrm{CNO}}\,Z`$ keeps its initial value.
 * Mixing uses the Schwarzschild convective zones of the previous model. A convective core that shrinks
-  during the main sequence therefore leaves a hydrogen gradient behind.
+  during the main sequence therefore leaves a hydrogen gradient behind. (With the options below mixing
+  is a diffusion step instead.)
 
 *Step overshoot* (input $`\alpha_{\mathrm{ov}}`$, default 0 = off). Before mixing, a convective core that
 starts at the centre is extended from its Schwarzschild boundary $`r_{\mathrm{cc}}`$ to
@@ -68,6 +69,76 @@ and every mesh point with $`r \le r_{\mathrm{ov}}`$ is mixed with the core.
   for 5 M☉ (+23%). A 1.1 M☉ star, which has no convective core, is unaffected.
 * $`\alpha_{\mathrm{ov}} \approx 0.2`$ is a typical calibration for intermediate-mass stars; it depends
   on mass and is not universal.
+
+## Mixing by diffusion (options)
+
+Instant mixing is the default. Any of the options below (app: Mixing (evolution); CLI
+`--diffusion`, `--f-ov`, `--ledoux`, `--rotational-mixing`, `--settling`) replaces it by an implicit
+diffusion step for every species, with zero flux at the centre and the surface:
+
+```math
+\frac{\partial X_i}{\partial t} = \frac{\partial}{\partial m}\!\left[(4\pi r^2 \rho)^2 D\, \frac{\partial X_i}{\partial m}\right] - \frac{\partial}{\partial m}\left(4\pi r^2\rho\, X_i\, w_i\right)
+```
+
+The step conserves the mass of every species to rounding. A convective zone still burns as one unit
+after the step. The coefficients come from the previous model:
+
+*Convection and exponential overshoot* (Langer et al. 1985; Herwig 2000, with the reference point of
+MESA)
+
+```math
+D_{\mathrm{conv}} = \tfrac{1}{3}\, v_{\mathrm{conv}}\, \ell, \qquad D_{\mathrm{ov}} = D_0 \exp\!\left(-\frac{2\,|r - r_0|}{f\, H_{P,0}}\right), \quad |r_0 - r_b| = f_0\, H_P(r_b)
+```
+
+$`D_{\mathrm{conv}} \sim 10^{14}`$ cm² s⁻¹ mixes a convective core in days, so the plain diffusion step
+gives the same main sequence as instant mixing (3 M☉: 268.8 Myr both). The exponential overshoot acts
+at every convective boundary; $`f = 0.01, 0.02`$ lengthens the 3 M☉ main sequence to 308 and 349 Myr
+(+15%, +30%), with a smooth edge of the mixed region instead of the step's sharp one. $`f_0`$ (default
+0.005) has no sourced value; keep it small compared with $`f`$.
+
+*Ledoux criterion and semiconvection* (Langer et al. 1983)
+
+```math
+\nabla_{\mathrm{L}} = \nabla_{\mathrm{ad}} + \frac{B}{\delta}, \qquad D_{\mathrm{sc}} = \frac{\alpha_{\mathrm{sc}}\, K}{6\, c_P\, \rho}\, \frac{\nabla_{\mathrm{rad}} - \nabla_{\mathrm{ad}}}{\nabla_{\mathrm{L}} - \nabla_{\mathrm{rad}}}, \quad K = \frac{4 a c T^3}{3 \kappa \rho}
+```
+
+With the Ledoux option only layers with $`\nabla_{\mathrm{rad}} > \nabla_{\mathrm{L}}`$ are mixed as convective;
+layers that are unstable by Schwarzschild but stabilised by the composition gradient are
+semiconvective and mixed slowly. Mixing only: the temperature gradient of the structure is unchanged.
+
+*Rotational mixing* (Heger, Langer & Woosley 2000; needs Rotation Ω/Ω_crit > 0): Eddington–Sweet
+circulation, secular and dynamical shear as diffusion. The composition gets the fraction $`f_c`$
+(default 0.01) of their coefficients, the angular momentum all of it; composition gradients count
+with the weight $`f_\mu`$ (default 0):
+
+```math
+D = D_{\mathrm{conv}} + D_{\mathrm{ov}} + D_{\mathrm{sc}} + f_c\left(D_{\mathrm{DSI}} + D_{\mathrm{SSI}} + D_{\mathrm{ES}}\right), \qquad \nu = D_{\mathrm{conv}} + D_{\mathrm{ov}} + D_{\mathrm{sc}} + D_{\mathrm{DSI}} + D_{\mathrm{SSI}} + D_{\mathrm{ES}}
+```
+
+```math
+v_e = \frac{\nabla_{\mathrm{ad}}}{\delta\,(\nabla_{\mathrm{ad}} - \nabla)}\, \frac{\Omega^2 r^3 L}{(G m)^2} \left[\frac{2\,(\varepsilon_{\mathrm{nuc}} - \varepsilon_\nu)\, r^2}{L} - \frac{2 r^2}{m} - \frac{3}{4\pi\rho r}\right], \qquad v_{\mathrm{ES}} = \max\left(|v_e| - |v_\mu|,\, 0\right)
+```
+
+Main-sequence lifetime of 5 M☉ at $`\omega = 0.5`$ (72.0 Myr without rotation): 72.9 Myr (+1.3%)
+with $`f_c = 1/30`$, $`f_\mu = 0.05`$, which shuts the mixing off at the composition gradient left above
+the core, and 91.2 Myr (+27%) with the default $`f_c = 0.01`$, $`f_\mu = 0`$ (the published range for fast
+rotators is 20–30%). Both sets are calibrations of Heger et al. (2000), not predictions.
+
+*Angular momentum.* Radiative shells keep their $`j`$; with instant mixing every mixed zone is made to
+rotate as a solid body, with the diffusion step $`\Omega`$ diffuses with the viscosity $`\nu`$ (which makes
+convective zones solid); a wind carries off the $`j`$ of the removed layers; no magnetic braking. The
+total angular momentum is conserved to $`10^{-14}`$ without a wind.
+
+```math
+\Omega_{\mathrm{zone}} = \frac{\int_{\mathrm{zone}} j\,dm}{\int_{\mathrm{zone}} \tfrac{2}{3}\, r^2\, dm}, \qquad \frac{\partial \Omega}{\partial t} = \frac{1}{i}\frac{\partial}{\partial m}\!\left[(4\pi r^2\rho)^2\, i\,\nu\, \frac{\partial \Omega}{\partial m}\right],\ i = \tfrac{2}{3} r^2
+```
+
+*Gravitational settling* (Thoul, Bahcall & Loeb 1994): the velocities $`w_i`$ of helium and the metals
+relative to hydrogen come from Burgers' equations for electrons, H, He and O, solved at every mesh
+face (they reproduce the published solar fits to 1–6%). Helium and metals sink; hydrogen rises. The
+option is meant for stars with convective envelopes: without radiative levitation it empties the
+surface of a radiative envelope. With the full stage-4 physics the Sun's surface helium falls by 0.032 and its surface metals by 10%
+in 4.57 Gyr, as in standard solar models (about 0.03 and 10%).
 
 ## Structure with gravitational energy
 

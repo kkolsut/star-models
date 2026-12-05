@@ -531,6 +531,17 @@ impl StarApp {
             ui.label("α_MLT").on_hover_text("mixing-length parameter: mixing length = α · pressure scale height");
             ui.add(egui::Slider::new(&mut self.params.alpha_mlt, 0.3..=3.0).max_decimals(2));
             ui.end_row();
+
+            ui.label("Rotation Ω/Ω_crit").on_hover_text(
+                "rotation in the structure (plan 5.2): solid rotation on the ZAMS at Ω = ω Ω_crit, \
+                 Ω_crit² = 8GM/(27R³). Spherical approximation: the centrifugal force is averaged over each \
+                 shell, the layers stay spherical. During evolution radiative shells keep their angular \
+                 momentum, mixed zones rotate as solid bodies, a wind carries its angular momentum away; \
+                 no magnetic braking. Against the MIST rotating models: R right to 1%, L up to 2% too faint. 0 = no rotation",
+            );
+            let (wlo, whi) = StarParams::OMEGA_RANGE;
+            ui.add(egui::Slider::new(&mut self.params.omega, wlo..=whi).max_decimals(2));
+            ui.end_row();
         });
         egui::CollapsingHeader::new("Advanced").show(ui, |ui| {
             egui::Grid::new("adv").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
@@ -551,6 +562,7 @@ impl StarApp {
                 ui.end_row();
             });
         });
+        mixing_panel(ui, &mut self.params);
         self.physics_panel(ui);
         if self.helium_from_z {
             self.params.x = (1.0 - (Y_PRIMORDIAL + DY_DZ * self.params.z) - self.params.z).max(0.0);
@@ -671,9 +683,10 @@ impl StarApp {
                 if ui
                     .button("Calibrated Sun")
                     .on_hover_text(
-                        "All upgrades with the provisional solar calibration: Y₀ = 0.2834, Z = 0.01714 \
-                         (Z/X = 0.0245, Grevesse & Noels 1993), α_MLT = 2.020 (L☉ and R☉ at 4.57 Gyr, no diffusion). \
-                         Slow: uses the Fermi–Dirac EOS (asks before switching on)",
+                        "All upgrades with the solar calibration (plan 8.6): Y₀ = 0.2929, Z₀ = 0.01967 \
+                         ((Z/X)₀ = 0.0286), α_MLT = 2.225, gravitational settling on: L☉, R☉ and the surface \
+                         Z/X = 0.0245 (Grevesse & Noels 1993) at 4.57 Gyr. Slow: uses the Fermi–Dirac EOS (asks \
+                         before switching on)",
                     )
                     .clicked()
                 {
@@ -832,6 +845,15 @@ impl StarApp {
                     if g.mixed_core_q > 0.0 { format!("{:.4}", g.mixed_core_q) } else { "none".into() },
                     "none".into(),
                 );
+            }
+            if g.j_total > 0.0 {
+                row(
+                    "Rotation Ω/Ω_crit",
+                    "surface Ω over Ω_crit = √(8GM/27R³) (spherical approximation)",
+                    format!("{:.3}", g.omega_frac),
+                    "1.3e-4".into(),
+                );
+                row("v_eq [km/s]", "equatorial velocity Ω R", format!("{:.1}", g.v_eq_km_s), "2.0".into());
             }
             row(
                 "Conv. env. base [r/R]",
@@ -1299,4 +1321,68 @@ fn short_phase(p: stellar_core::Phase) -> &'static str {
         RedGiant => "red giant",
         CoreHelium => "core He",
     }
+}
+
+/// Mixing options of evolution runs (plans 8.1–8.5). Each option implies the
+/// diffusion step; all are off by default.
+fn mixing_panel(ui: &mut egui::Ui, params: &mut StarParams) {
+    use stellar_core::structure::model::MixingParams;
+    let m = &mut params.mixing;
+    egui::CollapsingHeader::new("Mixing (evolution)").show(ui, |ui| {
+        egui::Grid::new("mixing").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+            ui.label("Diffusion").on_hover_text(
+                "mix the composition by diffusion with D = ⅓ v_conv ℓ (plan 8.1) instead of mixing every \
+                 convective zone instantly. Any option below also switches this on",
+            );
+            ui.checkbox(&mut m.diffusion, "mix by diffusion");
+            ui.end_row();
+            ui.label("Exponential overshoot f").on_hover_text(
+                "D_ov = D₀ exp(−2|r − r₀|/(f H_P,0)) beyond every convective boundary (Herwig 2000), \
+                 r₀ = f₀ H_P inside the zone. Typical f ≈ 0.016 for intermediate-mass stars. 0 = off",
+            );
+            let (lo, hi) = MixingParams::F_OV_RANGE;
+            ui.add(egui::Slider::new(&mut m.f_ov, lo..=hi).max_decimals(3));
+            ui.end_row();
+            ui.label("Overshoot f₀").on_hover_text(
+                "distance of the reference point r₀ inside the convective zone, in H_P. No source fixes it; \
+                 keep it small compared with f",
+            );
+            let (lo, hi) = MixingParams::F0_OV_RANGE;
+            ui.add_enabled(m.f_ov > 0.0, egui::Slider::new(&mut m.f0_ov, lo..=hi).max_decimals(4));
+            ui.end_row();
+            ui.label("Ledoux criterion").on_hover_text(
+                "convective only where ∇_rad > ∇_L = ∇_ad + B/δ; layers with ∇_ad < ∇_rad ≤ ∇_L are \
+                 semiconvective and mixed slowly, D_sc = α_sc K/(6c_Pρ)(∇_rad − ∇_ad)/(∇_L − ∇_rad) \
+                 (Langer et al. 1983). Mixing only: the temperature gradient is unchanged",
+            );
+            ui.checkbox(&mut m.ledoux, "Ledoux + semiconvection");
+            ui.end_row();
+            ui.label("Semiconvection α_sc");
+            let (lo, hi) = MixingParams::ALPHA_SC_RANGE;
+            ui.add_enabled(m.ledoux, egui::Slider::new(&mut m.alpha_sc, lo..=hi).logarithmic(true).max_decimals(3));
+            ui.end_row();
+            ui.label("Rotational mixing").on_hover_text(
+                "Eddington–Sweet circulation, secular and dynamical shear as diffusion (Heger, Langer & \
+                 Woosley 2000), D = f_c Σ D_i for the composition, ν = Σ D_i for the angular momentum; \
+                 μ-gradients weighted by f_μ. Needs Ω/Ω_crit > 0",
+            );
+            ui.checkbox(&mut m.rotational, "circulation + shear");
+            ui.end_row();
+            ui.label("f_c, f_μ");
+            ui.horizontal(|ui| {
+                let (lo, hi) = MixingParams::F_C_RANGE;
+                ui.add_enabled(m.rotational, egui::DragValue::new(&mut m.f_c).range(lo..=hi).speed(0.001));
+                let (lo, hi) = MixingParams::F_MU_RANGE;
+                ui.add_enabled(m.rotational, egui::DragValue::new(&mut m.f_mu).range(lo..=hi).speed(0.001));
+            });
+            ui.end_row();
+            ui.label("Gravitational settling").on_hover_text(
+                "helium and metals sink relative to hydrogen, with the diffusion velocities of Burgers' \
+                 equations as solved by Thoul, Bahcall & Loeb (1994). For stars with convective envelopes; \
+                 without radiative levitation it empties the surface of a radiative envelope",
+            );
+            ui.checkbox(&mut m.settling, "settling of He and metals");
+            ui.end_row();
+        });
+    });
 }

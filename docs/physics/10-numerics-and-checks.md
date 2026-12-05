@@ -222,11 +222,18 @@ same protosolar anchor the slope would be $`(0.2703 - 0.2453)/0.0142 = 1.76`$; t
 at $`Z = 0.0142`$ and differ by at most 0.0037 in $`Y`$ (at $`Z = 0`$) for $`Z \le 0.0142`$. Either pair may be
 offered; the default follows MIST so that both numbers come from one source.
 
-## Planned
+### Virial check with rotation (E3, plan 5.2)
 
-### Virial check with rotation (E3)
+With rotation the virial ratio is $`(\int 3P/\rho\,dm + \int\tfrac23\Omega^2r^2\,dm)/\int Gm/r\,dm`$
+(see [Rotation](08-rotation.md)). **[measured]** $`3\times10^{-6}`$ from 1 for a 5 M☉ ZAMS model at every
+$`\Omega/\Omega_{\mathrm{crit}}`$ up to 0.8, the same as without rotation.
 
-See [Rotation](08-rotation.md).
+### Conservation in the mixing step (plans 8.1–8.5)
+
+The implicit diffusion step is in flux form with zero-flux boundaries, and its tridiagonal solver
+(`solver/tridiagonal.rs`) uses the column sums of the matrix to keep every pivot a sum of positive
+terms. **[measured]** Species masses are kept to $`10^{-15}`$ of $`M`$ per step (couplings up to
+$`10^{20}`$ times the cell masses), the angular momentum to $`10^{-14}`$ over a whole main sequence.
 
 ---
 Previous: [Pulsations](09-pulsations.md) · [Contents](README.md) · Next: [Validity, limits and order of work](11-validity-and-roadmap.md)

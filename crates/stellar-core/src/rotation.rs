@@ -29,6 +29,13 @@ pub const OMEGA_MAX: f64 = 0.95;
 /// counts as convective for the gravity-darkening exponent.
 pub const DEEP_ENVELOPE_R: f64 = 0.99;
 
+/// Critical angular velocity Ω_crit = √(8 G M / (27 R³)) [rad s⁻¹] of the
+/// Roche model with polar radius R, for mass `mass` [g] and radius `r` [cm].
+/// Also the reference of the structural rotation input ω = Ω/Ω_crit (plan 5.2).
+pub fn critical_omega(mass: f64, r: f64) -> f64 {
+    (8.0 * G * mass / (27.0 * r.powi(3))).sqrt()
+}
+
 /// x(θ) = R(θ)/R_pole of the Roche surface for ω = Ω/Ω_crit ∈ [0, 1] and
 /// colatitude θ [rad].
 pub fn roche_x(omega: f64, theta: f64) -> f64 {
@@ -120,7 +127,7 @@ impl RocheStar {
 
     /// Critical angular velocity Ω_crit = √(8 G M / (27 R_pole³)) [rad s⁻¹].
     pub fn omega_crit(&self) -> f64 {
-        (8.0 * G * self.mass / (27.0 * self.r_pole.powi(3))).sqrt()
+        critical_omega(self.mass, self.r_pole)
     }
 
     /// Angular velocity Ω [rad s⁻¹].

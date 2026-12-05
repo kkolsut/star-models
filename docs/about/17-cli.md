@@ -16,6 +16,16 @@ cargo run --release -p stellar-cli -- [options]
 | `--f-cno <f>` | CNO fraction of $`Z`$ (default 0.7) |
 | `--points <N>` | mesh points (default 800) |
 | `--alpha-ov <α>` | step overshoot of a convective core, 0–0.5 (default 0; mixing only, used by `--evolve`) |
+| `--omega <ω>` | rotation: initial Ω/Ω_crit on the ZAMS, 0–0.8 (default 0; spherical approximation, checked against MIST to ≲2% in L, 1% in R) |
+| `--diffusion` | mix the composition by diffusion instead of instantly (used by --evolve) |
+| `--f-ov <f>` | exponential overshoot at every convective boundary, 0–0.1 (default 0; implies --diffusion) |
+| `--f0-ov <f₀>` | reference point of the exponential overshoot, f₀ H_P inside the zone (default 0.005) |
+| `--d-ov-min <D>` | cut-off of the overshoot diffusion coefficient [cm² s⁻¹] (default 0.01) |
+| `--ledoux` | Ledoux criterion with semiconvective mixing (implies --diffusion) |
+| `--alpha-sc <α>` | semiconvection efficiency (default 0.04) |
+| `--rotational-mixing` | Eddington–Sweet circulation and shear (Heger et al. 2000); needs --omega; implies --diffusion |
+| `--f-c <f>, --f-mu <f>` | rotational mixing: share given to the composition (default 0.01), weight of μ-gradients (default 0) |
+| `--settling` | gravitational settling of helium and metals (Thoul et al. 1994; implies --diffusion) |
 | `-o, --output <file>` | write the profile CSV |
 | `--json <file>` | write the summary JSON |
 | `--sweep <M1,M2,…>` | solve a ZAMS sequence by continuation and print a table |
@@ -48,6 +58,9 @@ stellar-cli --mass 3 --z 0.008 -v
 stellar-cli --mass 1 --evolve --until age --max-age 4.57
 stellar-cli --mass 5 --evolve --until max --track track.csv -o final_profile.csv
 stellar-cli --mass 3 --evolve --alpha-ov 0.2
+stellar-cli --mass 3 --evolve --f-ov 0.016
+stellar-cli --mass 5 --omega 0.5 --evolve --rotational-mixing
+stellar-cli --mass 1 --evolve --until age --max-age 4.57 --settling
 stellar-cli --mass 60 --evolve --wind --track m60.csv
 stellar-cli --mass 1 --z 0.0142 --helium-from-z
 stellar-cli --mass 1 --eos full --opacity tables --atmosphere krishna-swamy --f-cno 0.709
@@ -56,7 +69,9 @@ stellar-cli --mass 1 --eos full --opacity tables --atmosphere krishna-swamy --f-
 The summary also prints the central degeneracy parameter $`\eta_c`$ and, with an integrated
 atmosphere, the fitting depth, the photosphere's depth and height above the last mesh point, and the
 photospheric pressure. The profile CSV has the columns `B_comp`, `eta_degeneracy`, `Gamma_C`,
-`x_H`, `x_He1`, `x_He2`, `x_H2` (local diagnostics of the EOS).
+`x_H`, `x_He1`, `x_He2`, `x_H2` (local diagnostics of the EOS), `nabla_L`, `omega_rad_s`, `j_cm2_s`,
+`D_mix_cm2_s` and `nu_mix_cm2_s` (rotation and mixing). With rotation the summary prints
+$`\Omega/\Omega_{\mathrm{crit}}`$, $`v_{\mathrm{eq}}`$, $`J`$ and $`E_{\mathrm{rot}}`$, and the mixing options in use.
 
 Besides the global quantities, the summary prints the gravitational redshift, the largest screening
 exponent, the fundamental radial mode with $`\omega/\omega_{\mathrm{ac}}`$, and any warnings. With

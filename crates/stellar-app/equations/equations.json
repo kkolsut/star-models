@@ -322,5 +322,41 @@
   {
     "id": "rot_gd",
     "tex": "g_{\\mathrm{eff}} = \\sqrt{\\left(-\\frac{G M}{R^{2}} + \\Omega^{2} R \\sin^{2}\\theta\\right)^{2} + \\left(\\Omega^{2} R \\sin\\theta\\cos\\theta\\right)^{2}}, \\qquad T_{\\mathrm{eff}}(\\theta) \\propto g_{\\mathrm{eff}}^{\\beta}, \\qquad \\oint \\sigma\\, T_{\\mathrm{eff}}^{4}\\, dA = L"
+  },
+  {
+    "id": "struct_rot",
+    "tex": "\\frac{dP}{dm} = -\\frac{G m}{4\\pi r^4}\\, f_P, \\qquad f_P = 1 - \\frac{3\\,j^2}{2\\,G m\\, r}, \\qquad j = \\tfrac{2}{3}\\,\\Omega\\, r^2"
+  },
+  {
+    "id": "struct_rot_nabla",
+    "tex": "\\nabla_{\\mathrm{rad}} = \\frac{3\\,\\kappa\\, L\\, P}{16\\pi\\, a\\, c\\, G\\, m\\, T^4\\, f_P}, \\qquad g \\to \\frac{G m}{r^2}\\, f_P"
+  },
+  {
+    "id": "struct_rot_crit",
+    "tex": "\\omega = \\frac{\\Omega}{\\Omega_{\\mathrm{crit}}}, \\qquad \\Omega_{\\mathrm{crit}}^2 = \\frac{8\\,G M}{27\\,R^3}"
+  },
+  {
+    "id": "evo_rot_j",
+    "tex": "\\Omega_{\\mathrm{zone}} = \\frac{\\int_{\\mathrm{zone}} j\\,dm}{\\int_{\\mathrm{zone}} \\tfrac{2}{3}\\, r^2\\, dm}, \\qquad \\frac{\\partial \\Omega}{\\partial t} = \\frac{1}{i}\\frac{\\partial}{\\partial m}\\!\\left[(4\\pi r^2\\rho)^2\\, i\\,\\nu\\, \\frac{\\partial \\Omega}{\\partial m}\\right],\\ i = \\tfrac{2}{3} r^2"
+  },
+  {
+    "id": "evo_diffusion",
+    "tex": "\\frac{\\partial X_i}{\\partial t} = \\frac{\\partial}{\\partial m}\\!\\left[(4\\pi r^2 \\rho)^2 D\\, \\frac{\\partial X_i}{\\partial m}\\right] - \\frac{\\partial}{\\partial m}\\left(4\\pi r^2\\rho\\, X_i\\, w_i\\right)"
+  },
+  {
+    "id": "evo_dconv",
+    "tex": "D_{\\mathrm{conv}} = \\tfrac{1}{3}\\, v_{\\mathrm{conv}}\\, \\ell, \\qquad D_{\\mathrm{ov}} = D_0 \\exp\\!\\left(-\\frac{2\\,|r - r_0|}{f\\, H_{P,0}}\\right), \\quad |r_0 - r_b| = f_0\\, H_P(r_b)"
+  },
+  {
+    "id": "evo_dsc",
+    "tex": "\\nabla_{\\mathrm{L}} = \\nabla_{\\mathrm{ad}} + \\frac{B}{\\delta}, \\qquad D_{\\mathrm{sc}} = \\frac{\\alpha_{\\mathrm{sc}}\\, K}{6\\, c_P\\, \\rho}\\, \\frac{\\nabla_{\\mathrm{rad}} - \\nabla_{\\mathrm{ad}}}{\\nabla_{\\mathrm{L}} - \\nabla_{\\mathrm{rad}}}, \\quad K = \\frac{4 a c T^3}{3 \\kappa \\rho}"
+  },
+  {
+    "id": "evo_drot",
+    "tex": "D = D_{\\mathrm{conv}} + D_{\\mathrm{ov}} + D_{\\mathrm{sc}} + f_c\\left(D_{\\mathrm{DSI}} + D_{\\mathrm{SSI}} + D_{\\mathrm{ES}}\\right), \\qquad \\nu = D_{\\mathrm{conv}} + D_{\\mathrm{ov}} + D_{\\mathrm{sc}} + D_{\\mathrm{DSI}} + D_{\\mathrm{SSI}} + D_{\\mathrm{ES}}"
+  },
+  {
+    "id": "evo_ves",
+    "tex": "v_e = \\frac{\\nabla_{\\mathrm{ad}}}{\\delta\\,(\\nabla_{\\mathrm{ad}} - \\nabla)}\\, \\frac{\\Omega^2 r^3 L}{(G m)^2} \\left[\\frac{2\\,(\\varepsilon_{\\mathrm{nuc}} - \\varepsilon_\\nu)\\, r^2}{L} - \\frac{2 r^2}{m} - \\frac{3}{4\\pi\\rho r}\\right], \\qquad v_{\\mathrm{ES}} = \\max\\left(|v_e| - |v_\\mu|,\\, 0\\right)"
   }
 ]

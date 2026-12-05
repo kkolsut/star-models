@@ -3,5 +3,6 @@
 
 pub mod banded;
 pub mod henyey;
+pub mod tridiagonal;
 
 pub use henyey::{BvpProblem, HenyeyNewton, IterInfo, NewtonOptions, ResidualSummary, StepOutcome};

@@ -4,9 +4,15 @@
 //! `y = (ln r, ln P, ln T, L / L_scale)`.
 //!
 //! * d ln r / dm = 1 / (4π r³ ρ)                    (mass continuity)
-//! * d ln P / dm = −G m / (4π r⁴ P)                  (hydrostatic equilibrium)
+//! * d ln P / dm = −G m f_P / (4π r⁴ P)              (hydrostatic equilibrium)
 //! * dL / dm     = ε_nuc + ε_grav − ε_ν              (energy generation)
 //! * d ln T / dm = ∇ · d ln P / dm                   (energy transport)
+//!
+//! With rotation (plan 5.2; spherical approximation, `docs/physics/08`) every
+//! point carries a specific angular momentum j and f_P = 1 − 3j²/(2Gmr); the
+//! radiative gradient is divided by f_P, so the temperature equation stays the
+//! diffusion law, and the convection formulas use g f_P. Without rotation
+//! f_P = 1.
 //!
 //! Here ∇ = ∇_rad in radiative layers. In convective layers
 //! (Schwarzschild: ∇_rad > ∇_ad), ∇ comes from mixing-length theory.
@@ -24,7 +30,7 @@
 //!   T = T_atm(τ_fit) and P = P_atm(τ_fit) for T_eff from L = 4πR²σT_eff⁴ with
 //!   the photospheric radius R = r_N + Δr (see [`crate::physics::atmosphere`])
 
-use super::local::{LocalState, evaluate};
+use super::local::{LocalState, centrifugal_factor, evaluate_rotating};
 use crate::composition::Composition;
 use crate::constants::{FOUR_PI, G, SIGMA_SB};
 use crate::physics::atmosphere::{Atmosphere, AtmosphereSolution, photosphere_pressure, surface};
@@ -59,6 +65,9 @@ pub struct StructureProblem<'a> {
     pub l_scale: f64,
     /// Previous time step, for ε_grav (None for a static model).
     pub prev: Option<PrevStep>,
+    /// Specific angular momentum at every mesh point [cm² s⁻¹] (plan 5.2);
+    /// empty for a non-rotating star.
+    pub j: Vec<f64>,
     /// The last atmosphere integrated, keyed on (r_N, L): the outer boundary
     /// condition does not depend on P_N, T_N, so the Jacobian columns of those
     /// reuse it.
@@ -75,22 +84,42 @@ impl<'a> StructureProblem<'a> {
             alpha_mlt,
             l_scale,
             prev: None,
+            j: Vec::new(),
             atm_cache: std::cell::RefCell::new(None),
         }
     }
 
+    /// Specific angular momentum at mesh point `k` (0 without rotation).
+    pub fn j_at(&self, k: usize) -> f64 {
+        self.j.get(k).copied().unwrap_or(0.0)
+    }
+
+    /// Whether the star rotates.
+    pub fn rotating(&self) -> bool {
+        self.j.iter().any(|&j| j != 0.0)
+    }
+
     /// Evaluate the full local physics at mesh point `k` for unknowns `y`.
     pub fn local_at(&self, k: usize, y: &[f64]) -> LocalState {
-        evaluate(
+        let r = y[I_LNR].exp();
+        evaluate_rotating(
             self.physics,
             self.alpha_mlt,
             &self.comp[k],
             self.m[k],
-            y[I_LNR].exp(),
+            r,
             y[I_LNP].exp(),
             y[I_LNT].exp(),
             y[I_L] * self.l_scale,
+            centrifugal_factor(self.j_at(k), self.m[k], r),
         )
+    }
+
+    /// Mass for the surface gravity of the outer boundary, G M f_P / R²
+    /// (= M without rotation).
+    fn surface_mass(&self, r: f64) -> f64 {
+        let k = self.m.len() - 1;
+        self.mass * centrifugal_factor(self.j_at(k), self.mass, r)
     }
 
     /// ε_grav = −c_P T (Δ ln T − ∇_ad Δ ln P) / Δt for a state against the
@@ -108,15 +137,18 @@ impl<'a> StructureProblem<'a> {
         let m = 0.5 * (self.m[k] + self.m[k + 1]);
         let comp = self.comp[k].lerp(&self.comp[k + 1], 0.5);
         let mid = |i: usize| 0.5 * (a[i] + b[i]);
-        let s = evaluate(
+        let r = mid(I_LNR).exp();
+        let j = 0.5 * (self.j_at(k) + self.j_at(k + 1));
+        let s = evaluate_rotating(
             self.physics,
             self.alpha_mlt,
             &comp,
             m,
-            mid(I_LNR).exp(),
+            r,
             mid(I_LNP).exp(),
             mid(I_LNT).exp(),
             mid(I_L) * self.l_scale,
+            centrifugal_factor(j, m, r),
         );
         let eps_grav = match &self.prev {
             None => 0.0,
@@ -150,8 +182,9 @@ impl StructureProblem<'_> {
             return Some(s.clone());
         }
         let k = self.m.len() - 1;
+        let r = yn[I_LNR].exp();
         let s =
-            surface(self.physics, a, self.alpha_mlt, &self.comp[k], self.mass, yn[I_LNR].exp(), yn[I_L] * self.l_scale);
+            surface(self.physics, a, self.alpha_mlt, &self.comp[k], self.surface_mass(r), r, yn[I_L] * self.l_scale);
         *self.atm_cache.borrow_mut() = Some((key, s.clone()));
         Some(s)
     }
@@ -188,7 +221,7 @@ impl BvpProblem for StructureProblem<'_> {
         let dm = self.m[k + 1] - self.m[k];
         let (s, eps_grav) = self.interval_state(k, a, b);
         let r = s.r;
-        let dlnp_dm = -G * s.m / (FOUR_PI * r.powi(4) * s.p);
+        let dlnp_dm = -G * s.m * s.f_p / (FOUR_PI * r.powi(4) * s.p);
         out[0] = (b[I_LNR] - a[I_LNR]) - dm / (FOUR_PI * r.powi(3) * s.rho());
         out[1] = (b[I_LNP] - a[I_LNP]) - dm * dlnp_dm;
         out[2] = (b[I_L] - a[I_L]) - dm * (s.eps() - s.eps_nu() + eps_grav) / self.l_scale;
@@ -204,7 +237,7 @@ impl BvpProblem for StructureProblem<'_> {
             Atmosphere::GreyClosedForm => {
                 let rho = self.physics.eos.eval(p, t, comp).rho;
                 let kappa = self.physics.opacity.kappa(rho, t, comp);
-                out[0] = yn[I_LNP] - photosphere_pressure(self.mass, r, t, kappa).ln();
+                out[0] = yn[I_LNP] - photosphere_pressure(self.surface_mass(r), r, t, kappa).ln();
                 out[1] = l / (FOUR_PI * SIGMA_SB * r * r * t.powi(4)) - 1.0;
             }
             Atmosphere::Integrated(_) => {

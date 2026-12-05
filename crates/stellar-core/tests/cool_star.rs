@@ -183,7 +183,7 @@ fn degenerate_helium_core() {
 #[ignore = "slow: full physics evolution (about an hour on a desktop)"]
 fn calibrated_sun() {
     let phys = Physics::from_options(&PhysicsOptions::all_upgrades());
-    let p = StarParams { n_points: 400, ..StarParams::sun_calibrated() };
+    let p = StarParams { n_points: 400, ..StarParams::sun_calibrated_no_diffusion() };
     let zams = solve_model(&p, &phys, None, &mut NoControl).unwrap();
     let opts = EvolutionOptions {
         stop: StopCondition::Age(4.57e9),

@@ -113,13 +113,13 @@ The degeneracy coefficient is where $`P_{\mathrm{nd}} = P_{\mathrm{nr}}`$ in the
 | Tabulated opacity (D14) | measured: central $`\kappa`$ 0.57 of the analytic value; alone raises the ZAMS Sun's $`L`$ by 63% | done, stage 4 (selectable) |
 | Ionisation in the EOS (D15a) | measured: $`\nabla_{\mathrm{ad}}`$ 0.40 → 0.12 near 10⁴ K; envelope base 0.967 → 0.761 R alone, 0.727 R with tables and atmosphere | done, stage 4 (selectable) |
 | Electron degeneracy (D15b) | measured: ZAMS Sun $`\eta_c = -1.5`$, $`L`$ −7%; enables < 0.4 M☉ and red giants | done, stage 4 (selectable); red-giant cores need stage 5 |
-| Core overshoot (D16) | main sequence 10–25% longer above 1.2 M☉; measured +26% (3 M☉) and +23% (5 M☉) at $`\alpha_{\mathrm{ov}} = 0.2`$ | step overshoot done (phase 2, off by default); diffusive form phase 8 |
+| Core overshoot (D16) | main sequence 10–25% longer above 1.2 M☉; measured +26% (3 M☉) and +23% (5 M☉) at $`\alpha_{\mathrm{ov}} = 0.2`$ | step overshoot done (phase 2, off by default); exponential form done (8.2, off by default): $`f = 0.01, 0.02`$ gives +15%, +30% (3 M☉) |
 | Mass loss (E1) | 1% of $`M`$ at 20 M☉, 10–20% at 60 M☉ on the main sequence; measured with the standard rates: 60 M☉ loses 14.3% on the main sequence, 20 M☉ 2.4%, 5 M☉ 0.10% | done, phase 4 (off by default) |
-| Rotation (E3) | a few % in structure, 20–30% in lifetime for fast rotators | shape and gravity darkening for display done (5.1); structure planned, phases 5 and 8 |
+| Rotation (E3) | a few % in structure, 20–30% in lifetime for fast rotators | display done (5.1); structure done (5.2, spherical approximation, off by default): 5 M☉ at $`\omega = 0.6`$ $`L`$ −2.5%, $`R`$ +2.6%; against MIST (1.5–20 M☉, ω 0.4–0.8) ΔR within 0.9 points, ΔL 1.2–1.9× too large (≤ 1.6 points), ΔT_c within 0.1 points; rotational mixing done (8.4, off by default) : 5 M☉ at $`\omega = 0.5`$ main sequence +27% with the default $`f_c = 0.01`$, $`f_\mu = 0`$, +1.3% with $`f_\mu = 0.05`$ |
 | Integrated, non-grey atmosphere (D13, F3) | measured on the analytic ZAMS Sun: $`R`$ −1% (grey integrated), −0.1% (Krishna Swamy); $`P_{\mathrm{phot}}`$ up to 2× | done, stage 4 (selectable) |
 | pp branching and newer rates (D11) | pp rate 5–7% low, CNO rate about 2× high, plus up to 50% from $`\psi`$; measured with the per-channel $`Q`$ and the other stage-1 changes: ZAMS Sun $`L`$ −1.0%, 1 M☉ main sequence 14.03 → 15.12 Gyr, 3 M☉ 285.9 → 268.6 Myr | done, phase 1: $`\psi`$, pp and ¹⁴N(p,γ) rates from Solar Fusion III |
 | Separate $`Q`$ for CNO (D12) | CNO-burning lifetimes 4% too long; measured −4.3% (3 M☉), −4.4% (5 M☉) | done, phase 1 |
-| Element settling (F1) | Sun: surface $`Y`$ −0.03, $`Z`$ −10% in 4.6 Gyr | planned, phase 8 |
+| Element settling (F1) | Sun: surface $`Y`$ −0.03, $`Z`$ −10% in 4.6 Gyr | done (8.5, off by default): full physics, 4.57 Gyr: $`\Delta Y_s = -0.032`$, $`Z_s`$ −10.2% |
 | Molecular hydrogen (F2) | decides full convection at 0.1–0.5 M☉ | done, stage 4 (in the full EOS) |
 | Non-radial modes (E4) | a new output, not a correction | diagnostics ($`N^2`$, $`S_l`$, spacings) done in phase 2; modes planned, phase 9 |
 | General relativity (E2) | $`10^{-6}`$ to $`10^{-5}`$ | not planned; redshift output done (phase 1) |
@@ -173,8 +173,7 @@ Two points on this order, from the review of these pages on 2026-11-11:
 
 Order of execution: 0 → 1 → {2, 4, 5.1} → 3 → 6 → 7 → 5.2 → 8 → 9.
 
-**Solar calibration** (provisional after phases 3, 6 and 7; repeated and final after settling
-exists in phase 8). Three parameters are adjusted, the initial helium
+**Solar calibration** (provisional after phases 3, 6 and 7; final, with settling, in 8.6). Three parameters are adjusted, the initial helium
 $`Y_0`$, the initial metallicity $`Z_0`$ and $`\alpha_{\mathrm{MLT}}`$, so that a 1 M☉ model at
 4.57 Gyr matches three observables: $`L_\odot`$, $`R_\odot`$ and the surface $`(Z/X)_\odot`$ of the
 adopted abundance mixture. The mixture and the treatment of settling must be stated with the
@@ -201,7 +200,35 @@ $`X_c = 1 - Y_C - Z_C = 0.347`$. Our $`Y_0`$ is 0.012 higher and the envelope 0.
 both in the direction expected without settling (settling lowers the surface $`Z/X`$ and deepens
 the envelope; it is plan 8.5). The parameters are the preset `StarParams::sun_calibrated()` and
 the app's *Calibrated Sun* button; `tests/cool_star.rs::calibrated_sun` (ignored, slow) re-checks
-them. The final three-parameter calibration is plan 8.6.
+them. The final three-parameter calibration (plan 8.6) follows.
+
+**Final calibration with settling (plan 8.6, done 2026-12-03)** **[measured]**, the same physics
+set and mixture, with gravitational settling of helium and metals (Thoul et al. 1994, plan 8.5; no
+other mixing outside convective zones), 400 points and the same coarse time steps; three parameters
+$`Y_0`$, $`(Z/X)_0`$, $`\alpha_{\mathrm{MLT}}`$ against $`L_\odot`$, $`R_\odot`$ and the surface
+$`(Z/X)_\odot = 0.0245`$ (`examples/solar_calibration_settling.rs`, Newton with Broyden updates, three
+iterations; log in [`docs/measurements/solar-calibration.md`](../measurements/solar-calibration.md)):
+
+| $`Y_0`$ | $`X_0`$ | $`Z_0`$ | $`\alpha_{\mathrm{MLT}}`$ | $`L`$, $`R`$ at 4.57 Gyr | $`T_{\mathrm{eff}}`$ | $`(Z/X)_s`$ | $`\Delta Y_s`$ | $`\Delta Z_s/Z_0`$ | envelope base | $`T_c`$ | $`X_c`$ |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0.2929 | 0.6874 | 0.01967 | 2.225 | 1.0001, 1.0000 | 5772 K | 0.0245 | −0.032 | −10.1% | 0.717 R | 1.578×10⁷ K | 0.315 |
+
+These replace the provisional values: `StarParams::sun_calibrated()` (settling on) and the app's
+*Calibrated Sun* button; the provisional set stays as `sun_calibrated_no_diffusion()`. Against B16-GS98:
+settling moved the envelope base from 0.733 to 0.717 R (helioseismic 0.713, B16 0.7116), $`\alpha`$
+from 2.02 to 2.225 (B16 2.18), $`Z_0`$ to 0.0197 (B16 0.0187) and the surface helium drop is B16's
+(−0.032 against −0.029). $`Y_0`$ rose to 0.293, 0.021 above B16's 0.2718: the gap was 0.012 without
+settling and is not explained by it; suspects are the same as for the low ZAMS luminosities of 7.9
+(nuclear rates, EOS, opacity mixture), none isolated. The test is
+`tests/mixing.rs::sun_with_full_physics` (ignored, an hour or more).
+
+*7.9 re-run with $`\alpha_{\mathrm{MLT}} = 2.225`$* (ZAMS table, same masses; output appended to
+[`docs/measurements/validation.md`](../measurements/validation.md)). Only stars with convective
+envelopes change: 1 M☉ $`R`$ −1.6% against the fit (was −0.1%), $`L`$ −6.2% (was −6.7%); 0.8 M☉
+$`R`$ −2.3% (was −1.5%); 0.5 M☉ unchanged within 0.1%; 1.5–20 M☉ identical to the digits shown. The
+tolerances (5% in $`L`$, 3% in $`R`$) are exceeded where they were before (bold rows below) and by
+0.5 M☉ in $`R`$ (−3.8%). The lifetimes were not re-run (hours with the Fermi–Dirac EOS; the
+intermediate-mass lifetimes do not depend on $`\alpha_{\mathrm{MLT}}`$).
 
 **Validation against published models (plan 7.9)** **[measured]**. Different physics, unlike
 track V. Reference set: the Eggleton-code models of Pols et al. (1998), represented by the ZAMS fits

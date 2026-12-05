@@ -17,10 +17,11 @@ It is **not quantitatively solar**. With $`X = 0.70`$ and $`Z = 0.02`$:
 
 This model also has $`T_{\mathrm{eff}} \approx 4380`$ K. The causes were measured by swapping one ingredient at a time (plan 7.7): the opacity tables alone raise L to 0.68 L☉ (the analytic central κ is 1.8 times the OPAL value), the EOS with ionisation alone moves the envelope base to 0.76 R, and the integrated atmosphere changes R by at most 1%. Only all of them together come close: with Physics › All upgrades the same 1 M☉ model has L = 0.648 L☉, R = 0.905 R☉, T_eff = 5444 K and its envelope base at 0.727 R, uncalibrated. That set is about 130 times slower and is not the default (see [`docs/physics/11`](../physics/11-validity-and-roadmap.md)).
 
-*Provisional solar calibration* (Physics › Calibrated Sun): with all upgrades, $`Y_0 = 0.2834`$,
-$`Z_0 = 0.01714`$ ($`Z/X = 0.0245`$, Grevesse & Noels 1993) and $`\alpha_{\mathrm{MLT}} = 2.020`$ give $`L_\odot`$
-and $`R_\odot`$ at 4.57 Gyr, $`T_{\mathrm{eff}} = 5772`$ K and the envelope base at 0.733 R (helioseismic 0.713 R;
-no element settling yet, which deepens it). Against the published Eggleton-code grid (Tout et al. 1996, Hurley et al. 2000; plan 7.9) the full set gives ZAMS luminosities within 7% and radii within 4% for 0.5–20 M☉, and main-sequence lifetimes 8–19% shorter (that grid includes core overshoot, which is off here by default).
+*Solar calibration* (Physics › Calibrated Sun, plan 8.6): with all upgrades and gravitational settling,
+$`Y_0 = 0.2929`$, $`Z_0 = 0.01967`$ and $`\alpha_{\mathrm{MLT}}`$ = 2.225 give $`L_\odot`$, $`R_\odot`$ and the
+surface $`Z/X = 0.0245`$ (Grevesse & Noels 1993) at 4.57 Gyr, $`T_{\mathrm{eff}} = 5772`$ K and the envelope
+base at 0.717 R (helioseismic 0.713 R). Settling lowers the surface helium by 0.032 and the metals by
+10%, as in standard solar models; $`Y_0`$ is 0.02 above theirs (cause not isolated). Against the published Eggleton-code grid (Tout et al. 1996, Hurley et al. 2000; plan 7.9) the full set gives ZAMS luminosities within 7% and radii within 4% for 0.5–20 M☉, and main-sequence lifetimes 8–19% shorter (that grid includes core overshoot, which is off here by default).
 
 With $`Z = 0.008`$ the same physics reproduces the classic StatStar Sun of Carroll & Ostlie
 ($`L \approx 0.83\,L_\odot`$, $`T_{\mathrm{eff}} \approx 5500`$ K). This confirms that the
@@ -50,16 +51,19 @@ equations are solved accurately. They say nothing about how realistic the physic
   * Global results are converged at 800 points: for the 5 M☉ crossing, $`L`$ is within 0.2% of the
     3000-point value.
   * More mesh points resolve the shell's profile better.
-* **Core overshoot** is a step in the mixing only ($`\alpha_{\mathrm{ov}}`$, off by default); its value is
-  a calibration, not a prediction.
+* **Core overshoot** (step $`\alpha_{\mathrm{ov}}`$ or exponential $`f`$) acts on the mixing only and is
+  off by default; its value is a calibration, not a prediction.
+* **Semiconvection, rotational mixing and settling** are options of the diffusion step (off by
+  default). Their coefficients are order-of-magnitude prescriptions with calibrated efficiency factors.
+  Rotation in the structure is a spherical approximation: against the MIST rotating models (ω = 0.4–0.8)
+  it gets ΔR right to 0.9 percentage points but overestimates the drop in L by up to 1.6 points. Settling has no
+  radiative levitation.
 * **Mass loss** (off by default) uses two fitted rates: de Jager et al. (1988) in its linear form,
   times a metallicity factor taken from Vink et al. (2001), above 8000 K, and Reimers below. The
   combination, the step at 8000 K and the efficiency factor are choices, not predictions; real
   hot-star winds depend on more than $`L`$, $`T_{\mathrm{eff}}`$ and $`Z`$. Reimers' $`\eta`$ is
   calibrated on low-mass red giants, which this model does not reach. No Wolf–Rayet,
   luminous-blue-variable or dust-driven winds.
-* **Not included:** diffusive (exponential) overshoot, envelope overshoot, semiconvection, rotational
-  mixing.
 * **Pulsation:** the period is computed, but driving is not. The instability strip is an empirical band,
   so stars are flagged by position, not by a stability analysis.
 
@@ -69,9 +73,8 @@ equations are solved accurately. They say nothing about how realistic the physic
 * Electron degeneracy and Coulomb interactions, which matter below about 0.4 M☉.
 * Tabulated opacities (OPAL/OP, low-temperature molecular tables) and detailed model atmospheres; a grey
   Eddington atmosphere is used instead.
-* Rotation in the structure, magnetic fields, element diffusion and non-radial
-  oscillation modes. The 3D view can draw a rotating star (Roche shape, gravity darkening), but the
-  interior is not recomputed.
+* Rotation beyond the spherical approximation (distorted shells, magnetic braking, rotationally
+  enhanced winds), magnetic fields, radiative levitation and non-radial oscillation modes.
 * Very massive stars (above about 50 M☉) approach the Eddington limit, where this simple treatment
   becomes crude.
 * General relativity. The structure equations are Newtonian; the relativistic corrections are

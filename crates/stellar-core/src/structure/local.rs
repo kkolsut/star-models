@@ -18,11 +18,14 @@ pub struct LocalState {
     pub nuc: NuclearRates,
     /// Thermal-neutrino losses (zero when they are off).
     pub nu: NeutrinoLosses,
-    /// Local gravity G m / r².
+    /// Effective local gravity G m f_P / r² (f_P = 1 without rotation).
     pub g: f64,
+    /// Centrifugal factor f_P = 1 − 3j²/(2Gmr) of the spherical
+    /// approximation (plan 5.2); 1 without rotation.
+    pub f_p: f64,
     /// Pressure scale height P / (ρ g).
     pub hp: f64,
-    /// Radiative gradient ∇_rad = 3 κ L P / (16 π a c G m T⁴).
+    /// Radiative gradient ∇_rad = 3 κ L P / (16 π a c G m T⁴ f_P).
     pub nabla_rad: f64,
     pub mlt: MltResult,
 }
@@ -45,7 +48,14 @@ impl LocalState {
     }
 }
 
-/// Evaluate EOS, opacity, nuclear rates and convection at one point.
+/// Centrifugal factor of the spherical approximation, f_P = 1 − 3j²/(2Gmr)
+/// for a shell of specific angular momentum `j` (`docs/physics/08`, plan 5.2).
+pub fn centrifugal_factor(j: f64, m: f64, r: f64) -> f64 {
+    if j == 0.0 { 1.0 } else { 1.0 - 1.5 * j * j / (G * m * r) }
+}
+
+/// Evaluate EOS, opacity, nuclear rates and convection at one point
+/// (non-rotating).
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate(
     phys: &Physics,
@@ -57,13 +67,31 @@ pub fn evaluate(
     t: f64,
     l: f64,
 ) -> LocalState {
+    evaluate_rotating(phys, alpha_mlt, comp, m, r, p, t, l, 1.0)
+}
+
+/// Evaluate EOS, opacity, nuclear rates and convection at one point with the
+/// centrifugal factor `f_p` (plan 5.2): ∇_rad is divided by f_P, as spherical
+/// radiative diffusion requires, and the convection formulas see g f_P.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_rotating(
+    phys: &Physics,
+    alpha_mlt: f64,
+    comp: &Composition,
+    m: f64,
+    r: f64,
+    p: f64,
+    t: f64,
+    l: f64,
+    f_p: f64,
+) -> LocalState {
     let eos = phys.eos.eval(p, t, comp);
     let kappa = phys.opacity.kappa(eos.rho, t, comp);
     let nuc = phys.nuclear.eps_eta(eos.rho, t, eos.eta, comp);
     let nu = phys.neutrino_losses(eos.rho, t, comp);
-    let g = G * m / (r * r);
+    let g = G * m / (r * r) * f_p;
     let hp = p / (eos.rho * g);
-    let nabla_rad = 3.0 * kappa * l * p / (4.0 * FOUR_PI * A_RAD * C * G * m * t.powi(4));
+    let nabla_rad = 3.0 * kappa * l * p / (4.0 * FOUR_PI * A_RAD * C * G * m * t.powi(4) * f_p);
     let mlt = mlt(&MltInput {
         nabla_rad,
         nabla_ad: eos.nabla_ad,
@@ -78,5 +106,5 @@ pub fn evaluate(
         hopf_a: 1.0,
         thin_elements: phys.atmosphere.thin_elements(),
     });
-    LocalState { m, r, p, t, l, eos, kappa, nuc, nu, g, hp, nabla_rad, mlt }
+    LocalState { m, r, p, t, l, eos, kappa, nuc, nu, g, f_p, hp, nabla_rad, mlt }
 }

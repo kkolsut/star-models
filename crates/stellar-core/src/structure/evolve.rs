@@ -44,8 +44,8 @@
 use super::equations::{I_L, I_LNP, I_LNR, I_LNT, NVAR, PrevStep};
 use super::mesh::{make_mesh, outer_integral, remap, remap_fixed_mass};
 use super::model::{ConvectiveZone, Phase, Profile, RunTotals, StarModel, StarParams};
-use super::remesh::{RemeshOptions, refine_mesh, remap_composition};
-use super::solve::{SolveControl, SolveError, solve_structure};
+use super::remesh::{RemeshOptions, refine_mesh, remap_composition, remap_conservative};
+use super::solve::{SolveControl, SolveError, solve_structure_rotating};
 use crate::composition::Composition;
 use crate::constants::{G, L_SUN, YEAR};
 use crate::physics::Physics;
@@ -297,7 +297,11 @@ impl Evolution {
             // below the lower mass limit of the model.
             let mass_new = (mass_old + mdot * dt).max(StarParams::MASS_RANGE.0.min(mass_old));
             let comps_burnt = advance_composition(old, dt * YEAR);
+            let mut j = advance_rotation(old, dt * YEAR);
             let (mut comps, mut prev) = if mass_new != mass_old {
+                if !j.is_empty() {
+                    j = remap_fixed_mass(q_old, &j, 1, mass_old, mass_new);
+                }
                 at_fixed_mass(q_old, &comps_burnt, &ln_p, &ln_t, mass_old, mass_new, dt * YEAR, old.params.f_cno)
             } else {
                 (comps_burnt.clone(), PrevStep { ln_p: ln_p.clone(), ln_t: ln_t.clone(), dt: dt * YEAR })
@@ -306,19 +310,23 @@ impl Evolution {
                 let m_old: Vec<f64> = q_old.iter().map(|q| q * mass_new).collect();
                 let m_new: Vec<f64> = q_new.iter().map(|q| q * mass_new).collect();
                 comps = remap_composition(&m_old, &comps, &m_new, old.params.f_cno);
+                if !j.is_empty() {
+                    j = remap_conservative(&m_old, &j, &m_new);
+                }
                 let pt: Vec<f64> = prev.ln_p.iter().zip(&prev.ln_t).flat_map(|(p, t)| [*p, *t]).collect();
                 let pt = remap(q_old, &pt, 2, &q_new);
                 prev.ln_p = pt.iter().step_by(2).copied().collect();
                 prev.ln_t = pt.iter().skip(1).step_by(2).copied().collect();
             }
             let opts = NewtonOptions { max_iter: 40, tol: 1e-8 };
-            match solve_structure(
+            match solve_structure_rotating(
                 &old.params,
                 mass_new,
                 physics,
                 &q_new,
                 comps,
                 Some(prev),
+                j,
                 y0.clone(),
                 l_scale,
                 opts,
@@ -404,7 +412,7 @@ pub fn fmt_age(yr: f64) -> String {
 }
 
 /// Mass associated with each mesh point (half of each neighbouring interval).
-fn point_masses(m: &[f64]) -> Vec<f64> {
+pub(crate) fn point_masses(m: &[f64]) -> Vec<f64> {
     let n = m.len();
     (0..n)
         .map(|k| {
@@ -514,7 +522,9 @@ fn accumulate_run(old: &StarModel, new: &StarModel, comps: &[Composition], physi
         let e: Vec<f64> = (0..n)
             .map(|k| {
                 let c = p.composition_at(k, old.params.f_cno);
-                physics.eos.eval(p.p[k], p.t[k], &c).u - G * p.m[k] / p.r[k]
+                // Rotational kinetic energy ½ jΩ of the shell (plan 5.2).
+                let e_rot = 0.5 * p.j_at(k) * p.omega.get(k).copied().unwrap_or(0.0);
+                physics.eos.eval(p.p[k], p.t[k], &c).u - G * p.m[k] / p.r[k] + e_rot
             })
             .collect();
         run.wind_mass += lost;
@@ -618,10 +628,12 @@ pub fn core_overshoot(p: &Profile, zones: &[ConvectiveZone], alpha_ov: f64) -> O
 
 /// Index ranges [a, b] mixed as one unit: the convective runs, with a
 /// convective core extended by step overshoot (runs it reaches are merged).
-fn mixed_runs(model: &StarModel) -> Vec<(usize, usize)> {
+pub(crate) fn mixed_runs(model: &StarModel) -> Vec<(usize, usize)> {
     let p = &model.profile;
-    let mut runs = convective_runs(&p.convective);
-    if let Some(ov) = core_overshoot(p, &model.zones, model.params.alpha_ov) {
+    let mut runs = convective_runs(&super::mixing::mixing_flags(p, &model.params));
+    if let Some(ov) = core_overshoot(p, &model.zones, model.params.alpha_ov)
+        && runs.first().is_some_and(|r| r.0 == 0)
+    {
         let mut b = runs[0].1.max(ov.k_ov);
         let mut i = 1;
         while i < runs.len() && runs[i].0 <= b + 1 {
@@ -633,10 +645,23 @@ fn mixed_runs(model: &StarModel) -> Vec<(usize, usize)> {
     runs
 }
 
-/// Mix every mixed zone of `model` (a convective core including its overshoot
-/// region) to its mass average, then burn for Δt [s]: a mixed zone burns as one
-/// unit at its mass-averaged rate, and no point burns more than it contains.
+/// Mix, then burn for Δt [s]. Mixing is instant (every mixed zone, a
+/// convective core including its overshoot region, takes its mass average) or,
+/// if any option of [`super::model::MixingParams`] is on, the diffusion step of
+/// [`super::mixing`]. A mixed zone burns as one unit at its mass-averaged rate,
+/// and no point burns more than it contains.
 pub fn advance_composition(model: &StarModel, dt_s: f64) -> Vec<Composition> {
+    if model.params.mixing.diffusive() {
+        let c = super::mixing::coefficients(&model.profile, &model.zones, &model.params);
+        let mixed = super::mixing::diffuse(&model.profile, &model.params, &c.d, dt_s);
+        burn(model, mixed, dt_s)
+    } else {
+        burn(model, instant_mixing(model), dt_s)
+    }
+}
+
+/// Every mixed zone of `model` mixed to its mass average (no burning).
+pub fn instant_mixing(model: &StarModel) -> Vec<Composition> {
     let p = &model.profile;
     let n = p.len();
     let (mut x, mut y, mut z) = (p.x.clone(), p.y.clone(), p.z.clone());
@@ -649,6 +674,34 @@ pub fn advance_composition(model: &StarModel, dt_s: f64) -> Vec<Composition> {
             v[a..=b].iter_mut().for_each(|e| *e = avg);
         }
     }
+    let f_cno = model.params.f_cno;
+    (0..n).map(|k| normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno)).collect()
+}
+
+/// Specific angular momentum after the mixing step of Δt [s] (plan 5.2):
+/// solid rotation of every mixed zone with instant mixing, diffusion of Ω with
+/// the viscosity ν otherwise. Empty for a non-rotating model.
+pub fn advance_rotation(model: &StarModel, dt_s: f64) -> Vec<f64> {
+    let p = &model.profile;
+    if !p.rotating() {
+        return Vec::new();
+    }
+    if model.params.mixing.diffusive() {
+        let c = super::mixing::coefficients(p, &model.zones, &model.params);
+        super::mixing::transport_j(p, &c.nu, dt_s)
+    } else {
+        super::mixing::solid_runs(p, &mixed_runs(model))
+    }
+}
+
+/// Burn the mixed composition `mixed` of `model` for Δt [s].
+fn burn(model: &StarModel, mixed: Vec<Composition>, dt_s: f64) -> Vec<Composition> {
+    let n = mixed.len();
+    let mut x: Vec<f64> = mixed.iter().map(|c| c.x).collect();
+    let mut y: Vec<f64> = mixed.iter().map(|c| c.y).collect();
+    let z: Vec<f64> = mixed.iter().map(|c| c.z).collect();
+    let mut xc: Vec<f64> = mixed.iter().map(|c| c.x_c).collect();
+    let mut xo: Vec<f64> = mixed.iter().map(|c| c.x_o).collect();
     let r = burning_rates(model);
     for k in 0..n {
         let burnt_h = (r.h[k] * dt_s).min(x[k]).max(0.0);
@@ -669,7 +722,7 @@ pub fn advance_composition(model: &StarModel, dt_s: f64) -> Vec<Composition> {
 
 /// Composition from (possibly slightly unnormalised) mass fractions, scaled
 /// to sum to 1, with the CNO catalysts f_CNO Z₀ + X_C.
-fn normalised(x: f64, y: f64, z: f64, x_c: f64, x_o: f64, f_cno: f64) -> Composition {
+pub(crate) fn normalised(x: f64, y: f64, z: f64, x_c: f64, x_o: f64, f_cno: f64) -> Composition {
     let v = [x, y, z, x_c, x_o].map(|v| v.max(0.0));
     let s: f64 = v.iter().sum();
     let [x, y, z, x_c, x_o] = v.map(|v| v / s);

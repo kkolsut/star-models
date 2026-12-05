@@ -490,6 +490,30 @@ Out of reach after this stage, and stated in the app: helium flash, thermal puls
 
 ## Stage 6: rotation in the structure, mixing by diffusion
 
+*Status (2026-12-02, branch `agent/rotation`).* Done: 5.2, 8.1–8.6 (5.2 validity measured 2026-12-03).
+All off by default: no default result changes, the regression values are untouched. New inputs:
+`StarParams::omega` (CLI `--omega`) and `StarParams::mixing` (`MixingParams`: `--diffusion`,
+`--f-ov`, `--f0-ov`, `--d-ov-min`, `--ledoux`, `--alpha-sc`, `--rotational-mixing`, `--f-c`,
+`--f-mu`, `--settling`); any mixing option switches the evolution to the diffusion step
+(`structure/mixing.rs`). Measured numbers are in `physics/05` and `physics/08`; tests in
+`tests/rotation.rs` and `tests/mixing.rs`.
+
+* 5.2: validity measured against the MIST v1.2 rotating tracks (Choi et al. 2016; the Geneva tables
+  on VizieR were unreachable): 1.5–20 M☉ at ω = 0.40–0.78, ΔR within 0.9 percentage points, ΔL 1.2–1.9
+  times MIST's (the f_T = 1 bias), ΔT_c within 0.1 points (`examples/rotation_mist.rs`, `physics/08`).
+* 8.3: the Ledoux criterion acts on the mixing only; the structure keeps the Schwarzschild ∇.
+* 8.4: coefficients decided: Heger, Langer & Woosley (2000) (Eddington–Sweet, secular and dynamical
+  shear). Default f_c = 0.01, f_μ = 0 (their second set): 5 M☉ at ω = 0.5 lives 27% longer; their
+  "B" set (1/30, 0.05) gives +1.3% because the μ-gradient above the core stops the mixing.
+* 8.5: full Burgers system of Thoul et al. (1994), not the fits; Coulomb logarithm with the exponent
+  1.2 (typo in the paper). The analytic Sun's envelope is too thin for the solar target; the target
+  needs the full physics (test `sun_with_full_physics`, ignored).
+* 8.6 (done 2026-12-03): Y₀ = 0.2929, Z₀ = 0.01967, α_MLT = 2.225 with settling and the full
+  physics give L☉, R☉ and (Z/X)_s = 0.0245 at 4.57 Gyr; envelope base 0.717 R (was 0.733 R without
+  settling). `StarParams::sun_calibrated()` now has these values and settling on; the provisional
+  set is `sun_calibrated_no_diffusion()`. Y₀ stays 0.02 above B16 (open). 7.9 re-run for the ZAMS
+  table (only stars with convective envelopes change); lifetimes not re-run.
+
 ### 5.2 Rotation in the structure equations, E3 stage 2 (M), p. 8
 
 * After 7.8. Spherical approximation (f_T = 1), not the Kippenhahn–Thomas method.
@@ -575,7 +599,7 @@ Independent of the physics upgrades; from the scientific review of 2026-11-05.
 | Permission of the table authors (OPAL/LLNL, Ferguson, Potekhin) | before a public release of the binary | ask; if refused, the run-time "load tables" path (no web build) |
 | Where new controls go | 2.1 | main panel; or the Advanced group |
 | ~~Conduction fit~~ | 7.5 | **decided:** Potekhin's table (coded with the tables, stage 4) |
-| Rotational-mixing coefficients | 8.4 | to be chosen when 8.1 exists |
+| ~~Rotational-mixing coefficients~~ | 8.4 | **decided 2026-12-02:** Heger, Langer & Woosley (2000), default f_c = 0.01, f_μ = 0 (their second set; the "B" set 1/30, 0.05 hardly mixes across the μ-gradient), user parameters |
 | ~~Lifting the helium-ignition gate~~ | after 9.7 | **decided 2026-11-22:** lifted for the full stage-5 physics; stop at L_He ≥ 10 L☉ with η_c > 1 (`physics/07`) |
 
 Decided 2026-11-11 and not reopened here: Fermi–Dirac electrons with ideal ions and radiation;
