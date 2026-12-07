@@ -36,9 +36,11 @@ Effort: **S** under a day, **M** a few days, **L** a week or more.
 | 5 | Red-giant physics | 5.R, 7.5, 9.6, 9.7, 9.5 | slightly on the main sequence (9.7, 5.R); past it | L | 4 |
 | 6 | Rotation in the structure, mixing by diffusion | 5.2, 8.1–8.6 | no (off by default) | L | 4; 2.1 |
 | 7 | New modes and phases | 9.1–9.4, 9.8 | no | L | 2.2, 4 |
+| 8 | Light curves, observations, model grids | O.1–O.5 | no | L | – (parallel; radial modes exist) |
 | V | Verification with identical physics | V.1–V.3 | no | M | – (parallel) |
 
-Order: 0 → 1 → {2, 3} → 4 → 5 → 6 → 7. Stages 2 and 3 are independent of each other. V.2 should
+Order: 0 → 1 → {2, 3} → 4 → 5 → 6 → 7. Stages 2 and 3 are independent of each other. Stage 8 builds on the
+existing radial modes and evolution runs and can go in parallel with stage 7. V.2 should
 be finished before stage 4, so that later changes are not confused with mesh effects.
 
 Inside stage 4 the order is 3.x → 6.x → 7.x. The three pieces each change the envelope and none
@@ -598,6 +600,26 @@ model; the energy residual (2.3 × 10⁻³) is first order in the step. The anal
 
 Limits to document with 9.1–9.3: no excitation; composition steps from instant mixing exaggerate
 mode trapping (better after 8.1); g modes need more points in the core.
+
+## Stage 8: light curves, observations, model grids
+
+*New*, not from `physics/` or the review: tools to find the model that fits observed photometry of
+a radial pulsator. Task numbers carry the prefix O. Uses the radial modes of `pulsation.rs`
+(fundamental and overtones) and the evolution history of the app.
+
+| Task | Needs | Content | Effort |
+|---|---|---|---|
+| O.1 | – | Synthetic light curve of the model at the evolution-slider position, phased to its own period: Δm(φ) from the surface eigenfunctions (ξ, δP/P → δT_eff/T_eff, δL/L = 2ξ + 4δT_eff/T_eff, bolometric), radial-velocity curve from ξ; mode selector (fundamental, overtones, sum of two); amplitude and zero phase free (linear theory fixes neither). Plot over phase 0–2, updates as the slider moves. Code: `StarModel.pulsation` holds the fundamental only and `RadialMode.dp` is `#[serde(skip)]`, so the slider model's modes are recomputed on demand with `radial_modes` (worker thread). Tests: δL/L of a uniform sphere / polytrope against the analytic surface relation; period of the curve equals the mode period | S–M |
+| O.2 | O.1 | Observed photometry: import of time series (CSV or whitespace text: time HJD/BJD, magnitude or flux, error; band label), stored with the session. Fold at the period of the current model, φ = frac((t − T₀)/P); fit mean, amplitude and phase (linear least squares, optional harmonics) and report χ²_ν and residuals; overlay on the O.1 curve. Lomb–Scargle periodogram of the data gives P_obs, shown against P_model. Tests: synthetic sinusoid with noise recovers P, A, φ | M |
+| O.3 | O.2 | Fit along the track: χ² of the folded data at the period of every model of the evolution history (optional constraints T_eff, L or log g with errors); χ² against age, best model marked, button moves the slider there. `TrackPoint` keeps only the fundamental `period_days`; a new `EvolveOptions` flag stores the first overtone periods per model (off by default, costs one solve per mode and model). Petersen diagram (P₁/P₀ against P₀) for double-mode data. Tests: data generated from one model of a track select that model | S–M |
+| O.4 | – | Batch model grids: a grid spec with fixed parameters and varied ones (min, max, step, linear or log) over `StarParams`, `MixingParams` and `PhysicsOptions`; ZAMS only or evolution with the usual stop criteria. Grid point values include both ends; a varied parameter may instead be an explicit list. Generalises the mass-only `--sweep`. CLI first (`--grid spec.json --out dir`; JSON because `serde_json` is already a dependency, TOML would add one): one track CSV per point plus an index of parameters and status; resume skips finished points; failed points are recorded, not fatal; parallel workers within the memory limit. App: grid dialog with point count before start, progress, cancel; open a grid point in the evolution view. Tests: 2×2 grid reproduces single runs bit for bit; interrupted run resumes | M |
+| O.5 | O.3, O.4 | Fit observations across a grid: rank all models of all grid points by the O.3 χ²; table of the best, HR diagram coloured by χ², click to open the model. Report how degenerate the fit is (spread of mass, age, Z among models within Δχ² of the best) | S–M |
+
+Limits to document with O.1–O.3: adiabatic, linear modes, so the light curve is a sinusoid with
+free amplitude and the phase lag between luminosity and radius is not reproduced (the outer layers
+are strongly non-adiabatic); a fit therefore constrains mainly the period(s), and T_eff, L or log g
+must be added to pin the model. Bolometric magnitudes only until bolometric corrections for bands
+are added. Excitation (which modes are unstable) is not predicted, see "Not planned".
 
 ## Track V: verification with identical physics
 
