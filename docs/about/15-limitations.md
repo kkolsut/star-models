@@ -66,6 +66,9 @@ equations are solved accurately. They say nothing about how realistic the physic
   luminous-blue-variable or dust-driven winds.
 * **Pulsation:** the period is computed, but driving is not. The instability strip is an empirical band,
   so stars are flagged by position, not by a stability analysis.
+* **Light curves** are linear and adiabatic: a sinusoid per mode with free amplitude and phase,
+  bolometric only, without the phase lag between light and radius of real pulsators. Fits to
+  photometry constrain mainly the period; $`T_{\mathrm{eff}}`$, $`L`$ or $`\log g`$ are needed to pin the model.
 
 ## Not modelled
 

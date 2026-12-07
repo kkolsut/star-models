@@ -607,6 +607,22 @@ mode trapping (better after 8.1); g modes need more points in the core.
 a radial pulsator. Task numbers carry the prefix O. Uses the radial modes of `pulsation.rs`
 (fundamental and overtones) and the evolution history of the app.
 
+*Status (2026-12-07, branch `agent/light-curve`).* Done: O.1–O.5. Nothing changes default results
+(the track CSV gains the columns `P_1O_days`, `P_2O_days` at the end, and the first model of a run
+now carries its fundamental mode). New core modules: `lightcurve.rs` (surface response, curves),
+`photometry.rs` (import, folding, harmonic least squares, generalised Lomb–Scargle, prewhitening),
+`fitting.rs` (χ² per model, ranking, degeneracy), `grid.rs` (JSON spec, expansion, `run_point`, index
+and track formats; no file or thread access); `EvolutionOptions::overtones` (off by default). CLI:
+`--light-curve`, `--obs` (static model or along `--evolve`), `--fit-*` constraints, `--grid --out`
+(parallel workers limited by memory, resume, failures recorded) in `stellar-cli/src/grid.rs`,
+`--fit-grid`. App: tabs *Light curve* and *Model grid*; "store overtone periods" in the evolution
+settings. Tests: analytic surface relation for polytropes, curve period, recovery of a noisy
+sinusoid, track and grid fits selecting the generating model, 2×2 grid identical byte for byte to
+single runs, interrupted grid resumed. Decisions: observations are kept for the app session (no
+persistence across restarts, the app has none); the app runs grids in memory and reads CLI grid
+directories but does not write them; "open a grid model" re-evolves the point to the model's age;
+Δχ² of the degeneracy report is the 1σ value for the varied parameters plus age, scaled by χ²_ν > 1.
+
 | Task | Needs | Content | Effort |
 |---|---|---|---|
 | O.1 | – | Synthetic light curve of the model at the evolution-slider position, phased to its own period: Δm(φ) from the surface eigenfunctions (ξ, δP/P → δT_eff/T_eff, δL/L = 2ξ + 4δT_eff/T_eff, bolometric), radial-velocity curve from ξ; mode selector (fundamental, overtones, sum of two); amplitude and zero phase free (linear theory fixes neither). Plot over phase 0–2, updates as the slider moves. Code: `StarModel.pulsation` holds the fundamental only and `RadialMode.dp` is `#[serde(skip)]`, so the slider model's modes are recomputed on demand with `radial_modes` (worker thread). Tests: δL/L of a uniform sphere / polytrope against the analytic surface relation; period of the curve equals the mode period | S–M |

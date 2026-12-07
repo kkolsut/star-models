@@ -52,6 +52,8 @@ on standard GNOME/KDE desktops).
 | **HR diagram** | The model on a ZAMS line computed for the current composition, with the **evolutionary track** of the current run (hover for age, phase, X_c and pulsation), the approximate **classical instability strip**, the present-day Sun and the pinned models. |
 | **Time evolution** | After an evolution run: linked plots of L, R, T_eff, log g, central T and ρ, central composition, core masses, energy sources (pp/CNO/3α/gravitational), pulsation period and ν_max/Δν against age or model number. Phase changes are marked; click a plot to show that age in every view. Exports every step as CSV. |
 | **Oscillations** | Adiabatic radial and non-radial modes (l = 0–3, Cowling or full equations) of the shown model: échelle diagram, table of modes with radial order, Ledoux constant and rotational splitting, CSV export; any mode's Y_l^m surface pattern can be shown in the 3D model. |
+| **Light curve** | Synthetic bolometric light and radial-velocity curve of the radial mode(s) of the shown model (fundamental, overtones, two modes; amplitude and phase free in linear theory). Import observed photometry (time, magnitude or flux, error): fold at the model period, harmonic fit with χ², Lomb–Scargle periodogram. With an evolution run: χ² of the data (plus optional T_eff, L, log g) against age, the best model, and the Petersen diagram. |
+| **Model grid** | Batch grids: any parameters of the left panel varied over a range (min, max, step; linear or log) or a list, ZAMS or evolution, on worker threads; or a grid directory from the CLI. Fit of the observations across every model: best models, HR diagram coloured by χ², spread of mass, age and Z among acceptable models; open any grid model in the evolution view. |
 | **Compare** | Table of global properties for the current and pinned models, plus an overlay of any profile quantity. |
 | **About** | In-app documentation: the model and its assumptions, every formula and coefficient used (typeset from LaTeX; right-click an equation to copy its source), the numerical algorithm, every input parameter (with its live current value), every output quantity and CSV column, how each view is made, CLI usage, limitations and references. A contents list on the left jumps to each section. The same documentation is in [`docs/about/`](docs/about/README.md) for reading on GitHub. |
 
@@ -109,7 +111,14 @@ stellar-cli --mass 3 -v                  # print every Newton iteration
 stellar-cli --mass 1 --evolve --until age --max-age 4.57      # evolve the Sun to its present age
 stellar-cli --mass 5 --evolve --until max --track track.csv   # full track as CSV
 stellar-cli --mass 1 --z 0.0142 --helium-from-z               # Y = 0.249 + 1.5 Z
+stellar-cli --mass 1.8 --light-curve lc.csv                   # synthetic light and RV curve
+stellar-cli --mass 1.8 --evolve --overtones 1 --obs star.txt  # best model of the track for photometry
+stellar-cli --grid spec.json --out grid/                      # batch grid (JSON spec), resumable
+stellar-cli --fit-grid grid/ --obs star.txt --fit-teff 7200:150   # best models across the grid
 ```
+
+Grid specs, light curves and fits: [docs/about/17-cli.md](docs/about/17-cli.md#model-grids) and
+[docs/about/13-pulsations.md](docs/about/13-pulsations.md#light-curves-and-observations).
 
 ## Physics and numerics
 
@@ -187,6 +196,10 @@ Also, a ZAMS model is the *young* Sun; the present Sun has evolved for 4.6 Gyr.
   mixing (`--rotational-mixing`) and gravitational settling (`--settling`); all off by default (app:
   *Rotation Ω/Ω_crit*, *Mixing (evolution)*). Equations and measured effects in
   [docs/physics/05](docs/physics/05-convection-and-mixing.md) and [08](docs/physics/08-rotation.md).
+* **Light curves, observations, model grids** (stage 8): synthetic light and radial-velocity curves
+  of the radial modes, import and fit of observed photometry, the best model along a track or across
+  a batch grid (CLI `--grid`, `--fit-grid`; app tabs *Light curve* and *Model grid*). Linear and
+  adiabatic, so the fits constrain mainly the periods; bolometric magnitudes only.
 * **Web build:** a browser version, with all computation running client side in WebAssembly.
   [docs/web-version.md](docs/web-version.md) covers what blocks it today, the two ways to schedule
   the solver in a browser, the effort and the hosting plan.

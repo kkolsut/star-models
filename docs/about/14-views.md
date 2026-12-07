@@ -139,6 +139,40 @@ change (Cowling: a fraction of a second; full equations: several seconds).
   about the vertical (rotation) axis, with the azimuthal order $`m`$ chosen in the tab: outward
   displacement red, inward blue, exaggerated, one cycle per 1.6 s. **Clear** in the 3D tab removes it.
 
+## Light curve
+
+* **Synthetic curve** of the shown model: the radial mode (fundamental, first or second overtone) and
+  an optional second mode, recomputed on a background thread when the model changes. Amplitude
+  (bolometric semi-amplitude in magnitudes) and the phase of maximum radius are inputs. Left: $`\Delta m`$
+  against phase 0–2 (brighter up); right: the radial velocity (receding positive) and $`\delta R/R`$.
+  The line above the plots gives each mode's period, $`\delta L/L`$ and $`\delta T_{\mathrm{eff}}/T_{\mathrm{eff}}`$
+  per unit $`\xi_s`$, the $`\xi_s`$ needed for the amplitude, and the full radial-velocity amplitude $`2K`$.
+* **Observations:** **Import time series…** reads a text or CSV file (time, magnitude or flux,
+  optional error; band label). The data are folded at the model period and overlaid on the curve
+  with the harmonic fit; the tab reports the amplitude and phase with errors, $`\chi^2_\nu`$,
+  $`P_{\mathrm{obs}}/P_{\mathrm{model}}`$, and the strongest period after prewhitening. **Match
+  amplitude and phase to the data** sets the model curve to the fit. **Export folded CSV** writes time,
+  phase, magnitude, error, fit and residual. Below: the Lomb–Scargle periodogram with the model
+  frequencies as dashed lines. The observations stay loaded while models and runs change.
+* **Fit along the evolution track** (with a run): optional constraints on $`T_{\mathrm{eff}}`$, $`\log L`$,
+  $`\log g`$; $`\chi^2`$ against age with the best model marked; **Show best model** moves the
+  timeline to the stored model closest in age. The Petersen diagram ($`P_1/P_0`$ against $`\log P_0`$)
+  needs runs with "store overtone periods".
+
+## Model grid
+
+A grid of models with the parameters and physics of the left panel, except the varied ones: each
+varied parameter is a range (min, max, step; linear or log, both ends included) or a list of values,
+and the points are all combinations. The tab shows the point count before the start, computes ZAMS
+models or evolution runs on several worker threads, with a progress bar and **Cancel**; failed points
+are listed with the reason. **Open** sets a point's parameters and physics in the left panel and, for
+an evolved model, evolves it to that age in the evolution views. **Save spec…** writes the grid as JSON
+for the CLI (`--grid`), and **Load grid directory…** reads a grid computed by the CLI.
+
+**Fit across the grid** uses the observations and constraints of the Light curve tab: the 15 best
+models, an HR diagram of every model coloured by $`\chi^2`$ (click a model to open it), and the spread
+of mass, age and $`Z`$ among the models within $`\Delta\chi^2`$ of the best.
+
 ## Compare
 
 A table of global properties for the current and pinned models, plus an overlay of one chosen profile

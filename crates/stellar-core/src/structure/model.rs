@@ -838,6 +838,10 @@ pub struct StarModel {
     /// Fundamental radial pulsation mode, if computed.
     #[serde(default)]
     pub pulsation: Option<crate::pulsation::RadialMode>,
+    /// Radial overtones 1, 2, … if computed (plan O.3,
+    /// [`crate::EvolutionOptions::overtones`]); `None` where not found.
+    #[serde(default)]
+    pub overtones: Vec<Option<crate::pulsation::RadialMode>>,
 }
 
 impl StarModel {
@@ -1084,6 +1088,7 @@ pub(crate) fn build_model(
         solution: y,
         l_scale: problem.l_scale,
         pulsation: None,
+        overtones: Vec::new(),
     }
 }
 

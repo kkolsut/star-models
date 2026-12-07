@@ -15,9 +15,13 @@
 
 pub mod composition;
 pub mod constants;
+pub mod fitting;
+pub mod grid;
+pub mod lightcurve;
 pub mod mixture;
 pub mod nonradial;
 pub mod output;
+pub mod photometry;
 pub mod physics;
 pub mod pulsation;
 pub mod rotation;

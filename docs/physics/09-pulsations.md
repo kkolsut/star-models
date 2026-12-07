@@ -375,6 +375,39 @@ photosphere.
   spacing g₁₅–g₂₀ 3141 s ($`l = 1`$) and 1816 s ($`l = 2`$) against $`\Delta\Pi_l`$ of the radiative core 3269
   and 1888 s (−3.9%, −3.8%). Both asymptotic relations hold only to first order in $`1/n`$.
 
+### Light curves and fits to observations (plans O.1–O.3, O.5)
+
+*New in stage 8; not from the review.* Code: `lightcurve.rs`, `photometry.rs`, `fitting.rs`,
+`grid.rs`; tests `tests/light_curve.rs` and the unit tests of those modules.
+
+* **Surface response.** With the adiabatic relation $`\delta T/T = \nabla_{\mathrm{ad}}\,\delta P/P`$
+  at the outer mesh point and $`L = 4\pi R^2\sigma T_{\mathrm{eff}}^4`$:
+  $`\delta L/L = 2\xi_s + 4\,\delta T_{\mathrm{eff}}/T_{\mathrm{eff}}`$; with the surface condition
+  $`\delta P/P = -(4 + \Omega^2)\xi_s`$ this is $`[2 - 4\nabla_{\mathrm{ad}}(4 + \Omega^2)]\,\xi_s`$.
+  Checked for polytropes n = 0, 1.5, 3 (Γ₁ = 5/3), modes with 0–2 nodes, to 10⁻⁶ of the analytic
+  relation; the uniform sphere gives δL/L = −6. A 1.8 M☉ ZAMS model: δL/L ≈ −23 ξ_s (fundamental, Ω² ≈ 11.8).
+  ∇_ad is that of the profile; (Γ₁ − 1)/Γ₁ when a profile has none.
+* **Curve.** $`\Delta m = -(2.5/\ln 10)\,\delta L/L`$ (linear), $`v_{\mathrm{rad}} = -\dot R/p`$,
+  $`p = 1.36`$ (Nardetto et al. 2004). Amplitude and zero phase are free. The period of a sampled
+  curve, from the periodogram, equals the mode period to 10⁻⁷.
+* **Photometry.** Weighted linear least squares for a harmonic series at fixed periods (normal
+  equations, Cholesky), errors of amplitude and phase from the covariance matrix; generalised
+  Lomb–Scargle power (Zechmeister & Kürster 2009, A&A 496, 577), peak refined by minimising χ²(P),
+  σ_P from Δχ² = 1. A noisy sinusoid (400 points, S/N 15) is recovered within 3σ in P, A and φ.
+* **Fit.** χ² of the data fitted at the model period(s) with free mean, amplitude and phase, plus
+  optional Gaussian terms for T_eff, log L and log g. Data generated from a model of a 1.8 M☉ track
+  (fundamental, and double-mode F + 1O) select that model; data from a model of a 2×2 grid select
+  that model and its grid point (`stellar-cli` tests).
+* **Overtones per model.** `EvolutionOptions::overtones` (off by default) solves and stores the first
+  one or two overtones of every model, each warm-started from the previous model's overtone.
+
+Limits: adiabatic, linear modes, so the light curve is a sinusoid per mode with free amplitude and the
+phase lag between luminosity and radius is not reproduced (the outer layers are strongly
+non-adiabatic); a fit constrains mainly the period(s), and T_eff, L or log g must be added to pin the
+model. Bolometric magnitudes only until bolometric corrections for bands are added. Excitation is not
+predicted. The χ² minimum along a track is as sharp as the models' spacing in period (no
+interpolation).
+
 ### Limits of the non-radial modes
 
 * Adiabatic: no excitation or damping; the frequencies of a model are computed whether or not the

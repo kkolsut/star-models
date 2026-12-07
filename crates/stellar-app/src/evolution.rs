@@ -51,6 +51,9 @@ pub struct TrackPoint {
     pub delta_pi1: Option<f64>,
     pub phase: Phase,
     pub period_days: Option<f64>,
+    /// Periods of the first two radial overtones [d], when the run stores
+    /// them (plan O.3, [`EvolutionSettings::overtones`]).
+    pub overtone_days: [Option<f64>; 2],
     pub pulsator: Option<PulsatorType>,
     /// Total-energy residual and fuel accounting of the run up to this model.
     pub energy_residual: Option<f64>,
@@ -60,6 +63,18 @@ pub struct TrackPoint {
 }
 
 impl TrackPoint {
+    /// What a fit to observations needs of this model (plan O.3).
+    pub fn fit_point(&self) -> stellar_core::fitting::ModelPoint {
+        stellar_core::fitting::ModelPoint {
+            age_yr: self.age_yr,
+            mass: self.mass,
+            teff: self.teff,
+            lum: self.lum,
+            log_g: self.log_g,
+            periods_days: [self.period_days, self.overtone_days[0], self.overtone_days[1]],
+        }
+    }
+
     pub fn of(m: &StarModel) -> Self {
         let g = &m.globals;
         // frac_pp/cno/3a are shares of the nuclear luminosity;
@@ -94,6 +109,7 @@ impl TrackPoint {
             delta_pi1: stellar_core::seismic::main_cavity(&g.g_cavities).map(|c| c.delta_pi1_s),
             phase: g.phase,
             period_days: m.pulsation.as_ref().map(|p| p.period_days()),
+            overtone_days: [0, 1].map(|i| m.overtones.get(i).and_then(Option::as_ref).map(|p| p.period_days())),
             pulsator: pulsation::classify(g.teff, g.luminosity),
             energy_residual: g.energy_check().map(|c| c.residual),
             fuel_ratio: g.energy_check().map(|c| c.fuel_ratio),
@@ -108,12 +124,12 @@ pub fn history_csv(track: &[TrackPoint]) -> String {
     let mut s = String::from(
         "step,age_yr,phase,M_msun,Mdot_msun_yr,L_lsun,R_rsun,Teff_K,log_g,Tc_K,rhoc_g_cm3,Xc,Yc,he_core_q,conv_core_q,mixed_core_q,\
          conv_env_base_r,L_pp_frac,L_cno_frac,L_3a_frac,L_grav_frac,P_fund_days,pulsator,nu_max_uHz,delta_nu_uHz,\
-         delta_nu_asym_uHz,delta_Pi1_s,screening_max,energy_residual,fuel_ratio,L_nu_frac\n",
+         delta_nu_asym_uHz,delta_Pi1_s,screening_max,energy_residual,fuel_ratio,L_nu_frac,P_1O_days,P_2O_days\n",
     );
     for (i, t) in track.iter().enumerate() {
         let _ = writeln!(
             s,
-            "{i},{:.6e},{:?},{:.8},{:.6e},{:.6e},{:.6e},{:.2},{:.4},{:.6e},{:.6e},{:.6},{:.6},{:.6},{:.6},{:.6},{},{:.5},{:.5},{:.5},{:.5},{},{},{:.4},{:.4},{:.4},{},{:.4},{},{},{:.5e}",
+            "{i},{:.6e},{:?},{:.8},{:.6e},{:.6e},{:.6e},{:.2},{:.4},{:.6e},{:.6e},{:.6},{:.6},{:.6},{:.6},{:.6},{},{:.5},{:.5},{:.5},{:.5},{},{},{:.4},{:.4},{:.4},{},{:.4},{},{},{:.5e},{},{}",
             t.age_yr,
             t.phase,
             t.mass,
@@ -144,6 +160,8 @@ pub fn history_csv(track: &[TrackPoint]) -> String {
             t.energy_residual.map(|r| format!("{r:.4e}")).unwrap_or_default(),
             t.fuel_ratio.map(|r| format!("{r:.6}")).unwrap_or_default(),
             t.l_nu,
+            t.overtone_days[0].map(|p| format!("{p:.6e}")).unwrap_or_default(),
+            t.overtone_days[1].map(|p| format!("{p:.6e}")).unwrap_or_default(),
         );
     }
     s
@@ -387,6 +405,8 @@ pub struct EvolutionSettings {
     pub remesh: bool,
     /// Start new runs on the pre-main sequence (plan 9.4; off by default).
     pub pre_ms: bool,
+    /// Radial overtones stored for every model (plan O.3; 0 by default).
+    pub overtones: usize,
 }
 
 impl Default for EvolutionSettings {
@@ -399,6 +419,7 @@ impl Default for EvolutionSettings {
             reimers_eta: REIMERS_ETA_DEFAULT,
             remesh: true,
             pre_ms: false,
+            overtones: 0,
         }
     }
 }
@@ -418,7 +439,7 @@ impl EvolutionSettings {
         };
         let defaults = EvolutionOptions::default();
         let remesh = if self.remesh { defaults.remesh } else { None };
-        EvolutionOptions { stop, wind, remesh, ..defaults }
+        EvolutionOptions { stop, wind, remesh, overtones: self.overtones, ..defaults }
     }
 }
 
@@ -518,6 +539,18 @@ pub fn controls(
              before plan 5.R). On by default. Applies to the next run or Continue.",
         );
     });
+    ui.horizontal_wrapped(|ui| {
+        ui.label("store overtone periods:");
+        for (n, label) in [(0, "none"), (1, "1st"), (2, "1st + 2nd")] {
+            ui.radio_value(&mut settings.overtones, n, label);
+        }
+    })
+    .response
+    .on_hover_text(
+        "also solve for the first (and second) radial overtone of every model, for fitting overtone or double-mode \
+         observations along the track and the Petersen diagram (Light curve tab). One more mode solve per overtone \
+         and model. Applies to the next run or Continue.",
+    );
     if settings.wind {
         ui.horizontal_wrapped(|ui| {
             ui.label("efficiency");

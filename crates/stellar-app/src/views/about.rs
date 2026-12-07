@@ -1718,12 +1718,58 @@ fn pulsation(ui: &mut Ui, dark: bool) {
          24 and 20 in the ZAMS Sun). Second-order effects (centrifugal distortion) and the Coriolis coupling of \
          modes are not included.",
     );
+    sub(ui, "Light curves and observations");
+    p(
+        ui,
+        "The Light curve tab turns the radial modes of the shown model into a light curve, compares it with observed \
+         photometry and finds the model of an evolution run or a grid that fits best (plans O.1–O.3, O.5). A radial \
+         mode with surface displacement ξ_s = δR/R changes the surface temperature adiabatically and the luminosity \
+         through L = 4πR²σT_eff⁴; with the surface condition δP/P = −(4 + Ω²)ξ_s:",
+    );
+    math(ui, "lc_surface", "");
+    p(
+        ui,
+        "The fundamental, an overtone or the sum of two modes are shown over phase 0–2 of the first mode's period, as \
+         the bolometric magnitude and the radial velocity (p is the projection factor, 1.36 by default, Nardetto et al. \
+         2004). Linear theory fixes neither the amplitude a nor the zero phase φ₀: both are inputs, the amplitude as \
+         the bolometric semi-amplitude in magnitudes. With an ideal-gas surface (∇_ad = 0.4) the star is brightest \
+         when it is smallest.",
+    );
+    math(ui, "lc_curve", "");
+    p(
+        ui,
+        "Observed photometry (time in HJD or BJD, magnitude or flux, optional error) is folded at the model period and \
+         fitted by weighted linear least squares with a harmonic series; amplitudes and phases get errors from the \
+         covariance matrix. The generalised Lomb–Scargle periodogram (Zechmeister & Kürster 2009) gives P_obs, refined \
+         by minimising χ²(P) with σ_P from Δχ² = 1; the strongest period left after subtracting it is reported for \
+         double-mode stars. Without an error column every error is set to the rms residual at P_obs.",
+    );
+    math(ui, "lc_fit", "");
+    p(
+        ui,
+        "Along a track or across a grid, every model is scored by χ² of the data fitted at its period(s) (free mean, \
+         amplitude and phase), plus optional constraints on T_eff, log L and log g. The observed signal can be the \
+         fundamental, an overtone or both (double-mode); overtone periods are stored per model only when asked for \
+         (Evolution › store overtone periods; CLI --overtones).",
+    );
+    math(ui, "lc_chi2", "");
+    term(
+        ui,
+        "Limits:",
+        "adiabatic, linear modes: a sinusoid per mode, and no phase lag between light and radius (the outer layers of \
+         real pulsators are strongly non-adiabatic). A fit constrains mainly the period(s); T_eff, L or log g are \
+         needed to pin the model. Bolometric magnitudes only (no bolometric corrections for bands yet). Excitation is \
+         not predicted. χ² of a long time series changes on the scale P²/T_span in period, so the minimum along a \
+         track is only as sharp as the spacing of its models (no interpolation).",
+    );
     sub(ui, "What is calculated and what is not");
     term(
         ui,
         "Calculated:",
         "the fundamental adiabatic radial mode: period, Ω², Q and the mode shape ξ(r); in the Oscillations tab, the \
-         adiabatic radial and non-radial modes (l ≤ 3) with their order, inertia, Ledoux constant and splitting.",
+         adiabatic radial and non-radial modes (l ≤ 3) with their order, inertia, Ledoux constant and splitting; in \
+         the Light curve tab, linear bolometric light and radial-velocity curves of the radial modes and fits to \
+         observed photometry.",
     );
     term(
         ui,
@@ -1955,6 +2001,39 @@ fn views(ui: &mut Ui, dark: bool) {
          surface pattern Re[Y_l^m(θ, φ) e^(−iωt)] in the 3D model, about the vertical (rotation) axis, with the \
          azimuthal order m chosen in the tab: outward displacement red, inward blue, exaggerated, one cycle per 1.6 s.",
     );
+    sub(ui, "Light curve");
+    bullet(
+        ui,
+        "Synthetic curve of the shown model: a radial mode (fundamental, first or second overtone) and an optional \
+         second mode, recomputed on a background thread when the model changes; amplitude (bolometric, in magnitudes) \
+         and phase of maximum radius are inputs. Left: Δm against phase 0–2 (brighter up); right: radial velocity \
+         (receding positive) and δR/R.",
+    );
+    bullet(
+        ui,
+        "Observations: Import time series… reads text or CSV (time, magnitude or flux, optional error; band label). \
+         The data are folded at the model period and overlaid with the harmonic fit; amplitude and phase with errors, \
+         χ²_ν, P_obs/P_model and the strongest period after prewhitening are reported. Match amplitude and phase sets \
+         the model curve to the fit; Export folded CSV writes the folded data. Below: the Lomb–Scargle periodogram \
+         with the model frequencies. Observations stay loaded while models and runs change.",
+    );
+    bullet(
+        ui,
+        "Fit along the evolution track (with a run): optional constraints on T_eff, log L, log g; χ² against age with \
+         the best model; Show best model moves the timeline there (nearest stored model). Petersen diagram (P₁/P₀ \
+         against log P₀) for runs with stored overtone periods.",
+    );
+    sub(ui, "Model grid");
+    p(
+        ui,
+        "A grid of models with the parameters and physics of the left panel except the varied ones, each a range \
+         (min, max, step; linear or log; both ends included) or a list. The point count is shown before the start; \
+         points run on worker threads with progress and Cancel; failed points are listed with the reason. Open sets a \
+         point's parameters and physics (and evolves to the model's age). Save spec… writes the JSON for stellar-cli \
+         --grid; Load grid directory… reads a grid the CLI computed. Fit across the grid uses the observations and \
+         constraints of the Light curve tab: the best models, an HR diagram coloured by χ² (click to open a model), \
+         and the spread of mass, age and Z among the models within Δχ² of the best.",
+    );
     sub(ui, "Compare");
     p(
         ui,
@@ -2165,6 +2244,30 @@ fn cli(ui: &mut Ui, dark: bool) {
         ("--eos <ideal|degenerate|ionisation|full|paczynski>", "equation of state (default ideal)"),
         ("--opacity <analytic|tables>", "opacity (default analytic)"),
         ("--atmosphere <grey|integrated|krishna-swamy>", "outer boundary condition (default grey)"),
+        (
+            "--overtones <n>",
+            "radial overtones besides the fundamental (0–2): printed for a static model, stored per model with --evolve",
+        ),
+        ("--light-curve <file>", "write the bolometric light and radial-velocity curve of the model over phase 0–2"),
+        (
+            "--lc-modes, --lc-amp, --lc-phase",
+            "modes of the curve (0 = fundamental), bolometric semi-amplitudes [mag], phases of maximum radius",
+        ),
+        ("--p-factor <p>", "projection factor of the radial velocity (default 1.36)"),
+        (
+            "--obs <file>",
+            "observed photometry: periodogram and fit at the model period(s); with --evolve the best models of the track",
+        ),
+        ("--obs-flux, --band <name>", "the file holds fluxes; band label"),
+        ("--obs-modes <n,…>", "model modes of the observed signal(s): 0, 1, 2, or 0,1 for double-mode data"),
+        ("--harmonics <H>", "harmonics per period in the fit (default 1)"),
+        ("--fold-csv <file>", "folded observations with fit and residuals"),
+        ("--fit-teff, --fit-logl, --fit-logg <v:σ>", "constraints added to χ² of a fit along a track or a grid"),
+        ("--fit-top <n>, --fit-csv <file>", "best models printed (default 10); all models with χ² as CSV"),
+        ("--grid <spec.json> --out <dir>", "run a batch grid of models; an existing directory is resumed"),
+        ("--jobs <n>", "worker threads of --grid (default: processors, limited by memory)"),
+        ("--max-points <n>, --retry-failed", "compute at most n grid points now; recompute failed points"),
+        ("--fit-grid <dir>", "fit --obs and the --fit-* constraints across every model of a computed grid"),
         ("-v, --verbose", "print every Newton iteration (every model with --evolve)"),
         ("-h, --help / -V, --version", "print help / version"),
     ];
@@ -2185,6 +2288,19 @@ fn cli(ui: &mut Ui, dark: bool) {
     eq(ui, "stellar-cli --mass 1 --evolve --pre-ms --until zams --track pre_ms.csv");
     eq(ui, "stellar-cli --mass 60 --evolve --wind --track m60.csv");
     eq(ui, "stellar-cli --mass 1 --eos full --opacity tables --atmosphere krishna-swamy --f-cno 0.709");
+    eq(ui, "stellar-cli --mass 1.8 --overtones 1 --light-curve lc.csv --lc-modes 0,1 --lc-amp 0.2,0.1");
+    eq(ui, "stellar-cli --mass 1.8 --evolve --overtones 1 --obs star.txt --obs-modes 0,1 --fit-teff 7200:150");
+    eq(ui, "stellar-cli --grid spec.json --out grid/");
+    eq(ui, "stellar-cli --fit-grid grid/ --obs star.txt --fit-teff 7200:150 --fit-csv fit.csv");
+    p(
+        ui,
+        "A grid spec is JSON: {\"fixed\": {\"z\": 0.014}, \"vary\": [{\"param\": \"mass\", \"min\": 1.6, \"max\": 2.4, \
+         \"step\": 0.1}, {\"param\": \"alpha_ov\", \"values\": [0, 0.2]}], \"run\": {\"mode\": \"evolve\", \"until\": \
+         \"tams\", \"overtones\": 1}}. Ranges include both ends (\"scale\": \"log\" takes the step in dex). The output \
+         directory holds grid.json, index.csv (parameters and status of every point) and a track CSV per finished \
+         point; running the command again resumes, failed points are recorded and skipped. Every point is computed \
+         from a cold start, exactly as a single run (bit for bit).",
+    );
     muted(
         ui,
         dark,

@@ -140,6 +140,73 @@ $`C_{nl} \to 0`$ for high-order p modes and $`\to 1/[l(l+1)]`$ for high-order g 
 $`l = 1`$ at orders 24 and 20 in the ZAMS Sun). Second-order effects (centrifugal distortion) are not
 included.
 
+## Light curves and observations
+
+The **Light curve** tab turns the radial modes of the shown model into a light curve, compares it with
+observed photometry and finds the model of an evolution run or a grid that fits best (plans O.1–O.3,
+O.5).
+
+**Synthetic curve.** A radial mode with surface displacement $`\xi_s = \delta R/R`$ changes the
+surface temperature adiabatically and the luminosity through $`L = 4\pi R^2 \sigma T_{\mathrm{eff}}^4`$;
+with the surface condition $`\delta P/P = -(4 + \Omega^2)\,\xi_s`$:
+
+```math
+\frac{\delta T_{\mathrm{eff}}}{T_{\mathrm{eff}}} = \nabla_{\mathrm{ad}}\,\frac{\delta P}{P}, \qquad \frac{\delta L}{L} = 2\,\xi_s + 4\,\frac{\delta T_{\mathrm{eff}}}{T_{\mathrm{eff}}} = \left[2 - 4\nabla_{\mathrm{ad}}\,(4 + \Omega^2)\right]\xi_s
+```
+
+The fundamental, an overtone, or the sum of two modes are shown over phase 0–2 of the first mode's
+period, as the bolometric magnitude and the radial velocity:
+
+```math
+\xi_s(t) = a\cos 2\pi\!\left(\frac{t}{\Pi} - \varphi_0\right), \qquad \Delta m_{\mathrm{bol}} = -\frac{2.5}{\ln 10}\,\frac{\delta L}{L}, \qquad v_{\mathrm{rad}} = -\frac{1}{p}\,\frac{dR}{dt}
+```
+
+$`p`$ is the projection factor (1.36 by default, Nardetto et al. 2004). Linear theory fixes neither
+the amplitude $`a`$ nor the zero phase $`\varphi_0`$; both are inputs (the amplitude is entered as
+the bolometric semi-amplitude in magnitudes). For the fundamental mode of a 1.8 M☉ ZAMS model
+($`\nabla_{\mathrm{ad}} \approx 0.4`$ at the surface, $`\Omega^2 \approx 11.8`$)
+$`\delta L/L \approx -23\,\xi_s`$, so 0.2 mag needs $`\xi_s \approx 0.008`$: the star is
+brightest when it is smallest.
+
+**Observations.** A time series (time in HJD or BJD, magnitude or flux, optional error) is folded at
+the model period and fitted by linear least squares with a harmonic series:
+
+```math
+m(t) = m_0 + \sum_{j}\sum_{k=1}^{H}\left[a_{jk}\cos\frac{2\pi k (t - T_0)}{P_j} + b_{jk}\sin\frac{2\pi k (t - T_0)}{P_j}\right], \qquad \varphi = \mathrm{frac}\!\left(\frac{t - T_0}{P}\right)
+```
+
+The fit gives the mean, amplitude and phase of each harmonic with errors from the covariance matrix,
+the residuals and $`\chi^2_\nu`$. The generalised Lomb–Scargle periodogram (Zechmeister & Kürster
+2009) gives the observed period $`P_{\mathrm{obs}}`$; its peak is refined by minimising $`\chi^2(P)`$, and
+$`\sigma_P`$ comes from the curvature ($`\Delta\chi^2 = 1`$). After subtracting that period, the
+strongest remaining period is reported (double-mode stars). Without an error column every error is set
+to the rms residual at $`P_{\mathrm{obs}}`$.
+
+**Fit along a track or a grid.** For every model the data are fitted at the model's period(s) with
+free mean, amplitude and phase; optional constraints on $`T_{\mathrm{eff}}`$, $`\log L`$ and $`\log g`$
+are added:
+
+```math
+\chi^2 = \sum_i \left(\frac{m_i - m(t_i;\,P_{\mathrm{model}})}{\sigma_i}\right)^{\!2} + \sum_c \left(\frac{x_c - x_{c,\mathrm{obs}}}{\sigma_c}\right)^{\!2}
+```
+
+The observed signal can be the fundamental mode, an overtone, or both (double-mode). Overtone
+periods are stored per model only when asked for (Evolution › store overtone periods; CLI
+`--overtones`). The best model of a run is marked on a plot of $`\chi^2`$ against age, and the
+Petersen diagram ($`P_1/P_0`$ against $`P_0`$) shows the track with the observed period ratio.
+Across a grid (Model grid tab, CLI `--fit-grid`) the models are ranked, the HR diagram is coloured by
+$`\chi^2`$, and the spread of mass, age and $`Z`$ among the models within $`\Delta\chi^2`$ of the
+best measures how degenerate the fit is ($`\Delta\chi^2`$ of 1σ for the varied parameters plus the
+age, scaled by $`\chi^2_\nu`$ when that exceeds 1).
+
+**Limits.** The modes are adiabatic and linear: the curve is a sinusoid per mode, and the phase lag
+between light and radius of real Cepheids and RR Lyrae stars (from the non-adiabatic outer layers) is
+not reproduced. A fit therefore constrains mainly the period(s); $`T_{\mathrm{eff}}`$, $`L`$ or $`\log g`$
+must be added to pin the model. Magnitudes are bolometric; there are no bolometric corrections for
+photometric bands yet. Which modes are excited is not predicted. Because $`\chi^2`$ of a long time
+series changes on the scale $`P^2/T_{\mathrm{span}}`$ in period, the minimum along a track is only as
+sharp as the spacing of its models (there is no interpolation between models).
+
 ## What is calculated and what is not
 
 | | |
@@ -148,7 +215,7 @@ included.
 | **Empirical inference** | membership of the instability strip, from the model's position in the HR diagram |
 | **Scaling relations** | $`\nu_{\max}`$ and $`\Delta\nu`$, estimated from $`g`$, $`T_{\mathrm{eff}}`$ and the mean density |
 | **Asymptotic estimates** | $`\Delta\nu`$ from the sound travel time, and $`\Delta\Pi_1`$ for every candidate g-mode cavity, from the profiles of $`c_s`$ and $`N`$ |
-| **Calculated on request** | in the Oscillations tab, the adiabatic radial and non-radial modes ($`l \le 3`$) with their order, inertia, Ledoux constant and splitting |
+| **Calculated on request** | in the Oscillations tab, the adiabatic radial and non-radial modes ($`l \le 3`$) with their order, inertia, Ledoux constant and splitting; in the Light curve tab, the linear bolometric light and radial-velocity curves of the radial modes and fits to observed photometry |
 | **Not modelled** | driving and damping (growth rates), the excitation mechanism and amplitudes: which of the computed modes a star shows is not predicted |
 
 δ Scuti stars in particular usually pulsate in several radial and non-radial modes at once; the

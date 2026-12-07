@@ -84,6 +84,10 @@ pub struct EvolutionOptions {
     pub max_age_yr: f64,
     /// Compute the fundamental radial pulsation mode of every model.
     pub pulsation: bool,
+    /// Also compute and store this many radial overtones of every model
+    /// (plan O.3; 0 = none, the default). Each costs one more mode solve per
+    /// model. Needs `pulsation`.
+    pub overtones: usize,
     /// Mass loss (off by default).
     pub wind: Wind,
     /// Largest relative mass change |ΔM|/M per step with a wind.
@@ -102,6 +106,7 @@ impl Default for EvolutionOptions {
             max_steps: 3000,
             max_age_yr: 3.0e10,
             pulsation: true,
+            overtones: 0,
             wind: Wind::Off,
             dm_max: 1e-3,
             remesh: Some(RemeshOptions::default()),
@@ -177,6 +182,7 @@ impl Evolution {
         let r_zams = zams.globals.radius;
         zams.globals.run = Some(RunTotals::start(&zams.globals));
         zams.globals.mdot_msun_yr = wind_mdot(&opts.wind, &zams);
+        start_modes(&mut zams, &opts);
         let dt = (0.1 * burn_limit_s(&zams, opts.dx_max) / YEAR).clamp(MIN_DT_YR, 1e6);
         Self { model: zams, dt_yr: dt, steps: 0, opts, r_zams, pre_ms: false, finished: None }
     }
@@ -191,6 +197,7 @@ impl Evolution {
         start.globals.phase = Phase::PreMainSequence;
         start.globals.run = Some(RunTotals::start(&start.globals));
         start.globals.mdot_msun_yr = wind_mdot(&opts.wind, &start);
+        start_modes(&mut start, &opts);
         let dt = (PRE_MS_FIRST_STEP * kelvin_helmholtz_yr(&start)).max(MIN_DT_YR);
         let r = start.globals.radius;
         Self { model: start, dt_yr: dt, steps: 0, opts, r_zams: r, pre_ms: true, finished: None }
@@ -390,6 +397,7 @@ impl Evolution {
                     m.globals.mdot_msun_yr = wind_mdot(&self.opts.wind, &m);
                     if self.opts.pulsation {
                         m.pulsation = pulsation::fundamental_mode(&m, old.pulsation.as_ref()).ok();
+                        m.overtones = overtone_modes(&m, self.opts.overtones, &old.overtones);
                     }
                     let grow = (self.opts.dlog_target / change.max(1e-9)).clamp(0.5, 2.0);
                     self.dt_yr = dt * grow;
@@ -436,6 +444,30 @@ fn at_fixed_mass(
         dt: dt_s,
     };
     (comps, prev)
+}
+
+/// The fundamental mode and the first `overtones` overtones of the first
+/// model of a run, where not already computed.
+fn start_modes(model: &mut StarModel, opts: &EvolutionOptions) {
+    if !opts.pulsation {
+        return;
+    }
+    if model.pulsation.is_none() {
+        model.pulsation = pulsation::fundamental_mode(model, None).ok();
+    }
+    if model.overtones.len() < opts.overtones {
+        model.overtones = overtone_modes(model, opts.overtones, &[]);
+    }
+}
+
+/// Overtones 1..=`count` of a model, each warm-started from the same overtone
+/// of the previous model when the mesh is the same (`None` where not found).
+pub fn overtone_modes(
+    model: &StarModel,
+    count: usize,
+    previous: &[Option<pulsation::RadialMode>],
+) -> Vec<Option<pulsation::RadialMode>> {
+    (1..=count).map(|n| pulsation::radial_mode(model, n, previous.get(n - 1).and_then(Option::as_ref)).ok()).collect()
 }
 
 /// Kelvin–Helmholtz time t_KH = G M²/(R L) of a model [yr].

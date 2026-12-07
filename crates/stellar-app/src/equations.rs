@@ -700,6 +700,34 @@ pub static EQUATIONS: &[Equation] = &[
         width: 561.78,
         height: 42.13,
     },
+    Equation {
+        id: "lc_surface",
+        tex: "\\frac{\\delta T_{\\mathrm{eff}}}{T_{\\mathrm{eff}}} = \\nabla_{\\mathrm{ad}}\\,\\frac{\\delta P}{P}, \\qquad \\frac{\\delta L}{L} = 2\\,\\xi_s + 4\\,\\frac{\\delta T_{\\mathrm{eff}}}{T_{\\mathrm{eff}}} = \\left[2 - 4\\nabla_{\\mathrm{ad}}\\,(4 + \\Omega^2)\\right]\\xi_s",
+        svg: include_bytes!("../assets/equations/lc_surface.svg"),
+        width: 491.58,
+        height: 37.96,
+    },
+    Equation {
+        id: "lc_curve",
+        tex: "\\xi_s(t) = a\\cos 2\\pi\\!\\left(\\frac{t}{\\Pi} - \\varphi_0\\right), \\qquad \\Delta m_{\\mathrm{bol}} = -\\frac{2.5}{\\ln 10}\\,\\frac{\\delta L}{L}, \\qquad v_{\\mathrm{rad}} = -\\frac{1}{p}\\,\\frac{dR}{dt}",
+        svg: include_bytes!("../assets/equations/lc_curve.svg"),
+        width: 543.22,
+        height: 40.71,
+    },
+    Equation {
+        id: "lc_fit",
+        tex: "m(t) = m_0 + \\sum_{j}\\sum_{k=1}^{H}\\left[a_{jk}\\cos\\frac{2\\pi k (t - T_0)}{P_j} + b_{jk}\\sin\\frac{2\\pi k (t - T_0)}{P_j}\\right], \\qquad \\varphi = \\mathrm{frac}\\!\\left(\\frac{t - T_0}{P}\\right)",
+        svg: include_bytes!("../assets/equations/lc_fit.svg"),
+        width: 652.93,
+        height: 51.95,
+    },
+    Equation {
+        id: "lc_chi2",
+        tex: "\\chi^2 = \\sum_i \\left(\\frac{m_i - m(t_i;\\,P_{\\mathrm{model}})}{\\sigma_i}\\right)^{\\!2} + \\sum_c \\left(\\frac{x_c - x_{c,\\mathrm{obs}}}{\\sigma_c}\\right)^{\\!2}",
+        svg: include_bytes!("../assets/equations/lc_chi2.svg"),
+        width: 399.17,
+        height: 48.36,
+    },
 ];
 
 /// Look up an equation by id.
