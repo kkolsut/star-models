@@ -30,13 +30,23 @@ enum Tab {
     Model3d,
     Hr,
     History,
+    Modes,
     Compare,
     About,
 }
 
 impl Tab {
-    const ALL: [Tab; 8] =
-        [Tab::Profiles, Tab::Extra, Tab::CrossSection, Tab::Model3d, Tab::Hr, Tab::History, Tab::Compare, Tab::About];
+    const ALL: [Tab; 9] = [
+        Tab::Profiles,
+        Tab::Extra,
+        Tab::CrossSection,
+        Tab::Model3d,
+        Tab::Hr,
+        Tab::History,
+        Tab::Modes,
+        Tab::Compare,
+        Tab::About,
+    ];
 
     fn title(self) -> &'static str {
         match self {
@@ -46,6 +56,7 @@ impl Tab {
             Tab::Model3d => "3D model",
             Tab::Hr => "HR diagram",
             Tab::History => "Time evolution",
+            Tab::Modes => "Oscillations",
             Tab::Compare => "Compare",
             Tab::About => "About",
         }
@@ -59,6 +70,7 @@ impl Tab {
             Tab::Model3d => "model3d",
             Tab::Hr => "hr",
             Tab::History => "history",
+            Tab::Modes => "modes",
             Tab::Compare => "compare",
             Tab::About => "about",
         }
@@ -118,6 +130,7 @@ pub struct StarApp {
     about: AboutState,
     history: HistoryState,
     compare: CompareState,
+    modes: crate::views::modes::ModesState,
     zams: ZamsLine,
     notice: Option<String>,
     capture: Option<Capture>,
@@ -221,6 +234,7 @@ impl StarApp {
                 .map(AboutState::at_section)
                 .unwrap_or_default(),
             compare: CompareState::default(),
+            modes: Default::default(),
             zams: ZamsLine::default(),
             notice: None,
             capture,
@@ -320,6 +334,13 @@ impl StarApp {
                         self.zams.done = true;
                     }
                 }
+                Msg::EvolutionStart { job, model } => {
+                    if let Some(run) = &mut self.evolution
+                        && run.job == Some(job)
+                    {
+                        run.set_start(*model);
+                    }
+                }
                 Msg::Evolved { job, model } => {
                     if let Some(run) = &mut self.evolution
                         && run.job == Some(job)
@@ -334,7 +355,7 @@ impl StarApp {
                     {
                         run.job = None;
                         run.finished = Some(reason);
-                        run.resume = Some((dt_yr, r_zams));
+                        run.resume = (dt_yr > 0.0).then_some((dt_yr, r_zams));
                     }
                 }
             }
@@ -435,7 +456,7 @@ impl StarApp {
             let latest_age = run.latest().globals.age_yr;
             let target_reached = matches!(opts.stop, stellar_core::StopCondition::Age(a) if a <= latest_age);
             if !target_reached {
-                run.job = Some(self.worker.submit_evolution(run.latest().clone(), Some(resume), opts));
+                run.job = Some(self.worker.submit_evolution(run.latest().clone(), Some(resume), opts, false));
                 run.finished = None;
                 run.follow = true;
                 return;
@@ -444,7 +465,7 @@ impl StarApp {
         let mut run = EvolutionRun::new(zams.clone());
         // The ZAMS point of the track shows the wind rate the run starts with.
         run.track[0].mdot = stellar_core::structure::evolve::wind_mdot(&opts.wind, &zams);
-        run.job = Some(self.worker.submit_evolution(zams, None, opts));
+        run.job = Some(self.worker.submit_evolution(zams, None, opts, self.evo_settings.pre_ms));
         self.evolution = Some(run);
     }
 
@@ -1164,6 +1185,18 @@ impl StarApp {
                     self.history_action(action);
                 }
             }
+            Tab::Modes => match crate::views::modes::show(ui, &v, &mut self.modes) {
+                Some(crate::views::modes::ModesAction::Export(name, content)) => {
+                    if let Some(msg) = save_text(&name, "CSV", "csv", &content) {
+                        self.notice = Some(msg);
+                    }
+                }
+                Some(crate::views::modes::ModesAction::ShowIn3d(mode)) => {
+                    self.model3d.surface_mode = Some(mode);
+                    self.tab = Tab::Model3d;
+                }
+                None => {}
+            },
             Tab::About => {} // handled above
             Tab::Compare => {
                 if let Some(action) = crate::views::compare::show(ui, &v, &mut self.compare) {
@@ -1315,6 +1348,7 @@ pub const POST_MS_NOTE: &str = "With the default (analytic) physics, not modelle
 fn short_phase(p: stellar_core::Phase) -> &'static str {
     use stellar_core::Phase::*;
     match p {
+        PreMainSequence => "pre-MS",
         Zams => "ZAMS",
         MainSequence => "main seq.",
         ShellHydrogen => "H shell",

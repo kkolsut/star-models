@@ -308,25 +308,10 @@ Not included: magnetic braking, angular-momentum transport by magnetic torques o
 advective (Zahn 1992) treatment of the circulation used by the Geneva models.
 
 
-## Why it matters
+### Stage 4: splitting of non-radial modes (E3, plan 9.8)
 
-The ratio of centrifugal to gravitational acceleration at the equator is
-
-```math
-\epsilon_{\mathrm{rot}} = \frac{\Omega^2 R^3}{G M}
-```
-
-* Sun (period 25.4 d): $`2\times10^{-5}`$, negligible.
-* Stars above about 1.3 M☉ are not braked by a magnetised wind. They typically rotate at
-  150–300 km/s, which is 30–60% of the break-up speed (about 500 km/s for the 5 M☉ model).
-
-For those stars rotation supports part of the weight, flattens the star, makes the poles hotter than
-the equator, and mixes fresh hydrogen into the core (main sequence 20–30% longer in fast rotators,
-literature value).
-
-## Planned
-
-### With non-radial modes
+Source: `crates/stellar-core/src/nonradial.rs` (`NonRadialMode::ledoux_c`, `splitting_uhz`,
+`splitting_profile_uhz`); app: Oscillations tab; CLI: `--modes`, `--modes-csv`.
 
 Rotation splits a mode of radial order $`n`$ and degree $`l`$ into $`2l+1`$ components of azimuthal
 order $`m = -l \dots l`$. To first order in $`\Omega`$, for solid rotation, in the observer's frame:
@@ -346,8 +331,42 @@ C_{nl} = \frac{\int_0^R \left(2\,\xi_r\,\xi_h + \xi_h^{2}\right)\rho\,r^{2}\,dr}
 (Ledoux 1951; the integral agrees with Reese 2015, eq. 3, **[compared]**). Limits: $`C_{nl} \to 0`$ for high-order p
 modes; $`C_{nl} \to 1/[l(l+1)]`$ for high-order g modes, so $`l = 1`$ g modes are split by only
 half the rotation frequency. Valid only for slow rotation ($`\Omega \ll \omega`$ and
-$`\Omega \ll \Omega_{\mathrm{crit}}`$); for differential rotation $`\Omega`$ moves inside a
-kernel-weighted integral.
+$`\Omega \ll \Omega_{\mathrm{crit}}`$); centrifugal distortion (second order) is not included.
+
+The integrals use $`dm = 4\pi r^2\rho\,dr`$ (trapezoid rule in $`m`$) and the eigenfunctions of the mode
+solver, $`\xi_h = r\,y_2/(c_1\bar\omega^2)`$ ([Pulsations](09-pulsations.md)). For a rotation rate that
+depends on radius, as in the evolved models of plan 5.2, the same first-order theory gives the
+kernel integral, which is used whenever the model carries $`\Omega(r)`$:
+
+```math
+\delta\nu_{nlm} = \frac{m}{2\pi}\int_0^M K_{nl}\,\Omega\,dm, \qquad K_{nl} = \frac{\xi_r^{2} + l(l+1)\,\xi_h^{2} - 2\,\xi_r\xi_h - \xi_h^{2}}{\int_0^M \left[\xi_r^{2} + l(l+1)\,\xi_h^{2}\right] dm}
+```
+
+$`\int K\,dm = 1 - C_{nl}`$, so a uniform $`\Omega`$ gives the formula above (tested to $`10^{-10}`$). A model
+without rotation in the structure uses the display value $`\Omega = \omega\,\Omega_{\mathrm{crit}}`$ of
+stage 1, solid, labelled illustrative in the app.
+
+**[measured]** ZAMS Sun, Cowling, 1600 points: $`C_{nl}`$ = 0.0057 (p₂₄) and 0.4944 (g₂₀) for $`l = 1`$;
+0.0052 (p₂₄) and 0.1613 (g₂₀, against 1/6) for $`l = 2`$. The g-mode limit is approached slowly
+(3% short at order 20 for $`l = 2`$).
+
+
+
+## Why it matters
+
+The ratio of centrifugal to gravitational acceleration at the equator is
+
+```math
+\epsilon_{\mathrm{rot}} = \frac{\Omega^2 R^3}{G M}
+```
+
+* Sun (period 25.4 d): $`2\times10^{-5}`$, negligible.
+* Stars above about 1.3 M☉ are not braked by a magnetised wind. They typically rotate at
+  150–300 km/s, which is 30–60% of the break-up speed (about 500 km/s for the 5 M☉ model).
+
+For those stars rotation supports part of the weight, flattens the star, makes the poles hotter than
+the equator, and mixes fresh hydrogen into the core (main sequence 20–30% longer in fast rotators,
+literature value).
 
 ---
 Previous: [Evolution in time](07-evolution.md) · [Contents](README.md) · Next: [Pulsations](09-pulsations.md)

@@ -16,6 +16,7 @@
 pub mod composition;
 pub mod constants;
 pub mod mixture;
+pub mod nonradial;
 pub mod output;
 pub mod physics;
 pub mod pulsation;
@@ -29,4 +30,4 @@ pub use physics::Physics;
 pub use physics::mass_loss::Wind;
 pub use structure::evolve::{Evolution, EvolutionOptions, EvolutionStep, StopCondition, fmt_age};
 pub use structure::model::{ConvectiveZone, Globals, Phase, Profile, Residuals, StarModel, StarParams};
-pub use structure::solve::{NoControl, SolveControl, SolveError, SolveEvent, solve_model};
+pub use structure::solve::{NoControl, SolveControl, SolveError, SolveEvent, solve_model, solve_pre_main_sequence};

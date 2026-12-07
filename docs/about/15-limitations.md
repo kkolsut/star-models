@@ -74,7 +74,7 @@ equations are solved accurately. They say nothing about how realistic the physic
 * Tabulated opacities (OPAL/OP, low-temperature molecular tables) and detailed model atmospheres; a grey
   Eddington atmosphere is used instead.
 * Rotation beyond the spherical approximation (distorted shells, magnetic braking, rotationally
-  enhanced winds), magnetic fields, radiative levitation and non-radial oscillation modes.
+  enhanced winds), magnetic fields, radiative levitation and non-adiabatic oscillations (mode driving and damping).
 * Very massive stars (above about 50 M☉) approach the Eddington limit, where this simple treatment
   becomes crude.
 * General relativity. The structure equations are Newtonian; the relativistic corrections are

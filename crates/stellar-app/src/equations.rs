@@ -644,6 +644,62 @@ pub static EQUATIONS: &[Equation] = &[
         width: 664.65,
         height: 42.65,
     },
+    Equation {
+        id: "nr_vars",
+        tex: "y_1 = \\frac{\\xi_r}{r},\\quad y_2 = \\frac{1}{g r}\\left(\\frac{p'}{\\rho} + \\Phi'\\right),\\quad y_3 = \\frac{\\Phi'}{g r},\\quad y_4 = \\frac{1}{g}\\frac{d\\Phi'}{dr}, \\qquad x = \\frac{r}{R},\\quad \\bar\\omega^2 = \\frac{\\omega^2 R^3}{G M}",
+        svg: include_bytes!("../assets/equations/nr_vars.svg"),
+        width: 633.86,
+        height: 41.73,
+    },
+    Equation {
+        id: "nr_coeffs",
+        tex: "V_g = \\frac{g r \\rho}{\\Gamma_1 P},\\qquad U = \\frac{4\\pi r^3\\rho}{m},\\qquad c_1 = \\frac{(r/R)^3}{m/M},\\qquad A^* = \\frac{r N^2}{g}",
+        svg: include_bytes!("../assets/equations/nr_coeffs.svg"),
+        width: 463.17,
+        height: 42.47,
+    },
+    Equation {
+        id: "nr_equations",
+        tex: "\\begin{aligned} x\\frac{dy_1}{dx} &= (V_g - 3)\\,y_1 + \\left[\\frac{l(l+1)}{c_1\\bar\\omega^2} - V_g\\right] y_2 + V_g\\,y_3 \\\\ x\\frac{dy_2}{dx} &= (c_1\\bar\\omega^2 - A^*)\\,y_1 + (A^* - U + 1)\\,y_2 - A^* y_3 \\\\ x\\frac{dy_3}{dx} &= (1 - U)\\,y_3 + y_4 \\\\ x\\frac{dy_4}{dx} &= U A^* y_1 + U V_g\\,y_2 + \\left[l(l+1) - U V_g\\right] y_3 - U y_4 \\end{aligned}",
+        svg: include_bytes!("../assets/equations/nr_equations.svg"),
+        width: 381.25,
+        height: 161.38,
+    },
+    Equation {
+        id: "nr_bc",
+        tex: "c_1\\bar\\omega^2 y_1 - l\\,y_2 = 0,\\;\\; y_4 - l\\,y_3 = 0 \\;\\;(\\text{centre}), \\qquad y_1 - y_2 + y_3 = 0,\\;\\; U y_1 + (l+1)\\,y_3 + y_4 = 0 \\;\\;(\\text{surface})",
+        svg: include_bytes!("../assets/equations/nr_bc.svg"),
+        width: 735.47,
+        height: 19.24,
+    },
+    Equation {
+        id: "nr_magnus",
+        tex: "y_{k+1} = \\exp\\!\\left[\\tfrac12\\left(\\ln x_{k+1} - \\ln x_k\\right)\\left(\\mathsf{M}_k + \\mathsf{M}_{k+1}\\right)\\right] y_k",
+        svg: include_bytes!("../assets/equations/nr_magnus.svg"),
+        width: 338.53,
+        height: 20.61,
+    },
+    Equation {
+        id: "nr_discriminant",
+        tex: "\\mathcal{D}(\\bar\\omega) = \\det\\left[\\,Y_c(x_f)\\;\\middle|\\;Y_s(x_f)\\,\\right], \\qquad x_f \\approx \\tfrac12",
+        svg: include_bytes!("../assets/equations/nr_discriminant.svg"),
+        width: 305.60,
+        height: 20.53,
+    },
+    Equation {
+        id: "nr_ledoux",
+        tex: "C_{nl} = \\frac{\\int_0^M \\left(2\\,\\xi_r\\,\\xi_h + \\xi_h^{2}\\right) dm}{\\int_0^M \\left[\\xi_r^{2} + l(l+1)\\,\\xi_h^{2}\\right] dm}, \\qquad \\xi_h = \\frac{r\\,y_2}{c_1\\bar\\omega^2}",
+        svg: include_bytes!("../assets/equations/nr_ledoux.svg"),
+        width: 347.20,
+        height: 53.69,
+    },
+    Equation {
+        id: "nr_splitting",
+        tex: "\\delta\\nu_{nlm} = m\\,(1 - C_{nl})\\,\\frac{\\Omega}{2\\pi} \\;\\;(\\text{solid}), \\qquad \\delta\\nu_{nlm} = \\frac{m}{2\\pi}\\int_0^M K_{nl}(r)\\,\\Omega(r)\\,dm \\;\\;(\\Omega(r))",
+        svg: include_bytes!("../assets/equations/nr_splitting.svg"),
+        width: 561.78,
+        height: 42.13,
+    },
 ];
 
 /// Look up an equation by id.

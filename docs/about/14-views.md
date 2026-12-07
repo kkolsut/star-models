@@ -124,6 +124,21 @@ The plots have one point per computed step, not only the timeline models.
 * **Legends** are drawn next to each panel title.
 * **Logarithmic axes** label round values when the range is less than a decade.
 
+## Oscillations
+
+The modes of the shown model, recomputed on a background thread whenever the model or the settings
+change (Cowling: a fraction of a second; full equations: several seconds).
+
+* Left: the **échelle diagram**, frequency against frequency modulo $`\Delta\nu`$ (the asymptotic
+  $`\Delta\nu`$, adjustable by ±10% to straighten the ridges), one colour per degree. p modes of each
+  degree form near-vertical ridges.
+* Right: the table of modes (order, frequency, period, Ledoux constant $`C_{nl}`$, normalised inertia
+  $`E`$, splitting of the $`m = 1`$ component) and **Export modes CSV**.
+* The default range runs from the g mode of order about 20 to the acoustic cut-off.
+* **3D** shows the mode's surface pattern $`\mathrm{Re}[Y_l^m(\theta, \phi)\,e^{-i\omega t}]`$ in the 3D model,
+  about the vertical (rotation) axis, with the azimuthal order $`m`$ chosen in the tab: outward
+  displacement red, inward blue, exaggerated, one cycle per 1.6 s. **Clear** in the 3D tab removes it.
+
 ## Compare
 
 A table of global properties for the current and pinned models, plus an overlay of one chosen profile

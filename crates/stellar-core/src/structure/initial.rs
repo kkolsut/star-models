@@ -96,12 +96,68 @@ pub fn polytrope_guess(
     q: &[f64],
     alpha_mlt: f64,
 ) -> InitialGuess {
-    let le = LaneEmden::solve(3.0, 1e-3);
-    let qs = le.mass_fractions();
-
-    let mass = mass_msun * M_SUN;
     let radius = radius_guess(mass_msun) * R_SUN;
     let lum = luminosity_guess(mass_msun) * L_SUN;
+    lane_emden_guess(physics, &LaneEmden::solve(3.0, 1e-3), mass_msun, comp, q, alpha_mlt, radius, lum, false)
+}
+
+/// Effective temperature assumed on the Hayashi track for the starting
+/// luminosity of a pre-main-sequence model [K]. Only the starting guess and the
+/// contraction rate depend on it; the converged model sets its own T_eff.
+pub const PRE_MS_TEFF_GUESS: f64 = 4000.0;
+/// Central temperature of the pre-main-sequence starting model [K] (as in
+/// MESA's `create_pre_main_sequence_model`, which uses 9 × 10⁵ K). It sets
+/// the starting radius through the n = 1.5 polytrope (see
+/// [`pre_main_sequence_radius`]). Deuterium, which burns near 10⁶ K, is
+/// neglected.
+pub const PRE_MS_TC: f64 = 1.0e6;
+
+/// Radius [cm] of an n = 1.5 polytrope of mass `mass` [g] and mean molecular
+/// weight `mu` with central temperature `tc` [K], ideal gas:
+/// T_c = (μ m_u / k) P_c/ρ_c with ρ_c = 5.991 ρ̄ and P_c = 0.770 GM²/R⁴, so
+/// R = (0.770 / 5.991) (4π/3) G M μ m_u / (k T_c).
+pub fn pre_main_sequence_radius(mass: f64, mu: f64, tc: f64) -> f64 {
+    use crate::constants::{K_B, M_U};
+    let le = LaneEmden::solve(1.5, 1e-3);
+    let ratio = le.pressure_constant() / le.central_condensation() * FOUR_PI / 3.0;
+    ratio * G * mass * mu * M_U / (K_B * tc)
+}
+
+/// Starting guess for a pre-main-sequence model (plan 9.4): an n = 1.5
+/// polytrope (fully convective, ρ_c = 5.991 ρ̄, P_c = 0.770 G M²/R⁴) of radius
+/// `radius` [cm] and luminosity `lum` [erg s⁻¹], with L(m) ∝ ∫T dm, the
+/// luminosity profile of homologous contraction (ε_grav ∝ T).
+pub fn pre_main_sequence_guess(
+    physics: &Physics,
+    mass_msun: f64,
+    comp: &Composition,
+    q: &[f64],
+    alpha_mlt: f64,
+    radius: f64,
+    lum: f64,
+) -> InitialGuess {
+    lane_emden_guess(physics, &LaneEmden::solve(1.5, 1e-3), mass_msun, comp, q, alpha_mlt, radius, lum, true)
+}
+
+/// Guess from the Lane–Emden solution `le` scaled to M, R, L, with
+/// P = P_c θ^(n+1), T = T_c (P/P_c)^(1/(n+1)) and a plane-parallel envelope
+/// near the surface. The luminosity profile follows ∫ε_nuc dm, or ∫T dm with
+/// `contracting`.
+#[allow(clippy::too_many_arguments)]
+fn lane_emden_guess(
+    physics: &Physics,
+    le: &LaneEmden,
+    mass_msun: f64,
+    comp: &Composition,
+    q: &[f64],
+    alpha_mlt: f64,
+    radius: f64,
+    lum: f64,
+    contracting: bool,
+) -> InitialGuess {
+    let qs = le.mass_fractions();
+    let n_index = le.n;
+    let mass = mass_msun * M_SUN;
 
     let rho_mean = mass / (FOUR_PI / 3.0 * radius.powi(3));
     let rho_c = le.central_condensation() * rho_mean;
@@ -139,8 +195,8 @@ pub fn polytrope_guess(
             };
             // Plane-parallel envelope: P ≈ G M (M − m) / (4π R⁴) + P_ph.
             let p_env = G * mass * mass * (1.0 - qv) / (FOUR_PI * radius.powi(4)) + p_ph;
-            let pi = (p_c * theta.powi(4)).max(p_env);
-            let ti = (t_c * (pi / p_c).powf(0.25)).max(teff);
+            let pi = (p_c * theta.powf(n_index + 1.0)).max(p_env);
+            let ti = (t_c * (pi / p_c).powf(1.0 / (n_index + 1.0))).max(teff);
             (r_poly, pi, ti)
         };
         r.push(ri);
@@ -154,10 +210,14 @@ pub fn polytrope_guess(
         }
     }
 
-    // Luminosity: integrate ε over the guess, then rescale to the homology L.
+    // Luminosity: integrate ε over the guess (T for a contracting star), then
+    // rescale to the target L.
     let mut cum = vec![0.0; q.len()];
     let eps: Vec<f64> = (0..q.len())
         .map(|k| {
+            if contracting {
+                return t[k];
+            }
             let rho = physics.eos.eval(p[k], t[k], comp).rho;
             physics.nuclear.eps(rho, t[k], comp).total()
         })
@@ -191,5 +251,9 @@ mod tests {
         assert!((n3.xi1 - 6.896_85).abs() < 1e-4, "ξ₁(n=3) = {}", n3.xi1);
         assert!((n3.central_condensation() - 54.18).abs() < 0.05);
         assert!((n3.pressure_constant() - 11.05).abs() < 0.02);
+        // n = 1.5: the constants quoted in docs/physics/07 (plan 9.4).
+        let n15 = LaneEmden::solve(1.5, 1e-3);
+        assert!((n15.central_condensation() - 5.991).abs() < 2e-3, "{}", n15.central_condensation());
+        assert!((n15.pressure_constant() - 0.770).abs() < 1e-3, "{}", n15.pressure_constant());
     }
 }

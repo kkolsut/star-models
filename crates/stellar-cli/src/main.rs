@@ -4,6 +4,7 @@
 //! stellar-cli --mass 1 --x 0.70 --z 0.02 -o sun.csv --json sun.json
 //! stellar-cli --sweep 0.5,1,2,5,10
 //! stellar-cli --mass 60 --evolve --wind --track m60.csv
+//! stellar-cli --mass 1 --evolve --pre-ms --until zams
 //! stellar-cli --mass 1 --eos full --opacity tables --atmosphere krishna-swamy
 //! ```
 
@@ -85,12 +86,17 @@ struct Args {
     /// Comma-separated list of masses: solve a ZAMS sequence by continuation
     #[arg(long, value_delimiter = ',')]
     sweep: Option<Vec<f64>>,
-    /// Evolve the star from the ZAMS (see --until and --max-age)
+    /// Evolve the star from the ZAMS, or from the pre-main sequence with --pre-ms (see --until and --max-age)
     #[arg(long)]
     evolve: bool,
-    /// Stop condition for --evolve: tams (end of main sequence), age (needs --max-age) or max (as far as possible)
+    /// Stop condition for --evolve: tams (end of main sequence), age (needs --max-age), max (as far as
+    /// possible) or zams (arrival on the ZAMS, with --pre-ms)
     #[arg(long, default_value = "tams")]
     until: String,
+    /// Start --evolve on the pre-main sequence: a contracting, fully convective n = 1.5 polytrope with
+    /// T_c = 10⁶ K (deuterium burning neglected); the age counts from there
+    #[arg(long)]
+    pre_ms: bool,
     /// Age to stop at [Gyr] (with --until age), or safety limit otherwise
     #[arg(long)]
     max_age: Option<f64>,
@@ -129,6 +135,16 @@ struct Args {
     /// (hours to days for a run to helium ignition)
     #[arg(long)]
     red_giant: bool,
+    /// Non-radial (and radial) oscillation modes of the static model: comma-separated degrees, e.g. 0,1,2.
+    /// The range runs from the g mode of order ~20 to the acoustic cut-off. l = 0 uses the full equations
+    #[arg(long, value_delimiter = ',')]
+    modes: Option<Vec<u32>>,
+    /// Solve the modes with the full equations (perturbed potential) instead of the Cowling approximation
+    #[arg(long)]
+    full_modes: bool,
+    /// Write the modes of --modes to this CSV file
+    #[arg(long)]
+    modes_csv: Option<String>,
     /// Print every Newton iteration
     #[arg(short, long)]
     verbose: bool,
@@ -424,6 +440,51 @@ fn main() -> Result<()> {
         std::fs::write(path, summary_json(&model)).with_context(|| format!("writing {path}"))?;
         eprintln!("summary written to {path}");
     }
+    if let Some(degrees) = &args.modes {
+        print_modes(&model, degrees, args.full_modes, args.modes_csv.as_deref())?;
+    }
+    Ok(())
+}
+
+/// Scan for the modes of the given degrees, print them and optionally write CSV.
+fn print_modes(model: &StarModel, degrees: &[u32], full: bool, csv: Option<&str>) -> Result<()> {
+    use stellar_core::nonradial::{Approximation, ScanOptions, modes_csv, scan_modes};
+    let mut spectra = Vec::new();
+    for &l in degrees {
+        let approx = if full || l == 0 { Approximation::Full } else { Approximation::Cowling };
+        let opts = ScanOptions::default_for(model, l, approx);
+        let t0 = Instant::now();
+        let s = scan_modes(model, &opts).map_err(anyhow::Error::msg)?;
+        println!(
+            "\nl = {l} ({} equations): {} modes between {:.2} and {:.1} μHz ({:.2}s)",
+            approx.label(),
+            s.modes.len(),
+            opts.freq_min_uhz,
+            opts.freq_max_uhz,
+            t0.elapsed().as_secs_f64()
+        );
+        println!("{:>6} {:>12} {:>12} {:>9} {:>11}", "mode", "ν [μHz]", "period [h]", "C_nl", "inertia");
+        for m in &s.modes {
+            println!(
+                "{:>6} {:12.4} {:12.5} {:9.5} {:11.3e}",
+                m.label(),
+                m.freq_uhz,
+                m.period_s / 3600.0,
+                m.ledoux_c,
+                m.inertia
+            );
+        }
+        if !s.missing.is_empty() {
+            println!("warning: orders not found between the modes listed: {:?}", s.missing);
+        }
+        spectra.push(s);
+    }
+    if let Some(path) = csv {
+        let pr = &model.profile;
+        let omega = (pr.rotating() && pr.omega.len() == pr.len()).then_some(pr.omega.as_slice());
+        std::fs::write(path, modes_csv(&spectra, &pr.q, omega)).with_context(|| format!("writing {path}"))?;
+        eprintln!("modes written to {path}");
+    }
     Ok(())
 }
 
@@ -433,7 +494,9 @@ fn evolve(args: &Args, base: &StarParams, physics: &Physics, ctl: &mut Printer) 
         "tams" => StopCondition::EndOfMainSequence,
         "age" => StopCondition::Age(args.max_age.context("--until age needs --max-age <Gyr>")? * 1e9),
         "max" => StopCondition::AsFarAsPossible,
-        other => bail!("unknown --until {other} (use tams, age or max)"),
+        "zams" if args.pre_ms => StopCondition::Zams,
+        "zams" => bail!("--until zams needs --pre-ms"),
+        other => bail!("unknown --until {other} (use tams, age, max or zams)"),
     };
     let wind = if args.wind {
         stellar_core::Wind::Standard { efficiency: args.wind_efficiency, reimers_eta: args.reimers_eta }
@@ -449,8 +512,11 @@ fn evolve(args: &Args, base: &StarParams, physics: &Physics, ctl: &mut Printer) 
         opts.max_age_yr = a * 1e9;
     }
     let t0 = Instant::now();
-    let zams = solve_model(base, physics, None, ctl)?;
-    let mut evo = Evolution::new(zams, opts);
+    let mut evo = if args.pre_ms {
+        Evolution::pre_main_sequence(stellar_core::solve_pre_main_sequence(base, physics, ctl)?, opts)
+    } else {
+        Evolution::new(solve_model(base, physics, None, ctl)?, opts)
+    };
     // The run's first model carries the wind rate set by `Evolution::new`.
     let mut track = vec![evo.model.clone()];
     println!(

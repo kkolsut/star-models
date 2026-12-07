@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use stellar_core::physics::options::PhysicsOptions;
 use stellar_core::{
     Evolution, EvolutionOptions, EvolutionStep, Physics, SolveControl, SolveError, SolveEvent, StarModel, StarParams,
-    solve_model,
+    solve_model, solve_pre_main_sequence,
 };
 
 /// Masses used for the computed ZAMS line in the HR diagram [M☉].
@@ -60,6 +60,11 @@ pub enum Msg {
     },
     ZamsDone {
         key: ZamsKey,
+    },
+    /// The pre-main-sequence starting model of an evolution run (plan 9.4).
+    EvolutionStart {
+        job: u64,
+        model: Box<StarModel>,
     },
     /// A new model of an evolution run.
     Evolved {
@@ -224,11 +229,14 @@ impl Worker {
 
     /// Start (or resume) an evolution run in the background. Each new model is
     /// sent as [`Msg::Evolved`]; the end of the run as [`Msg::EvolutionDone`].
+    /// With `pre_ms` a new run starts from the pre-main-sequence model of
+    /// `start.params` instead of `start` (sent first as [`Msg::EvolutionStart`]).
     pub fn submit_evolution(
         &mut self,
         start: Arc<StarModel>,
         resume: Option<(f64, f64)>,
         opts: EvolutionOptions,
+        pre_ms: bool,
     ) -> u64 {
         self.cancel();
         let job = self.next_job;
@@ -237,10 +245,6 @@ impl Worker {
         self.current = Some((job, cancel.clone()));
         let (tx, ctx, physics) = (self.tx.clone(), self.ctx.clone(), self.physics.clone());
         std::thread::spawn(move || {
-            let mut evo = match resume {
-                Some((dt, r_zams)) => Evolution::resume((*start).clone(), dt, r_zams, opts),
-                None => Evolution::new((*start).clone(), opts),
-            };
             // Newton-iteration progress is not reported for evolution steps.
             let mut ctl = Ctl {
                 job: 0,
@@ -248,6 +252,23 @@ impl Worker {
                 tx: tx.clone(),
                 ctx: ctx.clone(),
                 last: Some(Instant::now() + Duration::from_secs(3600)),
+            };
+            let mut evo = match resume {
+                Some((dt, r_zams)) => Evolution::resume((*start).clone(), dt, r_zams, opts),
+                None if pre_ms => match solve_pre_main_sequence(&start.params, &physics, &mut ctl) {
+                    Ok(m) => {
+                        let evo = Evolution::pre_main_sequence(m, opts);
+                        let _ = tx.send(Msg::EvolutionStart { job, model: Box::new(evo.model.clone()) });
+                        evo
+                    }
+                    Err(e) => {
+                        let reason = format!("no pre-main-sequence starting model: {e}");
+                        let _ = tx.send(Msg::EvolutionDone { job, reason, dt_yr: 0.0, r_zams: 0.0 });
+                        ctx.request_repaint();
+                        return;
+                    }
+                },
+                None => Evolution::new((*start).clone(), opts),
             };
             let reason = loop {
                 if cancel.load(Ordering::Relaxed) {

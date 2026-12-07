@@ -583,8 +583,16 @@ fn parameters(ui: &mut Ui, dark: bool, pr: &StarParams) {
     sub(ui, "Evolution settings");
     term(
         ui,
+        "Start on the pre-main sequence:",
+        "off by default. A new run starts from a large, fully convective star contracting homologously (an n = 1.5 \
+         polytrope with T_c = 10⁶ K) instead of the ZAMS, and follows the contraction down to the ZAMS; the age counts \
+         from the start of the contraction (see \"Evolution in time\").",
+    );
+    term(
+        ui,
         "Stop at:",
-        "end of main sequence (X_c < 10⁻³, default), a given age in Gyr (default 4.57), or as far as possible.",
+        "end of main sequence (X_c < 10⁻³, default), a given age in Gyr (default 4.57), or as far as possible; with a \
+         pre-main-sequence start also the ZAMS (L_nuc/L ≥ 0.99).",
     );
     term(
         ui,
@@ -1455,8 +1463,34 @@ fn evolution(ui: &mut Ui, dark: bool) {
          the 60 M☉ run this absorbs about 10⁻⁴ of the luminosity in the outer 1% of the mass. Halving every step limit \
          changes the final 60 M☉ mass by 5 × 10⁻⁵ of itself.",
     );
+    sub(ui, "Pre-main-sequence contraction");
+    p(
+        ui,
+        "Optional (CLI --pre-ms, checkbox \"start on the pre-main sequence\"). The run starts from a large, fully \
+         convective star instead of the ZAMS: an n = 1.5 polytrope (ρ_c = 5.991 ρ̄, P_c = 0.770 GM²/R⁴) with the radius \
+         at which its central temperature is 10⁶ K, solved as a converged structure model whose only energy source is \
+         homologous contraction at a rate 1/τ, ε_grav = c_P T (4∇_ad − 1)/τ (τ is adjusted until the radius is right). \
+         From there the run is an ordinary run with ε_grav against the previous model; the first time step is 10⁻³ of \
+         the Kelvin–Helmholtz time t_KH = GM²/(RL). Nuclear burning is computed all along and takes over as T_c rises; \
+         the model where it first supplies 99% of the luminosity is labelled ZAMS, and the age counts from the start \
+         of the contraction. Deuterium burning and the approach of ³He and ¹²C to equilibrium are not modelled. With \
+         the analytic opacity the Hayashi track is far too cool; the track is qualitative.",
+    );
+    p(
+        ui,
+        "Measured for 1 M☉ (default composition, analytic physics, 800 points): the starting model has R = 7.5 R☉ \
+         and L = 0.56 L☉; the star descends the Hayashi line at about 1850 K (far too cool: the analytic opacity) and \
+         reaches the ZAMS after 569 steps at 86 Myr, with L 1.0%, R 0.09% and T_eff 0.2% above the static ZAMS model of \
+         the same mass. While contraction is the only source the total-energy residual is 2.3 × 10⁻³ and halves with the \
+         time step; the virial ratio stays within 10⁻⁵ of 1.",
+    );
     sub(ui, "Evolutionary phases");
-    term(ui, "Zero-age main sequence:", "age 0, homogeneous composition.");
+    term(ui, "Pre-main sequence:", "a run started on the pre-main sequence, until (L_nuc − L_ν)/L first reaches 0.99.");
+    term(
+        ui,
+        "Zero-age main sequence:",
+        "age 0, homogeneous composition; or the first model with (L_nuc − L_ν)/L ≥ 0.99 of a pre-main-sequence run.",
+    );
     term(ui, "Main sequence:", "core hydrogen burning, central X ≥ 10⁻³.");
     term(
         ui,
@@ -1466,6 +1500,7 @@ fn evolution(ui: &mut Ui, dark: bool) {
     term(ui, "Red giant:", "shell burning, radius above 5 × the ZAMS radius and T_eff below 5000 K.");
     term(ui, "Core helium burning:", "triple-α supplies more than 10% of the nuclear energy.");
     sub(ui, "Stop conditions");
+    term(ui, "ZAMS:", "(pre-main-sequence runs) the model is labelled zero-age main sequence.");
     term(ui, "End of main sequence:", "central hydrogen below 10⁻³.");
     term(ui, "Age:", "the chosen age; the last step is shortened to land on it.");
     term(
@@ -1624,8 +1659,72 @@ fn pulsation(ui: &mut Ui, dark: bool) {
          radial mode comes out at 1.00 hours. This mode is not observed in the Sun; the standard solar model Model S \
          gives 64.6 minutes (258 μHz). The agreement is partly a coincidence, since the model Sun has R = 1.12 R☉.",
     );
+    sub(ui, "Non-radial modes");
+    p(
+        ui,
+        "The Oscillations tab computes the adiabatic modes of degree l = 0–3 of the shown model (plans 9.1, 9.2). \
+         The equations are written in the dimensionless variables of Dziembowski (1971), set up from \
+         Christensen-Dalsgaard (2014, eqs. 4.61–4.68):",
+    );
+    math(ui, "nr_vars", "");
+    math(ui, "nr_coeffs", "");
+    math(ui, "nr_equations", "");
+    math(ui, "nr_bc", "l ≥ 1");
+    p(
+        ui,
+        "The Cowling approximation (default, fast) drops Φ′ and keeps y₁, y₂; the full problem keeps all four. Radial \
+         modes (l = 0) always use the full equations with the radial central condition (3ξ + δP/(Γ₁P) = 0, y₄ = 0) and \
+         agree with the radial solver to 10⁻⁶. On the model mesh the solution is carried across each interval by the \
+         matrix exponential of the mean coefficient matrix (second-order Magnus scheme):",
+    );
+    math(ui, "nr_magnus", "");
+    p(
+        ui,
+        "Modes are found as the zeros of a matching determinant at r ≈ R/2 between the solutions regular at the centre \
+         and at the surface. The starting vectors are continuous in ω and are only rescaled by positive factors, so the \
+         determinant has no poles and every sign change is a mode. The frequency scan steps by a quarter of the local \
+         asymptotic spacing (Δν for p modes, ΔΠ_l for g modes); roots are refined by Brent's method, and the \
+         eigenfunction is the null vector of the banded system of the same difference equations (inverse iteration).",
+    );
+    math(ui, "nr_discriminant", "");
+    p(
+        ui,
+        "Each mode is labelled by its radial order n = n_p − n_g from the zeros of ξ_r (Eckart–Scuflaire–Osaki): \
+         p modes n > 0, the f mode n = 0, g modes n < 0; radial modes are numbered from 1. A jump in n between \
+         neighbouring modes triggers a finer scan; orders still missing are listed in the tab. In the full problem the \
+         scheme can mislabel low-order dipole modes.",
+    );
+    p(
+        ui,
+        "Checks: the n = 2 polytrope (Cowling, l = 2) reproduces Robe's (1968) frequencies g₆ … p₆ to 5 × 10⁻⁴; the \
+         n = 3 polytrope (full) agrees with published values to 8 × 10⁻⁵. In the ZAMS Sun high-order p modes are spaced \
+         by 1.5% less than the asymptotic Δν, and high-order dipole g modes by 4% less than ΔΠ₁, as expected at \
+         order 15–25. The Cowling approximation is several percent off for low-order modes (14% in ω² for p₁ of the \
+         n = 3 polytrope, l = 2) and approaches the full result slowly with order.",
+    );
+    sub(ui, "Rotational splitting");
+    p(
+        ui,
+        "Rotation splits a mode into 2l + 1 components (m = −l … l, m > 0 prograde). To first order in Ω the Ledoux \
+         constant C_nl, computed from the eigenfunctions, sets the splitting (plan 9.8). For a model with rotation in \
+         the structure the kernel integral over Ω(r) is used; otherwise a solid rotation rate entered in the tab (the \
+         display value Ω/Ω_crit) gives an illustrative splitting.",
+    );
+    math(ui, "nr_ledoux", "");
+    math(ui, "nr_splitting", "");
+    p(
+        ui,
+        "C_nl → 0 for high-order p modes and → 1/[l(l+1)] for high-order g modes (0.006 and 0.494 for l = 1 at order \
+         24 and 20 in the ZAMS Sun). Second-order effects (centrifugal distortion) and the Coriolis coupling of \
+         modes are not included.",
+    );
     sub(ui, "What is calculated and what is not");
-    term(ui, "Calculated:", "the fundamental adiabatic radial mode: period, Ω², Q and the mode shape ξ(r).");
+    term(
+        ui,
+        "Calculated:",
+        "the fundamental adiabatic radial mode: period, Ω², Q and the mode shape ξ(r); in the Oscillations tab, the \
+         adiabatic radial and non-radial modes (l ≤ 3) with their order, inertia, Ledoux constant and splitting.",
+    );
     term(
         ui,
         "Empirical inference:",
@@ -1635,9 +1734,9 @@ fn pulsation(ui: &mut Ui, dark: bool) {
     term(
         ui,
         "Not modelled:",
-        "driving and damping (growth rates), the excitation mechanism, amplitudes and non-radial modes. Radial overtones \
-         are computed by the library (and tested) but not shown in the app. δ Scuti stars in particular usually \
-         pulsate in several radial and non-radial modes at once.",
+        "driving and damping (growth rates), the excitation mechanism and amplitudes: which of the computed modes a \
+         star shows is not predicted. Composition steps left by instant mixing trap g modes more strongly than a \
+         smooth profile would, and high-order g modes need more mesh points in the core.",
     );
     sub(ui, "Which stars pulsate: the instability strip");
     p(
@@ -1844,6 +1943,18 @@ fn views(ui: &mut Ui, dark: bool) {
          ∫ε_grav dm / L, so the four add up to 1. It can be negative while the star expands. Legends are drawn next to \
          each panel title. Logarithmic axes label round values when the range is less than a decade.",
     );
+    sub(ui, "Oscillations");
+    p(
+        ui,
+        "The modes of the shown model, recomputed on a background thread whenever the model or the settings change \
+         (Cowling: a fraction of a second; full equations: several seconds). Left: the échelle diagram, frequency \
+         against frequency modulo Δν (the asymptotic Δν, adjustable by ±10% to straighten the ridges), one colour per \
+         degree; p modes of each degree form near-vertical ridges. Right: the table of modes (order, frequency, period, \
+         Ledoux constant C_nl, normalised inertia E, splitting of the m = 1 component) and the CSV export. The \
+         default range runs from the g mode of order about 20 to the acoustic cut-off. \"3D\" shows the mode's \
+         surface pattern Re[Y_l^m(θ, φ) e^(−iωt)] in the 3D model, about the vertical (rotation) axis, with the \
+         azimuthal order m chosen in the tab: outward displacement red, inward blue, exaggerated, one cycle per 1.6 s.",
+    );
     sub(ui, "Compare");
     p(
         ui,
@@ -1932,7 +2043,7 @@ fn limitations(ui: &mut Ui, dark: bool) {
     bullet(
         ui,
         "Rotation beyond the spherical approximation (distorted shells, f_T, magnetic braking, rotationally \
-         enhanced winds); magnetic fields; radiative levitation; non-radial oscillation modes.",
+         enhanced winds); magnetic fields; radiative levitation; non-adiabatic oscillations (mode driving and damping).",
     );
     bullet(
         ui,
@@ -2028,9 +2139,21 @@ fn cli(ui: &mut Ui, dark: bool) {
         ("--settling", "gravitational settling of helium and metals (Thoul et al. 1994; implies --diffusion)"),
         ("-o, --output <file>", "write the profile CSV"),
         ("--json <file>", "write the summary JSON"),
+        ("--modes <l1,l2,…>", "print the oscillation modes of these degrees (Cowling; l = 0 with the full equations)"),
+        ("--full-modes", "solve the modes of --modes with the full equations (perturbed potential)"),
+        ("--modes-csv <file>", "write the modes of --modes as CSV"),
         ("--sweep <M1,M2,…>", "solve a ZAMS sequence by continuation and print a table"),
         ("--evolve", "evolve the star from the ZAMS and print the track"),
-        ("--until <tams|age|max>", "stop condition: end of main sequence (default), age, or as far as possible"),
+        (
+            "--pre-ms",
+            "start --evolve on the pre-main sequence: a contracting n = 1.5 polytrope with T_c = 10⁶ K; the age \
+             counts from there (deuterium burning neglected)",
+        ),
+        (
+            "--until <tams|age|max|zams>",
+            "stop condition: end of main sequence (default), age, as far as possible, or arrival on the ZAMS (with \
+             --pre-ms)",
+        ),
         ("--max-age <Gyr>", "target age with --until age; otherwise a safety limit"),
         (
             "--wind",
@@ -2055,9 +2178,11 @@ fn cli(ui: &mut Ui, dark: bool) {
     sub(ui, "Examples");
     eq(ui, "stellar-cli --mass 1 -o sun.csv --json sun.json");
     eq(ui, "stellar-cli --sweep 0.5,1,2,5,10,20");
+    eq(ui, "stellar-cli --mass 1 --points 1600 --modes 0,1,2 --modes-csv modes.csv");
     eq(ui, "stellar-cli --mass 3 --z 0.008 -v");
     eq(ui, "stellar-cli --mass 1 --evolve --until age --max-age 4.57");
     eq(ui, "stellar-cli --mass 5 --evolve --until max --track track.csv -o final_profile.csv");
+    eq(ui, "stellar-cli --mass 1 --evolve --pre-ms --until zams --track pre_ms.csv");
     eq(ui, "stellar-cli --mass 60 --evolve --wind --track m60.csv");
     eq(ui, "stellar-cli --mass 1 --eos full --opacity tables --atmosphere krishna-swamy --f-cno 0.709");
     muted(

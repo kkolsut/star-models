@@ -131,7 +131,17 @@ Planned upgrades (each to be checked when used):
   **Kippenhahn & Thomas (1970)**; **Endal & Sofia (1976)**, ApJ 210, 184: rotation.
 * **Unno, Osaki, Ando, Saio & Shibahashi (1989)**, *Nonradial Oscillations of Stars*, 2nd ed.:
   non-radial modes (not obtained). **Christensen-Dalsgaard (2014)**, *Lecture Notes on Stellar
-  Oscillations*, 5th ed., Aarhus University: Cowling equations as compared (eqs. 5.12–5.14).
+  Oscillations*, 5th ed., Aarhus University: Cowling equations as compared (eqs. 5.12–5.14); the full
+  equations of plan 9.2 set up from eqs. 4.39, 4.61–4.68 in the variables of **Dziembowski (1971)**,
+  Acta Astron. 21, 289.
+* **Robe (1968)**, Ann. Astrophys. 31, 475: Cowling frequencies of the $`n = 2`$ polytrope, $`l = 2`$
+  (values as tabulated by **Kazemi et al. 2021**, arXiv:2107.13339, Table V; original not read).
+  Full-problem $`n = 3`$ polytrope reference values: appendix of arXiv:2610.21105.
+* **Scuflaire (1974)**, A&A 36, 107; **Osaki (1975)**, PASJ 27, 237: mode classification (ESO).
+  **Takata (2006)**, PASJ 58, 893: dipole-mode classification for the full problem (not used).
+* **Ledoux (1951)**, ApJ 114, 373: rotational splitting constant.
+* The volume and page numbers of Dziembowski (1971), Scuflaire (1974), Osaki (1975), Takata (2006)
+  and Ledoux (1951) were written from memory (2026-12-05) and not yet compared with the journals.
 * **Herwig (2000)**, A&A 360, 952–968: exponential overshoot (§3, eq. 2, p. 954).
 * **Langer, El Eid & Fricke (1985)**, A&A 145, 179–191: convective mixing as diffusion, $`D = v\ell/3`$.
 * **Thoul, Bahcall & Loeb (1994)**, ApJ 421, 828–842: element diffusion.
@@ -243,6 +253,7 @@ comparison with the original; the reason is recorded on the page named.
 | OP opacity tables | 3 | dropped from the plan; OPAL is the interior set | OPAL checked and has the type 2 tables |
 | Conduction fit | 3 | Potekhin's conductivity table (Cassisi et al. 2007, 2021) | Ioffe page read 2026-11-12; Cassisi et al. 2007 §2, eq. 1 (verified) |
 | Cowling and full non-radial equations as printed in Unno et al. | 9 | Christensen-Dalsgaard (2014) is the reference | lecture notes, eqs. 4.39, 4.61–4.68, 5.12–5.14 (verified) |
+| Non-radial polytrope frequencies (plans 9.1, 9.2) | 9 | Cowling $`n = 2`$, $`l = 2`$ g₆…p₆ agree with Robe (1968) to $`5\times10^{-4}`$ (the precision of the table); full $`n = 3`$ $`l = 2`$ p₁ and $`l = 3`$ g₁ to $`8\times10^{-5}`$ | Kazemi et al. 2021, arXiv:2107.13339, Table V (quoting Robe); arXiv:2610.21105, appendix (read 2026-12-05) |
 | Solar size of settling | 5 | now compared: $`\Delta Y_S = -0.029`$ / $`-0.030`$, $`Z_S`$ −9% / −10% | Vinyoles et al. 2017, Table 4 |
 
 Still open, not gated: the modified mixing-length cubic of page 6 is a derivation of these pages and

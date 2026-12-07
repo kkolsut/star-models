@@ -51,6 +51,7 @@ on standard GNOME/KDE desktops).
 | **3D model** | A cut-away sphere: one octant removed, cut faces coloured by T or ρ, and the energy-generating (or convective) core as a ball in the corner. The surface has the black-body colour at T_eff. Animated transport: photon sparks random-walk outward through radiative zones, convection cells carry rising hot (amber) and sinking cool (blue) gas, the surface shows granulation for a convective envelope, and a convective core "boils". Drag to rotate, scroll or pinch to zoom at the cursor (up to 400×, e.g. **Zoom to surface layers** for the Sun's thin envelope), right- or shift-drag to pan, double-click to reset. Hover to read the local state. |
 | **HR diagram** | The model on a ZAMS line computed for the current composition, with the **evolutionary track** of the current run (hover for age, phase, X_c and pulsation), the approximate **classical instability strip**, the present-day Sun and the pinned models. |
 | **Time evolution** | After an evolution run: linked plots of L, R, T_eff, log g, central T and ρ, central composition, core masses, energy sources (pp/CNO/3α/gravitational), pulsation period and ν_max/Δν against age or model number. Phase changes are marked; click a plot to show that age in every view. Exports every step as CSV. |
+| **Oscillations** | Adiabatic radial and non-radial modes (l = 0–3, Cowling or full equations) of the shown model: échelle diagram, table of modes with radial order, Ledoux constant and rotational splitting, CSV export; any mode's Y_l^m surface pattern can be shown in the 3D model. |
 | **Compare** | Table of global properties for the current and pinned models, plus an overlay of any profile quantity. |
 | **About** | In-app documentation: the model and its assumptions, every formula and coefficient used (typeset from LaTeX; right-click an equation to copy its source), the numerical algorithm, every input parameter (with its live current value), every output quantity and CSV column, how each view is made, CLI usage, limitations and references. A contents list on the left jumps to each section. The same documentation is in [`docs/about/`](docs/about/README.md) for reading on GitHub. |
 
@@ -70,7 +71,12 @@ usually takes 20–100 ms.
 * the structure is re-solved each step with the gravitational energy term ε_grav = −T ds/dt, using adaptive time steps;
 * optionally (off by default), the star loses mass by a stellar wind: de Jager et al. (1988) above 8000 K, Reimers below.
 
-Stop at the end of the main sequence, at a given age, or "as far as possible". A **timeline** above the views lets you scrub, step or play through the computed ages; every tab shows the selected model. **Continue** resumes a stopped or finished run.
+Optionally (off by default) the run starts on the **pre-main sequence**: a large, fully convective
+star contracting from T_c = 10⁶ K (an n = 1.5 polytrope) down to the ZAMS, which it reaches when nuclear
+burning supplies 99% of the luminosity (deuterium burning is neglected).
+
+Stop at the end of the main sequence, at a given age, "as far as possible", or (with a pre-main-sequence
+start) on arrival at the ZAMS. A **timeline** above the views lets you scrub, step or play through the computed ages; every tab shows the selected model. **Continue** resumes a stopped or finished run.
 
 The **Scale** switch (Evolution section of the left panel, also repeated in the timeline; it can be set before a run starts) controls what moves during playback:
 

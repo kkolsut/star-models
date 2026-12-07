@@ -420,6 +420,76 @@ Measured (`tests/remesh.rs`, analytic physics, 2026-11-21) **[measured]**:
   (1264 points) $`-2.1\times10^{-4}`$. The hydrogen-burning luminosity converges with refinement;
   the default criteria reduce the error of the base mesh by a factor of 2.4.
 
+### Pre-main-sequence contraction (F8, plan 9.4)
+
+Source: `structure/solve.rs` (`solve_pre_main_sequence`), `structure/initial.rs`
+(`pre_main_sequence_guess`, `pre_main_sequence_radius`), `structure/equations.rs`
+(`StructureProblem::contraction`), `structure/evolve.rs` (`Evolution::pre_main_sequence`). Optional:
+CLI `--pre-ms` (with `--until zams` to stop on the ZAMS), app checkbox "start on the pre-main
+sequence". Off by default; ZAMS-started runs are unchanged.
+
+*Starting model.* A large, fully convective star: the guess is an $`n = 1.5`$ polytrope,
+
+```math
+\rho_c = 5.991\,\bar\rho, \qquad P_c = 0.770\,\frac{G M^{2}}{R^{4}}, \qquad R_0 = \frac{0.770}{5.991}\,\frac{4\pi}{3}\,\frac{G M \mu m_u}{k\,T_{c,0}}, \qquad T_{c,0} = 10^{6}\ \mathrm{K}
+```
+
+(the constants are those of the tabulated Lane–Emden solution, checked in `initial.rs`; $`R_0`$ is the
+ideal-gas radius with that central temperature; MESA's `create_pre_main_sequence_model` uses
+$`9\times10^5`$ K). The model has no previous step, so it is solved with the energy source of
+homologous contraction at a rate $`1/\tau = -d\ln R/dt`$ (at fixed $`m`$: $`d\ln P/dt = 4/\tau`$,
+$`d\ln T/dt = 1/\tau`$):
+
+```math
+\varepsilon_{\mathrm{grav}} = -c_P T\left(\frac{d\ln T}{dt} - \nabla_{\mathrm{ad}}\frac{d\ln P}{dt}\right) = c_P T\,\frac{4\nabla_{\mathrm{ad}} - 1}{\tau}, \qquad \tau_0 = \frac{3}{7}\,\frac{G M^{2}}{R_0 L_0}
+```
+
+$`\tau_0`$ is the contraction time of an $`n = 1.5`$ polytrope ($`E = -\tfrac37 GM^2/R`$, $`L = -dE/dt`$) with
+$`L_0`$ from $`T_{\mathrm{eff}} = 4000`$ K. The surface condition then sets $`R`$; $`1/\tau`$ is rescaled by
+$`(R_0/R)^3`$ (on the Hayashi track $`L \propto R^2`$, so $`1/\tau \propto R^3`$), at most $`e^{0.3}`$ in
+$`R`$ per correction, until $`R`$ is within 2% of $`R_0`$.
+
+*Evolution.* From there the run is an ordinary evolution run (the same composition, structure and
+time-step steps), with $`\varepsilon_{\mathrm{grav}}`$ against the previous model. Nuclear burning is
+**not switched off**: the rates are computed at every step as on the main sequence, and are
+negligible until $`T_c`$ approaches $`10^7`$ K; switching them on at an arbitrary moment would put a
+step into the track. Deuterium burning (near $`10^6`$ K, a pause of about 1 Myr in the contraction of a
+solar-mass star) and the approach of ³He and ¹²C to equilibrium are **neglected**: there are no
+deuterium or out-of-equilibrium CN abundances in the composition vector. The first time step is
+$`10^{-3}\,t_{\mathrm{KH}}`$, $`t_{\mathrm{KH}} = GM^2/(RL)`$ of the starting model; the usual control takes
+over from there. The age counts from the start of the contraction.
+
+*Phases.* "Pre-main sequence" until the nuclear share of the luminosity
+$`(L_{\mathrm{nuc}} - L_\nu)/L`$ first reaches 0.99 (`ZAMS_NUCLEAR_FRACTION`); that model is labelled
+"zero-age main sequence", its radius becomes the ZAMS radius of the run (red-giant label), and the run
+continues as a main-sequence run. The stop condition "ZAMS" (`StopCondition::Zams`) ends the run there.
+
+**[measured]** 1 M☉, default composition and analytic physics, 800 points, default step control
+(`examples/pre_ms_probe.rs`; the test `tests/pre_main_sequence.rs` repeats it on 300 points):
+
+* Starting model: $`R = 7.49\,R_\odot`$, $`L = 0.56\,L_\odot`$, $`T_c = 1.02\times10^6`$ K,
+  $`t_{\mathrm{KH}} = 7.5`$ Myr, convective throughout, $`\int\varepsilon_{\mathrm{grav}}\,dm / L = 1`$,
+  virial ratio $`1 + 10^{-5}`$.
+* The track: down the Hayashi line at $`T_{\mathrm{eff}} \approx 1830`$–1900 K, then along a Henyey-type
+  track to 4400 K. 569 steps; the ZAMS label ($`L_{\mathrm{nuc}}/L = 0.9987`$) at 85.8 Myr. This is
+  longer than published solar-mass tracks (Iben 1965, ApJ 141, 993: about 50 Myr, quoted from
+  memory **[check source]**). The likely cause is the Hayashi line, about 2500 K too cool with the
+  analytic opacity (real solar-mass pre-main-sequence stars are near 4000–4500 K), which makes $`L`$ and
+  the contraction rate too low; not measured. The opacity tables and an integrated atmosphere
+  ([Opacity](03-opacity.md), [Boundary conditions](06-boundary-conditions.md)) should move it; not
+  run here. The centre is radiative from the tenth step on
+  ($`7.1\,R_\odot`$); not investigated.
+* Arrival on the ZAMS against the static ZAMS model of the same mass and composition: $`L`$ +1.0%, $`R`$
+  +0.09%, $`T_{\mathrm{eff}}`$ +0.2%, $`X_c = 0.69916`$ against 0.70000 (hydrogen burnt during the approach).
+  The remaining 1% of $`L`$ is the contraction still going on at the threshold.
+* Total energy with $`\varepsilon_{\mathrm{nuc}} \approx 0`$: the residual of the check of
+  [Total energy conservation](#total-energy-conservation-plan-110) is the time discretisation alone and is
+  first order in the step. To 2 Myr (300 points): $`2.3\times10^{-3}`$, $`1.07\times10^{-3}`$ and
+  $`4.7\times10^{-4}`$ for step targets 0.02 (default), 0.01 and 0.005 in $`\Delta\ln`$. At the ZAMS (800
+  points, default steps) $`1.4\times10^{-3}`$.
+* Virial ratio along the whole contraction: within $`10^{-5}`$ of 1.
+
+
 ### Limits
 
 * Results after the main sequence are qualitative. Without degeneracy and with the analytic opacity,
@@ -429,18 +499,6 @@ Measured (`tests/remesh.rs`, analytic physics, 2026-11-21) **[measured]**:
   points as the base mesh has).
 
 ## Planned
-
-### Pre-main-sequence contraction (F8, plan 9.4)
-
-Start from a large, fully convective model (an $`n = 1.5`$ polytrope) and evolve with
-$`\varepsilon_{\mathrm{grav}}`$ as the only energy source until hydrogen ignites:
-
-```math
-\rho_c = 5.991\,\bar\rho, \qquad P_c = 0.770\,\frac{G M^{2}}{R^{4}}, \qquad t_{\mathrm{KH}} \approx \frac{G M^{2}}{R\,L}
-```
-
-$`t_{\mathrm{KH}}`$ sets the first time step. The track is qualitative until the atmosphere and
-opacity upgrades are in.
 
 ### Composition term in $`\varepsilon_{\mathrm{grav}}`$ (D17)
 

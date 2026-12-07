@@ -2,7 +2,8 @@
 
 ## Implemented
 
-Source: `crates/stellar-core/src/pulsation.rs`, `structure/model.rs` (scaling relations).
+Source: `crates/stellar-core/src/pulsation.rs` (radial modes), `nonradial.rs` (non-radial modes,
+plans 9.1, 9.2, 9.8), `structure/model.rs` (scaling relations).
 
 ### Radial fundamental mode
 
@@ -211,9 +212,10 @@ layers, so $`\Delta\nu`$ carries the model's surface errors.
   envelope, 5410 s. All tests in `tests/seismic.rs`. (Re-measured after stage 1, which moved them by
   2–4% through the new pp and CNO rates; the N² checks were not re-measured and pass unchanged.)
 
-## Planned
-
 ### Non-radial modes, Cowling approximation (E4 stage 2, plan 9.1)
+
+Source: `crates/stellar-core/src/nonradial.rs` (`Approximation::Cowling`); tests in
+`tests/nonradial.rs`.
 
 Neglecting the perturbation of the gravitational potential, for the radial displacement $`\xi_r`$
 and the Eulerian pressure perturbation $`p'`$ of a mode of degree $`l`$:
@@ -252,51 +254,141 @@ the two at $`l = 0`$ must use that condition.
 Two unknowns plus the eigenvalue: the same size as the radial problem. Accurate for high-order or
 high-$`l`$ modes, where the notes cite numerical confirmation (§5.2.1, p. 75); for low-order,
 low-$`l`$ modes it can fail badly (the notes single out the $`l = 1`$ f mode, "drastically
-different" from the full equations). The earlier statement "several percent off for the lowest
-ones" was not from a source and is withdrawn; the size of the error is to be measured against
-plan 9.2.
+different" from the full equations). **[measured]** against the full problem (plan 9.2) for the
+$`n = 3`$ polytrope, $`l = 2`$: $`\bar\omega^2`$ too high by 14% (p₁), 9.9% (p₂), 6.5% (p₄), 3.7% (p₈),
+2.4% (p₁₂), and by 3.9% (g₂), 1.5% (g₄), 0.5% (g₈); the $`l = 3`$ g₁ mode by 2.2% in $`\bar\omega`$.
+p modes approach the full values slowly in a centrally condensed model.
 
 ### Non-radial modes, full problem (E4 stage 3, plan 9.2)
 
-Four unknowns plus the eigenvalue, including the perturbed gravitational potential. *Decided
-2026-11-12:* take the equations and boundary conditions from the same, available lecture notes
-(Christensen-Dalsgaard 2014, eqs. 4.61–4.62, with the central and surface conditions around
-eqs. 4.65–4.68, p. 67; the dimensionless form $`y_1 \dots y_4`$ is set up from them when the task
-starts) instead of Unno et al. (1989), which was not available. Check the result against the Cowling limit above and against
-the radial solver at $`l = 0`$.
-
-### Finding the modes
-
-For a trial $`\omega`$, impose the central condition and the normalisation $`\xi_r(R) = 1`$, solve
-the linear system once, and evaluate the remaining surface condition:
+Source: `nonradial.rs` (`Approximation::Full`). Variables of Dziembowski (1971), as used by Unno et
+al. (1989, §18.1), set up from Christensen-Dalsgaard (2014), eqs. 4.61–4.62 (momentum and
+continuity with $`\Phi'`$), the adiabatic relation and Poisson's equation, with $`x = r/R`$ and
+$`\bar\omega^2 = \omega^2 R^3/(GM)`$:
 
 ```math
-\mathcal{D}(\omega) = \left[p' - \rho\,g\,\xi_r\right]_{r = R}
+y_1 = \frac{\xi_r}{r},\quad y_2 = \frac{1}{g r}\left(\frac{p'}{\rho} + \Phi'\right),\quad y_3 = \frac{\Phi'}{g r},\quad y_4 = \frac{1}{g}\frac{d\Phi'}{dr}
 ```
-
-A sign change of $`\mathcal{D}`$ brackets a mode only if $`\mathcal{D}`$ is continuous there. With
-the normalisation $`\xi_r(R) = 1`$, $`\mathcal{D}`$ has a pole wherever the solution has a node at
-the surface, and it changes sign across the pole as well. Two safeguards, of which the second is
-preferred:
-
-* accept a bracket only if $`|\mathcal{D}|`$ decreases towards the root on refinement (it grows
-  towards a pole);
-* use a two-sided matching discriminant: integrate from the centre and from the surface to an
-  interior fitting point $`r_f`$, and take the determinant of the two solutions there (subscripts
-  $`c`$ and $`s`$ for the integrations from centre and surface):
 
 ```math
-\mathcal{D}(\omega) = \det\begin{pmatrix} \xi_{r,c}(r_f) & \xi_{r,s}(r_f) \\ p'_c(r_f) & p'_s(r_f) \end{pmatrix}
+V_g = \frac{g r \rho}{\Gamma_1 P},\qquad U = \frac{4\pi r^3\rho}{m},\qquad c_1 = \frac{(r/R)^3}{m/M},\qquad A^* = \frac{r N^2}{g}
 ```
 
-  The starting vectors at the two boundaries, and any rescaling applied during the integration,
-  must be continuous functions of $`\omega`$, finite, non-zero, and rescaled only by positive
-  factors (a sign flip introduces a discontinuity). Then $`\mathcal{D}`$ is continuous for
-  $`\omega > 0`$ and has no artificial poles. No stronger claim is made: the equations contain
-  $`1/\omega^2`$, so the search interval excludes $`\omega = 0`$; continuity is checked numerically
-  when a bracket is refined; and a scan for sign changes can still miss modes (two between
-  neighbouring scan points), so the node count of consecutive modes is used to detect gaps. Modes are labelled by counting nodes
-(Eckart–Scuflaire–Osaki scheme).
+```math
+\begin{aligned} x\frac{dy_1}{dx} &= (V_g - 3)\,y_1 + \left[\frac{l(l+1)}{c_1\bar\omega^2} - V_g\right] y_2 + V_g\,y_3 \\ x\frac{dy_2}{dx} &= (c_1\bar\omega^2 - A^*)\,y_1 + (A^* - U + 1)\,y_2 - A^* y_3 \\ x\frac{dy_3}{dx} &= (1 - U)\,y_3 + y_4 \\ x\frac{dy_4}{dx} &= U A^* y_1 + U V_g\,y_2 + \left[l(l+1) - U V_g\right] y_3 - U y_4 \end{aligned}
+```
+
+The derivation is written out in the module comment. With $`y_3 = y_4 = 0`$ the first two are the
+Cowling pair above in these variables ($`\xi_r = r y_1`$, $`p' = \rho g r y_2`$); this is how the
+Cowling problem is solved. The horizontal displacement is $`\xi_h = r\,y_2/(c_1\bar\omega^2)`$
+(notes, eq. 4.39).
+
+*Boundary conditions.* Centre ($`l \ge 1`$): $`\xi_r \simeq l\,\xi_h`$ (eq. 4.65) and $`\Phi' \propto r^l`$;
+surface: $`\delta p = 0`$ (eq. 4.68) and $`\Phi'`$ continuous with the vacuum solution
+$`\propto r^{-l-1}`$, including the surface density term:
+
+```math
+c_1\bar\omega^2 y_1 - l\,y_2 = 0,\;\; y_4 - l\,y_3 = 0 \;\;(\text{centre}), \qquad y_1 - y_2 + y_3 = 0,\;\; U y_1 + (l+1)\,y_3 + y_4 = 0 \;\;(\text{surface})
+```
+
+At $`l = 0`$ the first central condition is replaced by the radial one, $`3\xi + \delta P/(\Gamma_1 P) = 0`$
+with $`\delta P/P = V(y_2 - y_3 - y_1)`$, i.e. $`(3 - V_g)\,y_1 + V_g\,(y_2 - y_3) = 0`$, and the second
+by $`y_4 = 0`$. This is the radial problem written with $`\Phi'`$ explicitly.
+
+*Discretisation.* On the model mesh in $`\ln x`$, second-order Magnus scheme with the interval mean of
+the coefficient matrix $`\mathsf{M}`$:
+
+```math
+y_{k+1} = \exp\!\left[\tfrac12\left(\ln x_{k+1} - \ln x_k\right)\left(\mathsf{M}_k + \mathsf{M}_{k+1}\right)\right] y_k
+```
+
+The matrix exponential is exact for constant coefficients, so the scheme neither damps nor
+introduces sign changes in strongly evanescent layers (an implicit trapezoid rule would flip signs
+where the step times the growth rate exceeds 2). The exponential is computed by scaling and
+squaring with a degree-12 Taylor series.
+
+**[measured]** (`tests/nonradial.rs`):
+
+* $`n = 3`$ polytrope, $`\Gamma_1 = 5/3`$, 3000 points: $`l = 2`$ p₁ $`\bar\omega = 3.906672`$ against
+  3.90698854, $`l = 3`$ g₁ 2.601205 against 2.60134109 ($`8\times10^{-5}`$ and $`5\times10^{-5}`$). Reference:
+  a 1D shooting calculation quoted in the appendix of arXiv:2610.21105 (finite-element study of
+  rotating $`N = 3`$ polytropes; units $`G = M = R = 1`$). **[compared]** only as quoted there.
+* $`l = 0`$ with the radial central condition against the radial Henyey solver
+  (`pulsation::radial_mode`, a different discretisation in mass): $`\bar\omega^2 = 9.253741`$,
+  16.982761, 28.479537 against 9.253754, 16.982768, 28.479500 (fundamental and two overtones,
+  $`\le 1.4\times10^{-6}`$).
+* Against the Cowling approximation: see above.
+
+### Finding the modes (plans 9.1, 9.2)
+
+*Discriminant.* For trial $`\bar\omega`$ the solutions regular at the centre ($`Y_c`$: one vector for
+Cowling, two for the full problem) and at the surface ($`Y_s`$) are carried with the propagators
+above to a fitting point $`x_f`$, the first mesh point with $`x \ge 1/2`$:
+
+```math
+\mathcal{D}(\bar\omega) = \det\left[\,Y_c(x_f)\;\middle|\;Y_s(x_f)\,\right], \qquad x_f \approx \tfrac12
+```
+
+The starting vectors are continuous functions of $`\bar\omega`$ (for example $`(1, c_1\bar\omega^2/l)`$ at
+the centre and $`(1, 1)`$ at the surface for Cowling), and after every interval the vectors of each
+side are orthonormalised by Gram–Schmidt, which rescales by positive factors only and keeps the
+orientation of their span. $`\mathcal{D}`$ is therefore continuous for $`\bar\omega > 0`$, bounded by 1,
+and has no poles: a sign change brackets a mode. The orthonormalisation also keeps the two solutions
+of each side independent through evanescent regions.
+
+*Scan.* The step follows the local asymptotic spacing: a quarter of the smaller of $`2\pi\Delta\nu`$
+(p modes) and $`\omega^2\Delta\Pi_l/2\pi`$ (g modes, with $`\Delta\Pi_l`$ from $`\int N\,dr/r`$ over every point
+with $`N^2 > 0`$, which is never larger than the spacing of any single cavity), and at most 3% of
+$`\bar\omega`$. A bracket is refined by Brent's method to $`10^{-13}`$ (relative).
+
+*Eigenfunction.* The interval equations $`y_{k+1} - \exp(\dots)\,y_k = 0`$ and the four (two) boundary
+conditions are the residuals of `NonRadialBvp`, a linear `BvpProblem`. At the root its banded
+matrix (Henyey row order, assembled from the residuals of unit vectors) is singular; three steps of
+inverse iteration with the banded LU solver give the null vector. The relative residual of every
+eigenfunction is stored with the mode (typically $`10^{-15}`$–$`10^{-10}`$).
+
+*Labels.* Eckart–Scuflaire–Osaki: going outward, at each zero of $`y_1`$ the point $`(y_1, y_2)`$ turns
+counter-clockwise in a p-mode region ($`y_1`$ falls where $`y_2 > 0`$) and clockwise in a g-mode region;
+$`n = n_p - n_g`$, $`n = 0`$ is the f mode. Radial modes are numbered from 1 (fundamental = p₁, no
+zero). Consecutive modes must have consecutive $`n`$ (this holds in the Cowling approximation;
+Scuflaire 1974, Osaki 1975). Where $`n`$ jumps by more than one, the interval is re-scanned with steps
+5 and 25 times smaller; orders still missing, and orders found twice, are reported
+(`ModeSpectrum::missing`, `duplicates`). In the full problem the scheme is known to fail for low-order
+dipole modes (Takata 2006 gives a replacement); there it is a label, not a guarantee.
+
+*Default range* (app, CLI): from the asymptotic frequency of the g mode of order 20,
+$`\nu = 1/(20\,\Delta\Pi_l)`$ (or $`\Delta\nu/4`$ without g modes), to the acoustic cut-off at the
+photosphere.
+
+**[measured]**:
+
+* $`n = 2`$ polytrope, $`\Gamma_1 = 5/3`$, $`l = 2`$, Cowling, 3000 points, against Robe (1968, Ann.
+  Astrophys. 31, 475), as tabulated by Kazemi et al. (2021, arXiv:2107.13339, Table V, units
+  $`\pi G\bar\rho = \tfrac34\,GM/R^3`$): g₆ … g₁ 0.09265, 0.12198, 0.16815, 0.24733, (g₂ 0.40168, not in
+  Robe), 0.77606; f 6.07378; p₁ … p₆ 18.38588, 36.02134, 58.84537, 86.77059, 119.74130, 157.72165,
+  against Robe's 0.09265, 0.1220, 0.1682, 0.2473, 0.7761, 6.074, 18.39, 36.02, 58.85, 86.77, 119.8,
+  157.8: within $`5\times10^{-4}`$, the precision of the table. The 13 orders −6…6 are found in order,
+  with no gap (589 evaluations of $`\mathcal{D}`$).
+* ZAMS Sun (analytic physics, 1600 points), Cowling, 10–4000 μHz: $`l = 1`$ 65 modes (g₃₀ … p₃₄),
+  $`l = 2`$ 86 modes (g₅₂ … p₃₃), no order missing. Mean spacing p₁₈–p₂₄ 113.08 μHz ($`l = 1`$) and
+  113.43 μHz ($`l = 2`$) against the asymptotic $`\Delta\nu`$ = 114.78 μHz (−1.5%, −1.2%); mean period
+  spacing g₁₅–g₂₀ 3141 s ($`l = 1`$) and 1816 s ($`l = 2`$) against $`\Delta\Pi_l`$ of the radiative core 3269
+  and 1888 s (−3.9%, −3.8%). Both asymptotic relations hold only to first order in $`1/n`$.
+
+### Limits of the non-radial modes
+
+* Adiabatic: no excitation or damping; the frequencies of a model are computed whether or not the
+  star would show them.
+* The surface condition ($`\delta p = 0`$ at the photosphere) reflects every wave; modes near the
+  acoustic cut-off (the top of the default range) are not reliable, and the near-surface layers
+  dominate the error of high-order p modes (as for $`\Delta\nu`$).
+* Composition steps left by instant mixing are sharp features in $`N^2`$ and trap g modes more
+  strongly than a smooth profile would (better with the diffusive mixing of plan 8.1).
+* g modes of high order have short wavelengths in the core, where the mesh has about 15% of the
+  points; their frequencies need more points (1600 points were used for the solar numbers above).
+* The model is spherical: rotation enters only through the first-order splitting below.
+
+## Planned
 
 ### Not planned yet: excitation
 

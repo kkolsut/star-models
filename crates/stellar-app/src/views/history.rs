@@ -292,13 +292,15 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut HistoryState) -> Opt
     let mut phase_marks = Vec::new();
     for w in 1..track.len() {
         let (a, b) = (track[w - 1].phase, track[w].phase);
+        // Zams → MainSequence is no event; PreMainSequence → Zams is the arrival on the ZAMS.
         if a != b && a != Phase::Zams {
             let label = match b {
                 Phase::ShellHydrogen => "end of main sequence",
                 Phase::RedGiant => "red giant",
                 Phase::CoreHelium => "core He burning",
                 Phase::MainSequence => "main sequence",
-                Phase::Zams => "",
+                Phase::Zams => "ZAMS",
+                Phase::PreMainSequence => "",
             };
             phase_marks.push((xs[w], label));
         }

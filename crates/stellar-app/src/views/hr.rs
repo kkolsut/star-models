@@ -220,7 +220,17 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, zams: &ZamsLine) {
                     Line::new("evolutionary track", PlotPoints::from(line)).color(theme::series(0, dark)).width(2.0),
                 );
                 let mut marks = vec![0usize];
-                if let Some(i) = v.track.iter().position(|t| t.phase != Phase::MainSequence && t.phase != Phase::Zams) {
+                // A run started on the pre-main sequence (plan 9.4): mark the arrival on the ZAMS.
+                if v.track[0].phase == Phase::PreMainSequence
+                    && let Some(i) = v.track.iter().position(|t| t.phase == Phase::Zams)
+                {
+                    marks.push(i);
+                }
+                if let Some(i) = v
+                    .track
+                    .iter()
+                    .position(|t| !matches!(t.phase, Phase::MainSequence | Phase::Zams | Phase::PreMainSequence))
+                {
                     marks.push(i);
                 }
                 marks.push(v.track.len() - 1);
@@ -228,7 +238,9 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, zams: &ZamsLine) {
                 for i in marks {
                     let t = &v.track[i];
                     let label = match (i, t.phase) {
+                        (0, Phase::PreMainSequence) => "  pre-main-sequence start".to_string(),
                         (0, _) => "  ZAMS".to_string(),
+                        (_, Phase::Zams) => format!("  ZAMS, {}", fmt_age(t.age_yr)),
                         (_, Phase::ShellHydrogen | Phase::RedGiant | Phase::CoreHelium) if i + 1 < v.track.len() => {
                             format!("  end of main sequence, {}", fmt_age(t.age_yr))
                         }
