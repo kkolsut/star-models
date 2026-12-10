@@ -31,12 +31,14 @@ enum Tab {
     Hr,
     History,
     Modes,
+    LightCurve,
+    Grid,
     Compare,
     About,
 }
 
 impl Tab {
-    const ALL: [Tab; 9] = [
+    const ALL: [Tab; 11] = [
         Tab::Profiles,
         Tab::Extra,
         Tab::CrossSection,
@@ -44,6 +46,8 @@ impl Tab {
         Tab::Hr,
         Tab::History,
         Tab::Modes,
+        Tab::LightCurve,
+        Tab::Grid,
         Tab::Compare,
         Tab::About,
     ];
@@ -57,6 +61,8 @@ impl Tab {
             Tab::Hr => "HR diagram",
             Tab::History => "Time evolution",
             Tab::Modes => "Oscillations",
+            Tab::LightCurve => "Light curve",
+            Tab::Grid => "Model grid",
             Tab::Compare => "Compare",
             Tab::About => "About",
         }
@@ -71,6 +77,8 @@ impl Tab {
             Tab::Hr => "hr",
             Tab::History => "history",
             Tab::Modes => "modes",
+            Tab::LightCurve => "lightcurve",
+            Tab::Grid => "grid",
             Tab::Compare => "compare",
             Tab::About => "about",
         }
@@ -131,6 +139,11 @@ pub struct StarApp {
     history: HistoryState,
     compare: CompareState,
     modes: crate::views::modes::ModesState,
+    lightcurve: crate::views::lightcurve::LightCurveState,
+    grid: crate::views::grid::GridState,
+    /// A grid model being opened: (age to evolve to, overtones) once the ZAMS
+    /// model of its parameters arrives (plan O.4).
+    pending_open: Option<(f64, usize)>,
     zams: ZamsLine,
     notice: Option<String>,
     capture: Option<Capture>,
@@ -235,6 +248,9 @@ impl StarApp {
                 .unwrap_or_default(),
             compare: CompareState::default(),
             modes: Default::default(),
+            lightcurve: Default::default(),
+            grid: Default::default(),
+            pending_open: None,
             zams: ZamsLine::default(),
             notice: None,
             capture,
@@ -316,6 +332,16 @@ impl StarApp {
                             self.last_error = None;
                             self.last_elapsed = Some(elapsed);
                             self.ensure_zams();
+                            if self.model.as_ref().is_some_and(|m| m.params == self.params)
+                                && let Some((age, overtones)) = self.pending_open.take()
+                            {
+                                self.evolution = None;
+                                self.evo_settings.stop = StopChoice::Age;
+                                self.evo_settings.target_age_gyr = age / 1e9;
+                                self.evo_settings.pre_ms = false;
+                                self.evo_settings.overtones = overtones;
+                                self.start_evolution();
+                            }
                         }
                         Err(SolveError::Cancelled) => {}
                         Err(e) => {
@@ -410,6 +436,31 @@ impl StarApp {
             EvoAction::Start => self.start_evolution(),
             EvoAction::Stop => self.worker.cancel(),
             EvoAction::Reset => self.evolution = None,
+        }
+    }
+
+    /// Show a model of a grid point (plan O.4): its parameters and physics,
+    /// and for an evolved model a run to its age.
+    fn grid_action(&mut self, action: crate::views::grid::GridAction) {
+        use crate::views::grid::GridAction;
+        match action {
+            GridAction::SaveSpec(name, content) => self.notice = save_text(&name, "JSON", "json", &content),
+            GridAction::Open { params, physics, age_yr, overtones } => {
+                self.params = params;
+                self.helium_from_z = false;
+                self.evolution = None;
+                self.pending_open = age_yr.filter(|a| *a > 0.0).map(|a| (a, overtones));
+                self.tab = if self.pending_open.is_some() { Tab::History } else { Tab::Profiles };
+                if physics != self.worker.options() {
+                    if physics.is_expensive() {
+                        self.confirm_physics = Some(physics);
+                    } else {
+                        self.apply_physics(physics);
+                    }
+                } else {
+                    self.solve();
+                }
+            }
         }
     }
 
@@ -1197,6 +1248,28 @@ impl StarApp {
                 }
                 None => {}
             },
+            Tab::LightCurve => {
+                let track = self.evolution.as_ref().map(|r| r.track.as_slice());
+                match crate::views::lightcurve::show(ui, &v, &mut self.lightcurve, track) {
+                    Some(crate::views::lightcurve::LightCurveAction::SelectAge(age)) => {
+                        self.history_action(HistoryAction::SelectAge(age))
+                    }
+                    Some(crate::views::lightcurve::LightCurveAction::Export(name, content)) => {
+                        self.notice = save_text(&name, "CSV", "csv", &content)
+                    }
+                    None => {}
+                }
+            }
+            Tab::Grid => {
+                let setup = self.lightcurve.setup();
+                let version = self.lightcurve.setup_version();
+                let options = self.worker.options();
+                if let Some(a) =
+                    crate::views::grid::show(ui, &mut self.grid, &self.params, &options, &setup, version, v.dark)
+                {
+                    self.grid_action(a);
+                }
+            }
             Tab::About => {} // handled above
             Tab::Compare => {
                 if let Some(action) = crate::views::compare::show(ui, &v, &mut self.compare) {

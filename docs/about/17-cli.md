@@ -45,6 +45,21 @@ cargo run --release -p stellar-cli -- [options]
 | `--atmosphere <grey\|integrated\|krishna-swamy>` | outer boundary condition (default grey) |
 | `--neutrinos` | thermal-neutrino losses (Itoh et al. 1996; off by default) |
 | `--red-giant` | the red-giant physics: full EOS, tables, Krishna Swamy atmosphere, neutrinos (overrides the four options above; **very slow**) |
+| `--overtones <n>` | radial overtones besides the fundamental (0–2): printed for a static model, stored for every model with `--evolve` (columns `P_1O_days`, `P_2O_days` of the track) |
+| `--light-curve <file>` | write the bolometric light and radial-velocity curve of the model (the final one with `--evolve`) over phase 0–2 |
+| `--lc-modes <n,…>`, `--lc-amp <mag,…>`, `--lc-phase <φ,…>` | modes of the curve (0 = fundamental, default 0), their bolometric semi-amplitudes (default 0.2 mag) and phases of maximum radius |
+| `--p-factor <p>` | projection factor of the radial velocity (default 1.36) |
+| `--obs <file>` | observed photometry (time, magnitude, optional error): periodogram, fit at the model period(s); with `--evolve` the best models of the track |
+| `--obs-flux`, `--band <name>` | the file holds fluxes; band label |
+| `--obs-modes <n,…>` | model modes of the observed signal(s): 0, 1, 2, or 0,1 for double-mode data (default 0) |
+| `--harmonics <H>` | harmonics per period in the fit (default 1) |
+| `--fold-csv <file>` | folded observations with fit and residuals |
+| `--fit-teff <T:σ>`, `--fit-logl <v:σ>`, `--fit-logg <v:σ>` | constraints added to $`\chi^2`$ of a fit along a track or a grid |
+| `--fit-top <n>`, `--fit-csv <file>` | number of best models printed (default 10); every model with its $`\chi^2`$ as CSV |
+| `--grid <spec.json> --out <dir>` | run a batch grid (below); an existing `--out` directory is resumed |
+| `--jobs <n>` | worker threads of `--grid` (default: processors, limited by the available memory) |
+| `--max-points <n>`, `--retry-failed` | compute at most n points in this run; recompute failed points |
+| `--fit-grid <dir>` | fit `--obs` and the `--fit-*` constraints across every model of a computed grid |
 | `-v, --verbose` | print every Newton iteration (every model with `--evolve`) |
 | `-h, --help` / `-V, --version` | print help / version |
 
@@ -52,6 +67,49 @@ The Fermi–Dirac EOS is used only when asked for (`--eos degenerate|ionisation|
 and the CLI prints a warning when it is: it needs a lot of computing power. One model takes from tens of
 seconds to minutes, and an evolution run up the red-giant branch to helium ignition takes many hours to
 days on a laptop. The ideal gas (the default) is enough on the main sequence.
+
+## Model grids
+
+`--grid spec.json --out dir` computes a grid of models (plan O.4). The spec is JSON:
+
+```json
+{
+  "fixed": { "z": 0.014, "helium_from_z": true, "n_points": 400 },
+  "vary": [
+    { "param": "mass", "min": 1.6, "max": 2.4, "step": 0.1 },
+    { "param": "alpha_ov", "values": [0.0, 0.1, 0.2] },
+    { "param": "f_ov", "min": 0.001, "max": 0.1, "step": 1, "scale": "log" }
+  ],
+  "run": { "mode": "evolve", "until": "tams", "overtones": 1 }
+}
+```
+
+* Every point starts from the default parameters (the Sun, analytic physics), takes the `fixed`
+  values, then its varied values. Parameters: `mass`, `x`, `z`, `alpha_mlt`, `f_cno`, `n_points`,
+  `alpha_ov`, `omega`, `diffusion`, `f_ov`, `f0_ov`, `d_ov_min`, `ledoux`, `alpha_sc`,
+  `rotational_mixing`, `f_c`, `f_mu`, `settling`, `eos`, `opacity`, `atmosphere`, `neutrinos` and
+  `helium_from_z`.
+* A range includes both ends (min, min + step, …, and max even when the range is not a multiple of
+  the step); with `"scale": "log"` the step is in dex. A list may hold numbers, `true`/`false` or keys
+  such as `"tables"`. The points are all combinations, the first varied parameter outermost.
+* `run`: `mode` `zams` (default) or `evolve`; `until` `tams`, `age` (with `max_age_gyr`), `max` or
+  `zams` (with `pre_ms`); `max_age_gyr`, `pre_ms`, `wind`, `wind_efficiency`, `reimers_eta`, `remesh`
+  (default true), `pulsation` (default true), `overtones` (0–2), `max_steps`.
+
+The directory gets `grid.json` (a copy of the spec), one track CSV per finished point (`p00012.csv`,
+the format of `--track`; one row for a ZAMS grid) and `index.csv` (point, status, file, models, time,
+mass, X, Z, α_MLT, the other varied parameters, end reason or error), rewritten after every point.
+Points with invalid parameters or a solver failure are recorded as `failed`; the grid goes on.
+Running the same command again resumes: finished points are skipped, as are failed ones unless
+`--retry-failed`. A directory holding a different spec is refused. Points run in parallel; the
+default number of workers is the processor count, limited by half the available memory (cgroup limit
+or MemAvailable) divided by 48 MB per worker (128 MB with tabulated physics). Each point is solved
+from a cold start, exactly like a single run with the same parameters, so a grid point's track file
+equals the `--track` output of that run byte for byte.
+
+`--fit-grid dir --obs data.txt` ranks every model of every point by $`\chi^2`$ (see
+[Light curves and observations](13-pulsations.md#light-curves-and-observations)), prints the best
+ones and the spread of mass, age and $`Z`$ among the models within $`\Delta\chi^2`$ of the best.
 
 ## Examples
 
@@ -70,6 +128,11 @@ stellar-cli --mass 1 --evolve --until age --max-age 4.57 --settling
 stellar-cli --mass 60 --evolve --wind --track m60.csv
 stellar-cli --mass 1 --z 0.0142 --helium-from-z
 stellar-cli --mass 1 --eos full --opacity tables --atmosphere krishna-swamy --f-cno 0.709
+stellar-cli --mass 1.8 --overtones 1 --light-curve lc.csv --lc-modes 0,1 --lc-amp 0.2,0.1
+stellar-cli --mass 1.8 --obs star.txt --harmonics 2 --fold-csv folded.csv
+stellar-cli --mass 1.8 --evolve --overtones 1 --obs star.txt --obs-modes 0,1 --fit-teff 7200:150
+stellar-cli --grid spec.json --out grid/
+stellar-cli --fit-grid grid/ --obs star.txt --fit-teff 7200:150 --fit-csv fit.csv
 ```
 
 The summary also prints the central degeneracy parameter $`\eta_c`$ and, with an integrated

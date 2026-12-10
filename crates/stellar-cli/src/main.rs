@@ -6,7 +6,15 @@
 //! stellar-cli --mass 60 --evolve --wind --track m60.csv
 //! stellar-cli --mass 1 --evolve --pre-ms --until zams
 //! stellar-cli --mass 1 --eos full --opacity tables --atmosphere krishna-swamy
+//! stellar-cli --mass 1.8 --light-curve lc.csv --lc-modes 0,1 --lc-amp 0.2,0.1
+//! stellar-cli --mass 1.8 --obs star.txt --harmonics 2
+//! stellar-cli --mass 1.8 --evolve --overtones 1 --obs star.txt --fit-teff 7200:150
+//! stellar-cli --grid spec.json --out grid/
+//! stellar-cli --fit-grid grid/ --obs star.txt --fit-teff 7200:150
 //! ```
+
+mod grid;
+mod observe;
 
 use std::time::Instant;
 
@@ -145,6 +153,78 @@ struct Args {
     /// Write the modes of --modes to this CSV file
     #[arg(long)]
     modes_csv: Option<String>,
+    /// Radial overtones to compute besides the fundamental mode: printed for a static model, stored for every
+    /// model with --evolve (one more mode solve per overtone and model; needed to fit overtone or double-mode data)
+    #[arg(long, default_value_t = 0)]
+    overtones: usize,
+    /// Write the synthetic bolometric light and radial-velocity curve of the model (the final one with --evolve)
+    /// over phase 0–2 to this CSV file
+    #[arg(long)]
+    light_curve: Option<String>,
+    /// Radial modes in the light curve: 0 = fundamental, 1 = first overtone, …; two for a double-mode curve
+    #[arg(long, value_delimiter = ',', default_value = "0")]
+    lc_modes: Vec<usize>,
+    /// Bolometric semi-amplitude of each light-curve mode [mag] (linear theory leaves it free)
+    #[arg(long, value_delimiter = ',', default_value = "0.2")]
+    lc_amp: Vec<f64>,
+    /// Phase of maximum radius of each light-curve mode [cycles] (linear theory leaves it free)
+    #[arg(long, value_delimiter = ',', default_value = "0")]
+    lc_phase: Vec<f64>,
+    /// Projection factor p of the radial velocity, v_rad = −(dR/dt)/p
+    #[arg(long, default_value_t = stellar_core::lightcurve::P_FACTOR_DEFAULT)]
+    p_factor: f64,
+    /// Observed photometry: text or CSV with columns time [d], magnitude (or flux with --obs-flux), optional error.
+    /// Prints the periodogram period and the fit at the model period(s); with --evolve the best models of the track
+    #[arg(long)]
+    obs: Option<String>,
+    /// The second column of --obs holds fluxes, not magnitudes
+    #[arg(long)]
+    obs_flux: bool,
+    /// Band label of --obs (the model curves are bolometric)
+    #[arg(long, default_value = "")]
+    band: String,
+    /// Harmonics per period in the fit of --obs
+    #[arg(long, default_value_t = 1)]
+    harmonics: usize,
+    /// Model modes the observed signal(s) belong to: 0 = fundamental, 1 = first overtone; 0,1 for double-mode data
+    #[arg(long, value_delimiter = ',', default_value = "0")]
+    obs_modes: Vec<usize>,
+    /// Folded observations with the fit and residuals at the model period, to this CSV file
+    #[arg(long)]
+    fold_csv: Option<String>,
+    /// Constraint on T_eff for the fit along a track or a grid: value:sigma [K]
+    #[arg(long)]
+    fit_teff: Option<String>,
+    /// Constraint on log L/L☉: value:sigma
+    #[arg(long)]
+    fit_logl: Option<String>,
+    /// Constraint on log g [cgs]: value:sigma
+    #[arg(long)]
+    fit_logg: Option<String>,
+    /// Number of best models to print in a fit
+    #[arg(long, default_value_t = 10)]
+    fit_top: usize,
+    /// Write every model of a fit with its χ² to this CSV file
+    #[arg(long)]
+    fit_csv: Option<String>,
+    /// Run a batch grid of models from this JSON spec (see docs/about/17-cli.md); needs --out
+    #[arg(long)]
+    grid: Option<String>,
+    /// Output directory of --grid (track CSV per point, index.csv, grid.json); an existing one is resumed
+    #[arg(long)]
+    out: Option<String>,
+    /// Worker threads for --grid (default: processors, limited by the available memory)
+    #[arg(long)]
+    jobs: Option<usize>,
+    /// Compute at most this many grid points in this run (the rest stay pending for a later resume)
+    #[arg(long)]
+    max_points: Option<usize>,
+    /// Recompute the grid points that failed in an earlier run
+    #[arg(long)]
+    retry_failed: bool,
+    /// Fit --obs and/or the --fit-* constraints across every model of a computed grid directory
+    #[arg(long)]
+    fit_grid: Option<String>,
     /// Print every Newton iteration
     #[arg(short, long)]
     verbose: bool,
@@ -274,6 +354,17 @@ fn print_summary(m: &StarModel) {
         if let Some(w) = mode.cutoff_warning() {
             println!("  warning: {w}");
         }
+        for (i, o) in m.overtones.iter().enumerate() {
+            match o {
+                Some(o) => println!(
+                    "  radial overtone {}: P = {:.4} h, P/P₀ = {:.4}",
+                    i + 1,
+                    o.period_s / 3600.0,
+                    o.period_s / mode.period_s
+                ),
+                None => println!("  radial overtone {}: not found", i + 1),
+            }
+        }
     }
     if let Some(c) = g.energy_check() {
         println!(
@@ -357,6 +448,42 @@ fn print_summary(m: &StarModel) {
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    if let Some(spec) = &args.grid {
+        let out = args.out.as_deref().context("--grid needs --out <directory>")?;
+        let text = std::fs::read_to_string(spec).with_context(|| format!("reading {spec}"))?;
+        let spec = stellar_core::grid::GridSpec::from_json(&text).map_err(anyhow::Error::msg)?;
+        let n = spec.validate().map_err(anyhow::Error::msg)?;
+        let points = spec.expand().map_err(anyhow::Error::msg)?;
+        let invalid = points.iter().filter(|p| p.invalid.is_some()).count();
+        eprintln!(
+            "grid spec: {n} points{}",
+            if invalid > 0 { format!(", {invalid} with invalid parameters") } else { String::new() }
+        );
+        if points.iter().any(|p| p.physics.is_expensive()) {
+            eprintln!("warning: {}", stellar_core::physics::options::COMPUTE_WARNING);
+        }
+        let opts = grid::GridRunOptions {
+            jobs: args.jobs,
+            max_points: args.max_points,
+            retry_failed: args.retry_failed,
+            quiet: false,
+        };
+        let t0 = Instant::now();
+        let s = grid::run_grid(&spec, std::path::Path::new(out), &opts)?;
+        eprintln!(
+            "grid finished in {:.1}s: {} computed now; {} done, {} failed, {} pending of {}",
+            t0.elapsed().as_secs_f64(),
+            s.computed,
+            s.done,
+            s.failed,
+            s.pending,
+            s.total
+        );
+        return Ok(());
+    }
+    if let Some(dir) = &args.fit_grid {
+        return observe::fit_grid(&args, std::path::Path::new(dir));
+    }
     let options = physics_options(&args)?;
     if options.is_expensive() {
         eprintln!("warning: {}", stellar_core::physics::options::COMPUTE_WARNING);
@@ -428,6 +555,7 @@ fn main() -> Result<()> {
     let mut model = solve_model(&base, &physics, None, &mut ctl)?;
     eprintln!("solved in {:.2}s", t0.elapsed().as_secs_f64());
     model.pulsation = stellar_core::pulsation::fundamental_mode(&model, None).ok();
+    model.overtones = stellar_core::structure::evolve::overtone_modes(&model, args.overtones, &[]);
     if let Some(w) = base.ideal_gas_warning() {
         eprintln!("warning: {w}");
     }
@@ -442,6 +570,12 @@ fn main() -> Result<()> {
     }
     if let Some(degrees) = &args.modes {
         print_modes(&model, degrees, args.full_modes, args.modes_csv.as_deref())?;
+    }
+    if let Some(path) = &args.light_curve {
+        observe::write_light_curve(&args, &model, path)?;
+    }
+    if args.obs.is_some() {
+        observe::fit_static(&args, &model)?;
     }
     Ok(())
 }
@@ -504,7 +638,7 @@ fn evolve(args: &Args, base: &StarParams, physics: &Physics, ctl: &mut Printer) 
         stellar_core::Wind::Off
     };
     wind.validate().map_err(anyhow::Error::msg)?;
-    let mut opts = EvolutionOptions { stop, wind, ..Default::default() };
+    let mut opts = EvolutionOptions { stop, wind, overtones: args.overtones, ..Default::default() };
     if args.no_remesh {
         opts.remesh = None;
     }
@@ -592,6 +726,12 @@ fn evolve(args: &Args, base: &StarParams, physics: &Physics, ctl: &mut Printer) 
     if let Some(path) = &args.output {
         std::fs::write(path, profile_csv(&evo.model)).with_context(|| format!("writing {path}"))?;
         eprintln!("final profile written to {path}");
+    }
+    if let Some(path) = &args.light_curve {
+        observe::write_light_curve(args, &evo.model, path)?;
+    }
+    if args.obs.is_some() || args.fit_teff.is_some() || args.fit_logl.is_some() || args.fit_logg.is_some() {
+        observe::fit_track(args, &track)?;
     }
     Ok(())
 }
