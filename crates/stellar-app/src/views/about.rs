@@ -290,7 +290,14 @@ fn usage(ui: &mut Ui, dark: bool) {
     sub(ui, "Computing a model");
     bullet(
         ui,
-        "Pick a preset or move the sliders in the left panel. With Auto-solve on, a new model is computed 0.15 s \
+        "The left panel has four tabs: Star (preset, mass, composition, convection, rotation, numerics), Physics \
+         (equation of state, opacity, atmosphere, neutrinos, mixing), Evolution (run controls and display) and \
+         Results (the computed properties, grouped into Overview, Interior, Seismology and Checks, with pinning and \
+         export). The current model, Solve and Auto-solve stay visible above the tabs.",
+    );
+    bullet(
+        ui,
+        "Pick a preset or move the sliders in the Star tab of the left panel. With Auto-solve on, a new model is computed 0.15 s \
          after you stop editing; otherwise press Solve. Cancel stops a running solve.",
     );
     bullet(
@@ -308,7 +315,7 @@ fn usage(ui: &mut Ui, dark: bool) {
     sub(ui, "Evolving a star");
     bullet(
         ui,
-        "In the Evolution section of the left panel, choose where to stop (end of main sequence, an age, or as far as possible) and press Evolve.",
+        "In the Evolution tab of the left panel, choose where to stop (end of main sequence, an age, or as far as possible) and press Evolve.",
     );
     bullet(
         ui,
@@ -324,14 +331,14 @@ fn usage(ui: &mut Ui, dark: bool) {
     );
     bullet(
         ui,
-        "Scale (Evolution section of the left panel, also in the timeline; can be set before a run starts): \
+        "Scale (Evolution tab of the left panel, also in the timeline; can be set before a run starts): \
          \"fixed for run\" (default) keeps every axis and colour scale constant over the whole run, \
          so only the star changes while you scrub or play. \"adapt to model\" fits each view to the model on screen \
          for the most detail, and zooms the HR diagram in on the track.",
     );
     bullet(
         ui,
-        "True size (left panel for both views, or each view's own checkbox): draws the star to scale relative to its \
+        "True size (Evolution tab of the left panel for both views, or each view's own checkbox): draws the star to scale relative to its \
          largest radius in the run, with a \
          faint outline of that size, so you see it expand. After a giant phase the early star is small; zoom in on the 3D view.",
     );
@@ -343,7 +350,7 @@ fn usage(ui: &mut Ui, dark: bool) {
     sub(ui, "Comparing and exporting");
     bullet(
         ui,
-        "Pin current model keeps a copy for comparison. You can pin up to 7 models, and each keeps its colour. \
+        "Pin current model (Results tab of the left panel) keeps a copy for comparison. You can pin up to 7 models, and each keeps its colour. \
          Pinned models are overlaid in Profiles and Compare and plotted in the HR diagram. In Compare, untick a \
          model to hide it or press × to unpin it.",
     );
@@ -357,7 +364,7 @@ fn usage(ui: &mut Ui, dark: bool) {
     sub(ui, "Tabs");
     term(
         ui,
-        "Profiles (P, T, ρ):",
+        "Profiles:",
         "pressure, temperature and density against radius r/R or mass m/M. The three plots share the x axis and the hover cursor.",
     );
     term(

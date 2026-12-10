@@ -4,6 +4,7 @@ mod app;
 mod equations;
 mod evolution;
 mod theme;
+mod ui_kit;
 mod views;
 mod worker;
 

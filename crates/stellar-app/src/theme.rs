@@ -63,6 +63,98 @@ pub fn convective_fill(dark: bool) -> Color32 {
 }
 
 // ---------------------------------------------------------------------------
+// Application style
+
+/// Accent for selected tabs, toggles and primary buttons.
+pub fn accent(dark: bool) -> Color32 {
+    if dark { hex(0x3b82e0) } else { hex(0x2a6fd0) }
+}
+
+/// Subtle surface for grouped content ("cards") on top of the panel fill.
+pub fn card_fill(dark: bool) -> Color32 {
+    if dark { hex(0x20232a) } else { hex(0xffffff) }
+}
+
+/// Hairline border of cards and segmented controls.
+pub fn card_stroke(dark: bool) -> Color32 {
+    if dark { hex(0x2e323b) } else { hex(0xdfe2e7) }
+}
+
+/// Warning ink (cost and validity notes).
+pub fn warning(dark: bool) -> Color32 {
+    if dark { hex(0xe0a040) } else { hex(0xb26b00) }
+}
+
+/// Error ink.
+pub fn error(dark: bool) -> Color32 {
+    if dark { hex(0xf07070) } else { hex(0xc62828) }
+}
+
+/// Installs the application look: larger type, roomier spacing, rounded
+/// widgets and calm panel surfaces with a single accent color. The plot
+/// surface (`extreme_bg_color`) keeps egui's default, against which the
+/// series palette was validated.
+pub fn apply_style(ctx: &egui::Context) {
+    use egui::{CornerRadius, FontId, Stroke, TextStyle, vec2};
+    ctx.all_styles_mut(|style| {
+        style.text_styles.insert(TextStyle::Heading, FontId::proportional(20.0));
+        style.text_styles.insert(TextStyle::Body, FontId::proportional(13.5));
+        style.text_styles.insert(TextStyle::Button, FontId::proportional(13.5));
+        style.text_styles.insert(TextStyle::Monospace, FontId::monospace(12.5));
+        style.text_styles.insert(TextStyle::Small, FontId::proportional(11.0));
+        let sp = &mut style.spacing;
+        sp.item_spacing = vec2(8.0, 6.0);
+        sp.button_padding = vec2(10.0, 4.0);
+        sp.interact_size.y = 24.0;
+        sp.slider_width = 170.0;
+        sp.combo_width = 170.0;
+        let v = &mut style.visuals;
+        let radius = CornerRadius::same(6);
+        for w in [
+            &mut v.widgets.noninteractive,
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+            &mut v.widgets.open,
+        ] {
+            w.corner_radius = radius;
+        }
+        v.widgets.hovered.expansion = 0.0;
+        v.widgets.active.expansion = 0.0;
+        v.window_corner_radius = CornerRadius::same(10);
+        v.menu_corner_radius = CornerRadius::same(8);
+        let dark = v.dark_mode;
+        v.selection.bg_fill = accent(dark);
+        v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+        v.hyperlink_color = accent(dark);
+        if dark {
+            v.panel_fill = hex(0x17191e);
+            v.window_fill = hex(0x1d2026);
+            v.faint_bg_color = hex(0x1f2228);
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, card_stroke(true));
+            v.widgets.inactive.weak_bg_fill = hex(0x2a2e37);
+            v.widgets.inactive.bg_fill = hex(0x2a2e37);
+            v.widgets.hovered.weak_bg_fill = hex(0x343944);
+            v.widgets.hovered.bg_fill = hex(0x343944);
+            v.widgets.active.weak_bg_fill = hex(0x3d4350);
+            v.widgets.active.bg_fill = hex(0x3d4350);
+        } else {
+            v.panel_fill = hex(0xf4f5f7);
+            v.window_fill = hex(0xffffff);
+            v.faint_bg_color = hex(0xf1f3f6);
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, card_stroke(false));
+            v.widgets.inactive.weak_bg_fill = hex(0xe6e9ee);
+            v.widgets.inactive.bg_fill = hex(0xe6e9ee);
+            v.widgets.hovered.weak_bg_fill = hex(0xdbdfe6);
+            v.widgets.hovered.bg_fill = hex(0xdbdfe6);
+            v.widgets.active.weak_bg_fill = hex(0xcfd5de);
+            v.widgets.active.bg_fill = hex(0xcfd5de);
+        }
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, accent(dark).gamma_multiply(0.6));
+    });
+}
+
+// ---------------------------------------------------------------------------
 // OKLab helpers and sequential ramps
 
 fn srgb_to_linear(c: u8) -> f64 {

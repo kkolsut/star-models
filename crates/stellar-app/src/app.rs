@@ -12,7 +12,6 @@ use stellar_core::physics::options::{AtmosphereChoice, EosChoice, OpacityChoice,
 use stellar_core::{NoControl, Physics, SolveError, SolveEvent, StarModel, StarParams, solve_model};
 
 use crate::evolution::{EvoAction, EvolutionRun, EvolutionSettings, ScaleMode, StopChoice};
-use crate::theme;
 use crate::views::about::AboutState;
 use crate::views::compare::{CompareAction, CompareState};
 use crate::views::cross_section::CrossSectionState;
@@ -21,6 +20,7 @@ use crate::views::hr::ZamsLine;
 use crate::views::model3d::Model3dState;
 use crate::views::{PinnedModel, ViewCtx, XAxis, model_label, swatch};
 use crate::worker::{Msg, Worker, ZamsKey};
+use crate::{theme, ui_kit};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tab {
@@ -54,7 +54,7 @@ impl Tab {
 
     fn title(self) -> &'static str {
         match self {
-            Tab::Profiles => "Profiles (P, T, ρ)",
+            Tab::Profiles => "Profiles",
             Tab::Extra => "More profiles",
             Tab::CrossSection => "Cross-section",
             Tab::Model3d => "3D model",
@@ -65,6 +65,31 @@ impl Tab {
             Tab::Grid => "Model grid",
             Tab::Compare => "Compare",
             Tab::About => "About",
+        }
+    }
+
+    /// Tabs of the top bar, grouped by topic.
+    const GROUPS: [&'static [Tab]; 5] = [
+        &[Tab::Profiles, Tab::Extra, Tab::CrossSection, Tab::Model3d],
+        &[Tab::Hr, Tab::History],
+        &[Tab::Modes, Tab::LightCurve],
+        &[Tab::Grid, Tab::Compare],
+        &[Tab::About],
+    ];
+
+    fn hint(self) -> &'static str {
+        match self {
+            Tab::Profiles => "pressure, temperature and density through the star",
+            Tab::Extra => "gradients, opacity, energy generation, composition and the propagation diagram",
+            Tab::CrossSection => "a slice through the star, colored by a chosen quantity",
+            Tab::Model3d => "an interactive 3D rendering of the star",
+            Tab::Hr => "the model and its track in the Hertzsprung–Russell diagram",
+            Tab::History => "global properties along an evolution run",
+            Tab::Modes => "radial and non-radial oscillation modes",
+            Tab::LightCurve => "synthetic light curves and fits to observations",
+            Tab::Grid => "compute and browse grids of models",
+            Tab::Compare => "pinned models side by side",
+            Tab::About => "physics, equations, accuracy and limitations",
         }
     }
 
@@ -81,6 +106,51 @@ impl Tab {
             Tab::Grid => "grid",
             Tab::Compare => "compare",
             Tab::About => "about",
+        }
+    }
+}
+
+/// Sections of the left panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SideTab {
+    Star,
+    Physics,
+    Evolution,
+    Results,
+}
+
+impl SideTab {
+    const ALL: [SideTab; 4] = [SideTab::Star, SideTab::Physics, SideTab::Evolution, SideTab::Results];
+
+    fn title(self) -> &'static str {
+        match self {
+            SideTab::Star => "Star",
+            SideTab::Physics => "Physics",
+            SideTab::Evolution => "Evolution",
+            SideTab::Results => "Results",
+        }
+    }
+}
+
+/// Groups of the results table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ResultsTab {
+    Overview,
+    Interior,
+    Seismology,
+    Checks,
+}
+
+impl ResultsTab {
+    const ALL: [ResultsTab; 4] =
+        [ResultsTab::Overview, ResultsTab::Interior, ResultsTab::Seismology, ResultsTab::Checks];
+
+    fn title(self) -> &'static str {
+        match self {
+            ResultsTab::Overview => "Overview",
+            ResultsTab::Interior => "Interior",
+            ResultsTab::Seismology => "Seismology",
+            ResultsTab::Checks => "Checks",
         }
     }
 }
@@ -129,6 +199,10 @@ pub struct StarApp {
     last_elapsed: Option<Duration>,
     pinned: Vec<PinnedModel>,
     tab: Tab,
+    /// Section shown in the left panel.
+    side_tab: SideTab,
+    /// Group of the results table.
+    results_tab: ResultsTab,
     /// x axis of the P/T/ρ tab (radius or mass).
     profile_axis: XAxis,
     /// x axis of the detail and compare tabs (radius, mass or log P).
@@ -166,6 +240,7 @@ impl StarApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         // SVG loader for the typeset equations of the About page.
         egui_extras::install_image_loaders(&cc.egui_ctx);
+        theme::apply_style(&cc.egui_ctx);
         let physics = Arc::new(Physics::analytic());
         let options = PhysicsOptions::default();
         let mut params = StarParams::sun();
@@ -236,6 +311,13 @@ impl StarApp {
             last_elapsed: None,
             pinned,
             tab: Tab::Profiles,
+            side_tab: match std::env::var("STAR_MODELS_SIDE_TAB").as_deref() {
+                Ok("physics") => SideTab::Physics,
+                Ok("evolution") => SideTab::Evolution,
+                Ok("results") => SideTab::Results,
+                _ => SideTab::Star,
+            },
+            results_tab: ResultsTab::Overview,
             profile_axis: XAxis::Radius,
             detail_axis,
             cross: CrossSectionState::default(),
@@ -524,9 +606,55 @@ impl StarApp {
 
     fn params_panel(&mut self, ui: &mut egui::Ui) {
         let dark = ui.visuals().dark_mode;
-        ui.add_space(4.0);
-        ui.heading("Star Models");
+        ui.add_space(10.0);
+        ui.label(RichText::new("Star Models").size(22.0).strong().color(theme::primary(dark)));
         ui.label(RichText::new("Stellar structure and evolution").color(theme::secondary(dark)));
+        ui.add_space(4.0);
+        self.physics_summary(ui);
+        ui.add_space(8.0);
+        self.model_bar(ui);
+        ui.add_space(8.0);
+        ui_kit::segmented(ui, &mut self.side_tab, &SideTab::ALL.map(|t| (t, t.title())));
+        ui.add_space(6.0);
+
+        let before = self.params.clone();
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            match self.side_tab {
+                SideTab::Star => self.star_tab(ui),
+                SideTab::Physics => {
+                    self.physics_panel(ui);
+                    ui.add_space(8.0);
+                    ui_kit::card(ui, "Mixing (evolution)", |ui| mixing_panel(ui, &mut self.params));
+                }
+                SideTab::Evolution => {
+                    let prefs = crate::evolution::DisplayPrefs {
+                        scale: &mut self.scale_mode,
+                        true_size_cross: &mut self.cross.true_size,
+                        true_size_3d: &mut self.model3d.true_size,
+                    };
+                    if let Some(action) =
+                        crate::evolution::controls(ui, &mut self.evo_settings, self.evolution.as_ref(), prefs)
+                    {
+                        self.evo_action(action);
+                    }
+                }
+                SideTab::Results => self.results(ui),
+            }
+            ui.add_space(8.0);
+        });
+        if self.helium_from_z {
+            self.params.x = (1.0 - (Y_PRIMORDIAL + DY_DZ * self.params.z) - self.params.z).max(0.0);
+        }
+        // Keep X + Z ≤ 1 after Z changes.
+        self.params.x = self.params.x.min(1.0 - self.params.z);
+        if self.params != before {
+            self.changed_at = ui.input(|i| i.time);
+        }
+    }
+
+    /// One-line description of the active physics, with details on hover.
+    fn physics_summary(&self, ui: &mut egui::Ui) {
+        let dark = ui.visuals().dark_mode;
         let o = self.worker.options();
         ui.label(
             RichText::new(if o == PhysicsOptions::analytic() {
@@ -551,72 +679,138 @@ impl StarApp {
             "{}\n\nComposition: X, Y, Z with a fixed CNO fraction of Z. See About › Accuracy & limitations.",
             self.worker.physics().describe()
         ));
-        ui.separator();
+    }
 
-        let before = self.params.clone();
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Preset:");
-            if ui.button("Sun (X 0.70, Z 0.02)").clicked() {
-                self.params = StarParams { n_points: self.params.n_points, ..StarParams::sun() };
+    /// Current model, solve controls and parameter validation; always visible
+    /// above the panel tabs.
+    fn model_bar(&mut self, ui: &mut egui::Ui) {
+        let dark = ui.visuals().dark_mode;
+        let shown = self.shown_model();
+        ui_kit::card(ui, "", |ui| {
+            ui.horizontal(|ui| {
+                swatch(ui, theme::series(0, dark));
+                match &shown {
+                    Some(m) => ui.label(RichText::new(model_label(m)).strong().color(theme::primary(dark))),
+                    None => ui.label(RichText::new("No model yet").color(theme::secondary(dark))),
+                };
+            });
+            if let Some(m) = &shown {
+                let g = &m.globals;
+                ui_kit::note(
+                    ui,
+                    format!(
+                        "R {:.3} R☉  ·  L {} L☉  ·  T_eff {:.0} K  ·  {}",
+                        g.radius,
+                        crate::views::fmt_value(g.luminosity),
+                        g.teff,
+                        stellar_core::fmt_age(g.age_yr)
+                    ),
+                    theme::secondary(dark),
+                );
+                if m.params != self.params {
+                    ui_kit::note(ui, "Parameters changed; showing the previous model.", theme::warning(dark));
+                }
             }
-            if ui
-                .button("Sun AGSS09")
-                .on_hover_text("protosolar X = 0.7154, Z = 0.0142 (Asplund et al. 2009)")
-                .clicked()
-            {
-                self.params = StarParams { n_points: self.params.n_points, ..StarParams::sun_agss09() };
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                let solve =
+                    egui::Button::new(RichText::new("Solve").strong().color(Color32::WHITE)).fill(theme::accent(dark));
+                if ui.add(solve).on_hover_text("solve the ZAMS model of the current parameters").clicked() {
+                    self.solve();
+                }
+                if self.worker.busy() && ui.button("Cancel").clicked() {
+                    self.worker.cancel();
+                    self.pending = None;
+                }
+                ui.checkbox(&mut self.auto_solve, "Auto-solve")
+                    .on_hover_text("solve again shortly after every parameter change");
+            });
+            if let Some(w) = self.params.ideal_gas_warning() {
+                ui_kit::note(ui, format!("Note: {w}"), theme::secondary(dark));
+            }
+            if let Err(e) = self.params.validate() {
+                ui_kit::note(ui, format!("Invalid parameters: {e}"), theme::error(dark));
             }
         });
-        ui.add_space(4.0);
-        egui::Grid::new("params").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
-            ui.label("Mass").on_hover_text("total stellar mass");
-            ui.add(
-                egui::Slider::new(&mut self.params.mass, 0.1..=100.0).logarithmic(true).suffix(" M☉").max_decimals(3),
-            );
-            ui.end_row();
+    }
 
-            ui.label("X (hydrogen)");
-            let x_max = 1.0 - self.params.z;
-            ui.add_enabled(!self.helium_from_z, egui::Slider::new(&mut self.params.x, 0.0..=x_max).max_decimals(4));
-            ui.end_row();
+    /// Stellar parameters: presets, mass and composition, convection and
+    /// rotation, numerics.
+    fn star_tab(&mut self, ui: &mut egui::Ui) {
+        ui_kit::card(ui, "Preset", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Sun (X 0.70, Z 0.02)").clicked() {
+                    self.params = StarParams { n_points: self.params.n_points, ..StarParams::sun() };
+                }
+                if ui
+                    .button("Sun AGSS09")
+                    .on_hover_text("protosolar X = 0.7154, Z = 0.0142 (Asplund et al. 2009)")
+                    .clicked()
+                {
+                    self.params = StarParams { n_points: self.params.n_points, ..StarParams::sun_agss09() };
+                }
+            });
+        });
+        ui.add_space(8.0);
+        ui_kit::card(ui, "Mass & composition", |ui| {
+            egui::Grid::new("params").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
+                ui.label("Mass").on_hover_text("total stellar mass");
+                ui.add(
+                    egui::Slider::new(&mut self.params.mass, 0.1..=100.0)
+                        .logarithmic(true)
+                        .suffix(" M☉")
+                        .max_decimals(3),
+                );
+                ui.end_row();
 
-            ui.label("Z (metals)");
-            ui.add(egui::Slider::new(&mut self.params.z, 1e-4..=0.1).logarithmic(true).max_decimals(5));
-            ui.end_row();
+                ui.label("X (hydrogen)");
+                let x_max = 1.0 - self.params.z;
+                ui.add_enabled(!self.helium_from_z, egui::Slider::new(&mut self.params.x, 0.0..=x_max).max_decimals(4));
+                ui.end_row();
 
-            ui.label("Y (helium)");
-            if self.helium_from_z {
-                ui.label(RichText::new(format!("{:.4}  = {Y_PRIMORDIAL} + {DY_DZ} Z", self.params.y())).monospace());
-            } else {
-                ui.label(RichText::new(format!("{:.4}  = 1 − X − Z", self.params.y())).monospace());
-            }
-            ui.end_row();
+                ui.label("Z (metals)");
+                ui.add(egui::Slider::new(&mut self.params.z, 1e-4..=0.1).logarithmic(true).max_decimals(5));
+                ui.end_row();
 
-            ui.label("");
+                ui.label("Y (helium)");
+                if self.helium_from_z {
+                    ui.label(
+                        RichText::new(format!("{:.4}  = {Y_PRIMORDIAL} + {DY_DZ} Z", self.params.y())).monospace(),
+                    );
+                } else {
+                    ui.label(RichText::new(format!("{:.4}  = 1 − X − Z", self.params.y())).monospace());
+                }
+                ui.end_row();
+            });
             ui.checkbox(&mut self.helium_from_z, "Helium follows metallicity").on_hover_text(format!(
                 "Y = Y_p + (ΔY/ΔZ) Z with Y_p = {Y_PRIMORDIAL}, ΔY/ΔZ = {DY_DZ} (MIST models, Choi et al. 2016), \
                  X = 1 − Y − Z: the X slider follows Z. At Z = 0.0142 this gives the protosolar X = 0.7155. \
                  An input mode only; the physics is unchanged"
             ));
-            ui.end_row();
-
-            ui.label("α_MLT").on_hover_text("mixing-length parameter: mixing length = α · pressure scale height");
-            ui.add(egui::Slider::new(&mut self.params.alpha_mlt, 0.3..=3.0).max_decimals(2));
-            ui.end_row();
-
-            ui.label("Rotation Ω/Ω_crit").on_hover_text(
-                "rotation in the structure (plan 5.2): solid rotation on the ZAMS at Ω = ω Ω_crit, \
-                 Ω_crit² = 8GM/(27R³). Spherical approximation: the centrifugal force is averaged over each \
-                 shell, the layers stay spherical. During evolution radiative shells keep their angular \
-                 momentum, mixed zones rotate as solid bodies, a wind carries its angular momentum away; \
-                 no magnetic braking. Against the MIST rotating models: R right to 1%, L up to 2% too faint. 0 = no rotation",
-            );
-            let (wlo, whi) = StarParams::OMEGA_RANGE;
-            ui.add(egui::Slider::new(&mut self.params.omega, wlo..=whi).max_decimals(2));
-            ui.end_row();
         });
-        egui::CollapsingHeader::new("Advanced").show(ui, |ui| {
-            egui::Grid::new("adv").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+        ui.add_space(8.0);
+        ui_kit::card(ui, "Convection & rotation", |ui| {
+            egui::Grid::new("params_conv").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
+                ui.label("α_MLT").on_hover_text("mixing-length parameter: mixing length = α · pressure scale height");
+                ui.add(egui::Slider::new(&mut self.params.alpha_mlt, 0.3..=3.0).max_decimals(2));
+                ui.end_row();
+
+                ui.label("Ω/Ω_crit").on_hover_text(
+                    "rotation in the structure (plan 5.2): solid rotation on the ZAMS at Ω = ω Ω_crit, \
+                     Ω_crit² = 8GM/(27R³). Spherical approximation: the centrifugal force is averaged over each \
+                     shell, the layers stay spherical. During evolution radiative shells keep their angular \
+                     momentum, mixed zones rotate as solid bodies, a wind carries its angular momentum away; \
+                     no magnetic braking. Against the MIST rotating models: R right to 1%, L up to 2% too faint. \
+                     0 = no rotation",
+                );
+                let (wlo, whi) = StarParams::OMEGA_RANGE;
+                ui.add(egui::Slider::new(&mut self.params.omega, wlo..=whi).max_decimals(2));
+                ui.end_row();
+            });
+        });
+        ui.add_space(8.0);
+        ui_kit::card(ui, "Advanced", |ui| {
+            egui::Grid::new("adv").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 ui.label("CNO fraction of Z")
                     .on_hover_text("mass fraction of metals in C, N and O (feeds the CNO cycle)");
                 ui.add(egui::Slider::new(&mut self.params.f_cno, 0.0..=1.0).max_decimals(2));
@@ -634,54 +828,15 @@ impl StarApp {
                 ui.end_row();
             });
         });
-        mixing_panel(ui, &mut self.params);
-        self.physics_panel(ui);
-        if self.helium_from_z {
-            self.params.x = (1.0 - (Y_PRIMORDIAL + DY_DZ * self.params.z) - self.params.z).max(0.0);
-        }
-        // Keep X + Z ≤ 1 after Z changes.
-        self.params.x = self.params.x.min(1.0 - self.params.z);
-        if self.params != before {
-            self.changed_at = ui.input(|i| i.time);
-        }
-
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.auto_solve, "Auto-solve");
-            if ui.button("Solve").clicked() {
-                self.solve();
-            }
-            if self.worker.busy() && ui.button("Cancel").clicked() {
-                self.worker.cancel();
-                self.pending = None;
-            }
-        });
-        if let Some(w) = self.params.ideal_gas_warning() {
-            ui.label(RichText::new(format!("Note: {w}")).small().color(theme::secondary(dark)));
-        }
-        if let Err(e) = self.params.validate() {
-            ui.colored_label(Color32::from_rgb(0xd0, 0x3b, 0x3b), format!("Invalid parameters: {e}"));
-        }
-
-        ui.separator();
-        let prefs = crate::evolution::DisplayPrefs {
-            scale: &mut self.scale_mode,
-            true_size_cross: &mut self.cross.true_size,
-            true_size_3d: &mut self.model3d.true_size,
-        };
-        if let Some(action) = crate::evolution::controls(ui, &mut self.evo_settings, self.evolution.as_ref(), prefs) {
-            self.evo_action(action);
-        }
-        ui.separator();
-        self.results(ui);
     }
 
     /// Selectors of the cool-star physics (plans 3.x, 6.x, 7.x). Changing them
     /// discards the current model and run and solves again.
     fn physics_panel(&mut self, ui: &mut egui::Ui) {
+        let dark = ui.visuals().dark_mode;
         let mut o = self.worker.options();
-        egui::CollapsingHeader::new("Physics").show(ui, |ui| {
-            egui::Grid::new("physics").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+        ui_kit::card(ui, "Microphysics", |ui| {
+            egui::Grid::new("physics").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 ui.label("Equation of state").on_hover_text(
                     "ideal: fully ionised ideal gas + radiation. Fermi–Dirac: degenerate electrons; with ionisation \
                      of H and He, the Pols et al. (1995) pressure-ionisation term and H₂ in the full version. \
@@ -725,8 +880,44 @@ impl StarApp {
                 ui.checkbox(&mut o.neutrinos, "ε_ν (Itoh et al. 1996)");
                 ui.end_row();
             });
-            ui.horizontal(|ui| {
-                if ui.button("Analytic (default)").clicked() {
+            if o.is_expensive() {
+                ui.add_space(4.0);
+                ui_kit::note(
+                    ui,
+                    "Fermi–Dirac EOS on: needs a lot of computing power (minutes per model, hours to days \
+                     for evolution runs). Choose \"Analytic (default)\" or the ideal gas to go back.",
+                    theme::warning(dark),
+                );
+            }
+            if o.opacity == OpacityChoice::Tables && o.eos == EosChoice::Ideal {
+                ui_kit::note(
+                    ui,
+                    "Tables with the fully ionised ideal gas: no converged models below about 0.75 M☉ \
+                     (cool molecular atmospheres need the full EOS).",
+                    theme::secondary(dark),
+                );
+            }
+            if o.opacity == OpacityChoice::Tables {
+                ui_kit::note(
+                    ui,
+                    format!(
+                        "Tables use the {} mixture (CNO fraction {:.3}); set the CNO fraction to match.",
+                        stellar_core::mixture::GN93.name,
+                        stellar_core::mixture::GN93.f_cno
+                    ),
+                    theme::secondary(dark),
+                );
+                if let Ok(c) = self.params.composition()
+                    && let Some(note) = TabulatedOpacity::composition_note(&c)
+                {
+                    ui_kit::note(ui, format!("Note: {note}"), theme::secondary(dark));
+                }
+            }
+        });
+        ui.add_space(8.0);
+        ui_kit::card(ui, "Physics presets", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Analytic (default)").on_hover_text("fast, qualitative physics").clicked() {
                     o = PhysicsOptions::analytic();
                 }
                 if ui
@@ -770,40 +961,6 @@ impl StarApp {
                     };
                 }
             });
-            if o.is_expensive() {
-                ui.label(
-                    RichText::new(
-                        "Fermi–Dirac EOS on: needs a lot of computing power (minutes per model, hours to days \
-                         for evolution runs). Choose \"Analytic (default)\" or the ideal gas to go back.",
-                    )
-                    .small()
-                    .color(Color32::from_rgb(0xd0, 0x8a, 0x2b)),
-                );
-            }
-            if o.opacity == OpacityChoice::Tables && o.eos == EosChoice::Ideal {
-                ui.label(
-                    RichText::new(
-                        "Tables with the fully ionised ideal gas: no converged models below about 0.75 M☉ \
-                         (cool molecular atmospheres need the full EOS).",
-                    )
-                    .small(),
-                );
-            }
-            if o.opacity == OpacityChoice::Tables {
-                ui.label(
-                    RichText::new(format!(
-                        "Tables use the {} mixture (CNO fraction {:.3}); set the CNO fraction to match.",
-                        stellar_core::mixture::GN93.name,
-                        stellar_core::mixture::GN93.f_cno
-                    ))
-                    .small(),
-                );
-                if let Ok(c) = self.params.composition()
-                    && let Some(note) = TabulatedOpacity::composition_note(&c)
-                {
-                    ui.label(RichText::new(format!("Note: {note}")).small());
-                }
-            }
         });
         let current = self.worker.options();
         if o != current {
@@ -814,7 +971,6 @@ impl StarApp {
                 self.apply_physics(o);
             }
         }
-        self.confirm_physics_dialog(ui.ctx());
     }
 
     /// Asks before switching to the Fermi–Dirac EOS, which needs a lot of
@@ -865,225 +1021,25 @@ impl StarApp {
     }
 
     fn results(&mut self, ui: &mut egui::Ui) {
-        let dark = ui.visuals().dark_mode;
         let Some(model) = self.shown_model() else {
             ui.label("No model yet.");
             return;
         };
-        let g = &model.globals;
-        let stale = model.params != self.params;
-        ui.horizontal(|ui| {
-            swatch(ui, theme::series(0, dark));
-            ui.label(RichText::new(format!("Current model: {}", model_label(&model))).strong());
-        });
-        if stale {
-            ui.label(
-                RichText::new("Parameters changed; showing the previous model.").small().color(theme::secondary(dark)),
-            );
-        }
-        ui.add_space(2.0);
-        egui::Grid::new("results").num_columns(3).striped(true).spacing([10.0, 3.0]).show(ui, |ui| {
-            ui.label("");
-            ui.label(RichText::new("model").strong());
-            ui.label(RichText::new("Sun today").color(theme::muted(dark)))
-                .on_hover_text("present-day Sun (4.6 Gyr old) for orientation; a ZAMS model is the young star");
-            ui.end_row();
-            let mut row = |name: &str, tip: &str, val: String, sun: String| {
-                let label = ui.label(name);
-                if !tip.is_empty() {
-                    label.on_hover_text(tip);
-                }
-                ui.monospace(val);
-                ui.label(RichText::new(sun).monospace().color(theme::muted(dark)));
-                ui.end_row();
-            };
-            row("R [R☉]", "", format!("{:.4}", g.radius), format!("{:.3}", SunToday::R));
-            row("L [L☉]", "", crate::views::fmt_value(g.luminosity), format!("{:.3}", SunToday::L));
-            row("T_eff [K]", "", format!("{:.0}", g.teff), format!("{:.0}", SunToday::TEFF));
-            row("log g", "", format!("{:.3}", g.log_g), "4.438".into());
-            row("T_c [K]", "", format!("{:.3e}", g.tc), format!("{:.3e}", SunToday::TC));
-            row("ρ_c [g cm⁻³]", "", crate::views::fmt_value(g.rhoc), format!("{:.0}", SunToday::RHOC));
-            row("P_c [dyn cm⁻²]", "", format!("{:.3e}", g.pc), "2.4e17".into());
-            row(
-                "Conv. core [m/M]",
-                "",
-                if g.conv_core_q > 0.0 { format!("{:.4}", g.conv_core_q) } else { "none".into() },
-                "none".into(),
-            );
-            if model.params.alpha_ov > 0.0 {
-                row(
-                    "Mixed core [m/M]",
-                    "convective core plus step overshoot (α_ov): the region mixed in the next evolution step",
-                    if g.mixed_core_q > 0.0 { format!("{:.4}", g.mixed_core_q) } else { "none".into() },
-                    "none".into(),
-                );
-            }
-            if g.j_total > 0.0 {
-                row(
-                    "Rotation Ω/Ω_crit",
-                    "surface Ω over Ω_crit = √(8GM/27R³) (spherical approximation)",
-                    format!("{:.3}", g.omega_frac),
-                    "1.3e-4".into(),
-                );
-                row("v_eq [km/s]", "equatorial velocity Ω R", format!("{:.1}", g.v_eq_km_s), "2.0".into());
-            }
-            row(
-                "Conv. env. base [r/R]",
-                "",
-                g.conv_env_base_r.map(|r| format!("{r:.4}")).unwrap_or_else(|| "none".into()),
-                format!("{:.3}", SunToday::ENV_BASE),
-            );
-            row("pp / CNO [%]", "", format!("{:.1} / {:.1}", 100.0 * g.frac_pp, 100.0 * g.frac_cno), "99 / 1".into());
-            row("Age", "", stellar_core::fmt_age(g.age_yr), "4.57 Gyr".into());
-            row("Phase", "", short_phase(g.phase).into(), "main seq.".into());
-            row("X_c / He core [m/M]", "", format!("{:.4} / {:.3}", g.x_c, g.he_core_q), "0.34 / 0".into());
-            let period = model
-                .pulsation
-                .as_ref()
-                .map(|p| crate::evolution::fmt_period(p.period_days()))
-                .unwrap_or_else(|| "–".into());
-            row(
-                "Fund. radial mode",
-                "calculated: period of the linear adiabatic fundamental radial mode (no driving or damping)",
-                period,
-                "≈ 1.1 h".into(),
-            );
-            row(
-                "ω/ω_ac (fund. mode)",
-                "mode frequency over the acoustic cut-off c_s/(2H_P) at the photosphere. The reflecting surface \
-                 condition of the pulsation solver needs it to be small; flagged above 0.5",
-                model.pulsation.as_ref().map(|p| format!("{:.3}", p.omega_over_ac)).unwrap_or_else(|| "–".into()),
-                "–".into(),
-            );
-            row(
-                "ν_max / Δν [μHz]",
-                "scaling relations from g, T_eff and mean density: estimates, not a computed oscillation spectrum",
-                format!("{:.0} / {:.1}", g.nu_max_uhz, g.delta_nu_uhz),
-                "3090 / 135".into(),
-            );
-            row(
-                "Δν asymptotic [μHz]",
-                "calculated from the interior: Δν = [2 ∫ dr / c_s]⁻¹ (asymptotic, high radial order; \
-                 dominated by the outer layers)",
-                format!("{:.1}", g.delta_nu_asym_uhz),
-                "135".into(),
-            );
-            let cavity = stellar_core::seismic::main_cavity(&g.g_cavities);
-            row(
-                "ΔΠ₁ [s]",
-                "asymptotic dipole g-mode period spacing of the largest candidate cavity (connected N² > 0 \
-                 region; low-frequency estimate). Every cavity is listed in Profiles › More profiles › \
-                 Propagation diagram and in the summary JSON",
-                cavity
-                    .map(|c| format!("{:.0} ({} {:.2}–{:.2} R)", c.delta_pi1_s, c.label(), c.r_inner, c.r_outer))
-                    .unwrap_or_else(|| "–".into()),
-                "–".into(),
-            );
-            row(
-                "Grav. redshift [m/s]",
-                "v_z = G M / (R c): the gravitational redshift of light from the surface, as a velocity. \
-                 An output only; general relativity is not modelled in the structure (corrections 10⁻⁶ – 10⁻⁵)",
-                format!("{:.0}", g.grav_redshift_m_s),
-                "636".into(),
-            );
-            let s = &g.screening;
-            row(
-                "Screening exponent",
-                "largest screening exponent (all regimes, Chugunov & DeWitt), over the reactions that supply at \
-                 least 1% of the nuclear energy. Above 0.3 screening is not weak; helium ignition is not validated",
-                if s.reaction.is_empty() { "–".into() } else { format!("{:.3}", s.max_exponent) },
-                "–".into(),
-            );
-        });
-        let warnings = [
-            g.screening.warning().map(|w| format!("{w} ({})", g.screening.reaction)),
-            model.pulsation.as_ref().and_then(|p| p.cutoff_warning()),
-        ];
-        for w in warnings.into_iter().flatten() {
-            ui.label(RichText::new(format!("Warning: {w}")).small().color(theme::secondary(dark)));
-        }
-        if let Some(kind) = stellar_core::pulsation::classify(g.teff, g.luminosity) {
-            ui.label(
-                RichText::new(format!("In the empirical instability strip: {} (by HR position)", kind.label()))
-                    .small()
-                    .color(theme::secondary(dark)),
-            )
-            .on_hover_text(
-                "Calculated: the fundamental adiabatic radial period.\n\
-                 Empirical inference: membership of the observed instability strip, from T_eff and L only.\n\
-                 Not modelled: driving and damping (growth rates), the excitation mechanism, amplitudes, \
-                 overtones and non-radial modes.",
-            );
-        }
-        if matches!(
-            g.phase,
-            stellar_core::Phase::ShellHydrogen | stellar_core::Phase::RedGiant | stellar_core::Phase::CoreHelium
-        ) {
-            ui.label(
-                RichText::new("After the main sequence: qualitative only (see About › Accuracy & limitations)")
-                    .small()
-                    .color(theme::secondary(dark)),
-            )
-            .on_hover_text(POST_MS_NOTE);
-        }
-        let r = &g.residuals;
-        ui.label(
-            RichText::new(format!(
-                "Checks: virial {:.5}, energy {:.5}; {} Newton iterations, max residual {:.0e}",
-                g.virial_ratio,
-                g.energy_ratio,
-                g.newton_iterations,
-                r.max()
-            ))
-            .small()
-            .color(theme::muted(dark)),
-        )
-        .on_hover_text(format!(
-            "Numerical consistency of the solution, not agreement with real stars.\n\
-             virial: global hydrostatic consistency (≈ 1)\n\
-             energy: discretisation check; holds by construction for a converged model\n\
-             largest residual of each discretised equation (dimensionless):\n\
-             continuity {:.1e}, hydrostatic {:.1e}, energy {:.1e}, transport {:.1e}, boundary {:.1e}",
-            r.continuity, r.hydrostatic, r.energy, r.transport, r.boundary
-        ));
-        if let Some(c) = g.energy_check() {
-            let max_screening = g.run.map(|r| r.max_screening).unwrap_or(0.0);
-            ui.label(
-                RichText::new(format!(
-                    "Run: total-energy residual {:.1e}, fuel accounting {:.4}; largest screening exponent {:.3}",
-                    c.residual, c.fuel_ratio, max_screening
-                ))
-                .small()
-                .color(theme::muted(dark)),
-            )
-            .on_hover_text(format!(
-                "Total-energy check of the run up to this model:\n\
-                 (∫L dt − ∫∫ε_nuc dm dt + Δ(E_int + E_grav) + E_wind) / ∫L dt = {:.2e}\n\
-                 of which the composition term omitted from ε_grav: {:.2e} (does not shrink with the time step)\n\
-                 and the numerical remainder: {:.2e} (shrinks with the time step)\n\
-                 E_wind / ∫L dt = {:.2e}: thermal plus gravitational energy of the gas removed by the wind \
-                 (0 without a wind)\n\n\
-                 Fuel accounting: hydrogen burnt × Q_H / ∫L dt = {:.5}, the hydrogen carried off by the wind \
-                 excluded. Close to 1 only while hydrogen burning supplies the luminosity (main sequence).",
-                c.residual, c.composition, c.numerical, c.wind, c.fuel_ratio
-            ));
-            if let Some(run) = g.run.filter(|r| r.wind_mass > 0.0) {
-                ui.label(
-                    RichText::new(format!(
-                        "Wind: M = {:.4} M☉ (initial {:.4}), lost {:.3e} M☉, Ṁ = {:.2e} M☉/yr",
-                        g.mass,
-                        model.params.mass,
-                        run.wind_mass / stellar_core::constants::M_SUN,
-                        g.mdot_msun_yr
-                    ))
-                    .small()
-                    .color(theme::muted(dark)),
-                );
-            }
-        }
-
+        ui_kit::segmented(ui, &mut self.results_tab, &ResultsTab::ALL.map(|t| (t, t.title())));
         ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
+        match self.results_tab {
+            ResultsTab::Overview => results_overview(ui, &model),
+            ResultsTab::Interior => results_interior(ui, &model),
+            ResultsTab::Seismology => results_seismology(ui, &model),
+            ResultsTab::Checks => results_checks(ui, &model),
+        }
+        ui.add_space(8.0);
+        self.pin_export_card(ui, &model);
+    }
+
+    /// Pinning and file export of the shown model.
+    fn pin_export_card(&mut self, ui: &mut egui::Ui, model: &Arc<StarModel>) {
+        ui_kit::card(ui, "Keep & export", |ui| {
             if ui
                 .button("Pin current model")
                 .on_hover_text("keep this model for comparison (Compare tab, overlays, HR diagram)")
@@ -1091,40 +1047,41 @@ impl StarApp {
             {
                 self.pin_current();
             }
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                let stem = format!("star_{:.2}Msun", model.params.mass);
+                if ui.button("Profile CSV").clicked() {
+                    self.notice = save_text(&format!("{stem}.csv"), "CSV", "csv", &profile_csv(model));
+                }
+                if ui.button("Summary JSON").clicked() {
+                    self.notice = save_text(&format!("{stem}.json"), "JSON", "json", &summary_json(model));
+                }
+                if let Some(run) = &self.evolution
+                    && ui
+                        .button("Track CSV")
+                        .on_hover_text("global properties of every model on the timeline")
+                        .clicked()
+                {
+                    let refs: Vec<&StarModel> = run.snapshots.iter().map(|m| m.as_ref()).collect();
+                    self.notice =
+                        save_text(&format!("{stem}_track.csv"), "CSV", "csv", &stellar_core::output::track_csv(&refs));
+                }
+                if ui.button("Screenshot PNG").clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .set_file_name(format!("{stem}_{}.png", self.tab.slug()))
+                        .add_filter("PNG", &["png"])
+                        .save_file()
+                {
+                    let saved = Arc::new(AtomicBool::new(false));
+                    request_png(ui.ctx(), path.clone(), saved);
+                    self.notice = Some(format!("Screenshot saved to {}", path.display()));
+                }
+            });
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Export:");
-            let stem = format!("star_{:.2}Msun", model.params.mass);
-            if ui.button("Profile CSV").clicked() {
-                self.notice = save_text(&format!("{stem}.csv"), "CSV", "csv", &profile_csv(&model));
-            }
-            if ui.button("Summary JSON").clicked() {
-                self.notice = save_text(&format!("{stem}.json"), "JSON", "json", &summary_json(&model));
-            }
-            if let Some(run) = &self.evolution
-                && ui.button("Track CSV").on_hover_text("global properties of every model on the timeline").clicked()
-            {
-                let refs: Vec<&StarModel> = run.snapshots.iter().map(|m| m.as_ref()).collect();
-                self.notice =
-                    save_text(&format!("{stem}_track.csv"), "CSV", "csv", &stellar_core::output::track_csv(&refs));
-            }
-            if ui.button("Screenshot PNG").clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .set_file_name(format!("{stem}_{}.png", self.tab.slug()))
-                    .add_filter("PNG", &["png"])
-                    .save_file()
-            {
-                let saved = Arc::new(AtomicBool::new(false));
-                request_png(ui.ctx(), path.clone(), saved);
-                self.notice = Some(format!("Screenshot saved to {}", path.display()));
-            }
-        });
-        if let Some(n) = &self.notice {
-            ui.label(RichText::new(n).small().color(theme::secondary(dark)));
-        }
     }
 
-    fn status_bar(&self, ui: &mut egui::Ui) {
+    fn status_bar(&mut self, ui: &mut egui::Ui) {
+        let dark = ui.visuals().dark_mode;
         ui.horizontal(|ui| {
             if let Some(run) = self.evolution.as_ref().filter(|r| r.running()) {
                 ui.spinner();
@@ -1145,7 +1102,7 @@ impl StarApp {
                     .unwrap_or_default();
                 ui.label(format!("Solving: {}{it}", self.stage));
             } else if let Some(e) = &self.last_error {
-                ui.colored_label(Color32::from_rgb(0xd0, 0x3b, 0x3b), "Error:");
+                ui.colored_label(theme::error(dark), "Error:");
                 ui.label(e);
             } else if let (Some(m), Some(t)) = (&self.model, self.last_elapsed) {
                 ui.label(format!(
@@ -1155,37 +1112,54 @@ impl StarApp {
                     t.as_secs_f64() * 1e3
                 ));
             }
+            if let Some(n) = self.notice.clone() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("×").on_hover_text("dismiss").clicked() {
+                        self.notice = None;
+                    }
+                    ui.label(RichText::new(n).color(theme::secondary(dark)));
+                });
+            }
         });
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            for tab in Tab::ALL {
-                ui.selectable_value(&mut self.tab, tab, tab.title());
-            }
-            ui.separator();
-            match self.tab {
-                Tab::Profiles => {
-                    ui.label("x axis:");
-                    for axis in [XAxis::Radius, XAxis::Mass] {
-                        ui.radio_value(&mut self.profile_axis, axis, axis.name());
-                    }
+            ui.spacing_mut().item_spacing.x = 3.0;
+            ui.spacing_mut().button_padding = egui::vec2(9.0, 5.0);
+            for (i, group) in Tab::GROUPS.iter().enumerate() {
+                if i > 0 {
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.add_space(4.0);
                 }
-                Tab::Extra | Tab::Compare => {
-                    ui.label("x axis:");
-                    for axis in XAxis::ALL {
-                        ui.radio_value(&mut self.detail_axis, axis, axis.name()).on_hover_text(match axis {
-                            XAxis::Pressure => "log P spreads out the thin outer envelope, where opacity, gradients and convection change fastest",
-                            _ => "",
-                        });
-                    }
+                for &tab in group.iter() {
+                    ui.selectable_value(&mut self.tab, tab, tab.title()).on_hover_text(tab.hint());
                 }
-                _ => {}
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 egui::widgets::global_theme_preference_buttons(ui);
             });
         });
+    }
+
+    /// x-axis choice above the profile plots.
+    fn axis_toolbar(&mut self, ui: &mut egui::Ui) {
+        let dark = ui.visuals().dark_mode;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("x axis").color(theme::secondary(dark))).on_hover_text(
+                "r/R and m/M: radius and mass coordinate. log P (detail tabs) spreads out the thin outer \
+                 envelope, where opacity, gradients and convection change fastest",
+            );
+            if self.tab == Tab::Profiles {
+                let options = [XAxis::Radius, XAxis::Mass].map(|a| (a, a.name()));
+                ui_kit::segmented(ui, &mut self.profile_axis, &options);
+            } else {
+                let options = XAxis::ALL.map(|a| (a, a.name()));
+                ui_kit::segmented(ui, &mut self.detail_axis, &options);
+            }
+        });
+        ui.add_space(4.0);
     }
 
     fn central(&mut self, ui: &mut egui::Ui) {
@@ -1210,6 +1184,9 @@ impl StarApp {
             });
             return;
         };
+        if matches!(self.tab, Tab::Profiles | Tab::Extra | Tab::Compare) {
+            self.axis_toolbar(ui);
+        }
         let x_axis = if self.tab == Tab::Profiles { self.profile_axis } else { self.detail_axis };
         let track = self.evolution.as_ref().map(|r| r.track.as_slice()).unwrap_or(&[]);
         let fixed_mode = self.scale_mode == ScaleMode::FixedForRun;
@@ -1400,24 +1377,29 @@ impl eframe::App for StarApp {
         }
 
         egui::Panel::top("top").show(ui, |ui| {
-            ui.add_space(3.0);
+            ui.add_space(6.0);
             self.top_bar(ui);
-            ui.add_space(3.0);
+            ui.add_space(6.0);
         });
-        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
-        egui::Panel::left("params").resizable(true).default_size(360.0).min_size(300.0).show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| self.params_panel(ui));
+        egui::Panel::bottom("status").show(ui, |ui| {
+            ui.add_space(2.0);
+            self.status_bar(ui);
+            ui.add_space(2.0);
         });
+        egui::Panel::left("params").resizable(true).default_size(390.0).min_size(320.0).show(ui, |ui| {
+            self.params_panel(ui);
+        });
+        self.confirm_physics_dialog(&ctx);
         egui::CentralPanel::default().show(ui, |ui| self.central(ui));
     }
 }
 
-/// Compact phase name for the results table.
 /// Why post-main-sequence models are only qualitative.
 pub const POST_MS_NOTE: &str = "With the default (analytic) physics, not modelled: electron degeneracy, H/He ionization, \
      conductive opacity and molecular opacities; neutrino losses are missing with any physics. Thin burning shells are \
      resolved by remeshing.";
 
+/// Compact phase name for the results table.
 fn short_phase(p: stellar_core::Phase) -> &'static str {
     use stellar_core::Phase::*;
     match p {
@@ -1435,61 +1417,425 @@ fn short_phase(p: stellar_core::Phase) -> &'static str {
 fn mixing_panel(ui: &mut egui::Ui, params: &mut StarParams) {
     use stellar_core::structure::model::MixingParams;
     let m = &mut params.mixing;
-    egui::CollapsingHeader::new("Mixing (evolution)").show(ui, |ui| {
-        egui::Grid::new("mixing").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
-            ui.label("Diffusion").on_hover_text(
-                "mix the composition by diffusion with D = ⅓ v_conv ℓ (plan 8.1) instead of mixing every \
+    egui::Grid::new("mixing").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
+        ui.label("Diffusion").on_hover_text(
+            "mix the composition by diffusion with D = ⅓ v_conv ℓ (plan 8.1) instead of mixing every \
                  convective zone instantly. Any option below also switches this on",
-            );
-            ui.checkbox(&mut m.diffusion, "mix by diffusion");
-            ui.end_row();
-            ui.label("Exponential overshoot f").on_hover_text(
-                "D_ov = D₀ exp(−2|r − r₀|/(f H_P,0)) beyond every convective boundary (Herwig 2000), \
+        );
+        ui.checkbox(&mut m.diffusion, "mix by diffusion");
+        ui.end_row();
+        ui.label("Exponential overshoot f").on_hover_text(
+            "D_ov = D₀ exp(−2|r − r₀|/(f H_P,0)) beyond every convective boundary (Herwig 2000), \
                  r₀ = f₀ H_P inside the zone. Typical f ≈ 0.016 for intermediate-mass stars. 0 = off",
-            );
-            let (lo, hi) = MixingParams::F_OV_RANGE;
-            ui.add(egui::Slider::new(&mut m.f_ov, lo..=hi).max_decimals(3));
-            ui.end_row();
-            ui.label("Overshoot f₀").on_hover_text(
-                "distance of the reference point r₀ inside the convective zone, in H_P. No source fixes it; \
+        );
+        let (lo, hi) = MixingParams::F_OV_RANGE;
+        ui.add(egui::Slider::new(&mut m.f_ov, lo..=hi).max_decimals(3));
+        ui.end_row();
+        ui.label("Overshoot f₀").on_hover_text(
+            "distance of the reference point r₀ inside the convective zone, in H_P. No source fixes it; \
                  keep it small compared with f",
-            );
-            let (lo, hi) = MixingParams::F0_OV_RANGE;
-            ui.add_enabled(m.f_ov > 0.0, egui::Slider::new(&mut m.f0_ov, lo..=hi).max_decimals(4));
-            ui.end_row();
-            ui.label("Ledoux criterion").on_hover_text(
-                "convective only where ∇_rad > ∇_L = ∇_ad + B/δ; layers with ∇_ad < ∇_rad ≤ ∇_L are \
+        );
+        let (lo, hi) = MixingParams::F0_OV_RANGE;
+        ui.add_enabled(m.f_ov > 0.0, egui::Slider::new(&mut m.f0_ov, lo..=hi).max_decimals(4));
+        ui.end_row();
+        ui.label("Ledoux criterion").on_hover_text(
+            "convective only where ∇_rad > ∇_L = ∇_ad + B/δ; layers with ∇_ad < ∇_rad ≤ ∇_L are \
                  semiconvective and mixed slowly, D_sc = α_sc K/(6c_Pρ)(∇_rad − ∇_ad)/(∇_L − ∇_rad) \
                  (Langer et al. 1983). Mixing only: the temperature gradient is unchanged",
-            );
-            ui.checkbox(&mut m.ledoux, "Ledoux + semiconvection");
-            ui.end_row();
-            ui.label("Semiconvection α_sc");
-            let (lo, hi) = MixingParams::ALPHA_SC_RANGE;
-            ui.add_enabled(m.ledoux, egui::Slider::new(&mut m.alpha_sc, lo..=hi).logarithmic(true).max_decimals(3));
-            ui.end_row();
-            ui.label("Rotational mixing").on_hover_text(
-                "Eddington–Sweet circulation, secular and dynamical shear as diffusion (Heger, Langer & \
+        );
+        ui.checkbox(&mut m.ledoux, "Ledoux + semiconvection");
+        ui.end_row();
+        ui.label("Semiconvection α_sc");
+        let (lo, hi) = MixingParams::ALPHA_SC_RANGE;
+        ui.add_enabled(m.ledoux, egui::Slider::new(&mut m.alpha_sc, lo..=hi).logarithmic(true).max_decimals(3));
+        ui.end_row();
+        ui.label("Rotational mixing").on_hover_text(
+            "Eddington–Sweet circulation, secular and dynamical shear as diffusion (Heger, Langer & \
                  Woosley 2000), D = f_c Σ D_i for the composition, ν = Σ D_i for the angular momentum; \
                  μ-gradients weighted by f_μ. Needs Ω/Ω_crit > 0",
-            );
-            ui.checkbox(&mut m.rotational, "circulation + shear");
-            ui.end_row();
-            ui.label("f_c, f_μ");
-            ui.horizontal(|ui| {
-                let (lo, hi) = MixingParams::F_C_RANGE;
-                ui.add_enabled(m.rotational, egui::DragValue::new(&mut m.f_c).range(lo..=hi).speed(0.001));
-                let (lo, hi) = MixingParams::F_MU_RANGE;
-                ui.add_enabled(m.rotational, egui::DragValue::new(&mut m.f_mu).range(lo..=hi).speed(0.001));
-            });
-            ui.end_row();
-            ui.label("Gravitational settling").on_hover_text(
-                "helium and metals sink relative to hydrogen, with the diffusion velocities of Burgers' \
+        );
+        ui.checkbox(&mut m.rotational, "circulation + shear");
+        ui.end_row();
+        ui.label("f_c, f_μ");
+        ui.horizontal(|ui| {
+            let (lo, hi) = MixingParams::F_C_RANGE;
+            ui.add_enabled(m.rotational, egui::DragValue::new(&mut m.f_c).range(lo..=hi).speed(0.001));
+            let (lo, hi) = MixingParams::F_MU_RANGE;
+            ui.add_enabled(m.rotational, egui::DragValue::new(&mut m.f_mu).range(lo..=hi).speed(0.001));
+        });
+        ui.end_row();
+        ui.label("Gravitational settling").on_hover_text(
+            "helium and metals sink relative to hydrogen, with the diffusion velocities of Burgers' \
                  equations as solved by Thoul, Bahcall & Loeb (1994). For stars with convective envelopes; \
                  without radiative levitation it empties the surface of a radiative envelope",
-            );
-            ui.checkbox(&mut m.settling, "settling of He and metals");
-            ui.end_row();
-        });
+        );
+        ui.checkbox(&mut m.settling, "settling of He and metals");
+        ui.end_row();
     });
 }
+
+// ---------------------------------------------------------------------------
+// Results tables
+
+/// One line of a results table: name (with an optional explanation on hover),
+/// model value and the present-day Sun for orientation.
+struct Row {
+    name: &'static str,
+    tip: &'static str,
+    val: String,
+    sun: String,
+}
+
+fn row(name: &'static str, tip: &'static str, val: String, sun: impl Into<String>) -> Row {
+    Row { name, tip, val, sun: sun.into() }
+}
+
+/// A striped two- or three-column table (the third column is the Sun today).
+fn results_table(ui: &mut egui::Ui, id: &str, rows: &[Row], with_sun: bool) {
+    let dark = ui.visuals().dark_mode;
+    egui::Grid::new(id).num_columns(if with_sun { 3 } else { 2 }).striped(true).spacing([14.0, 5.0]).show(ui, |ui| {
+        if with_sun {
+            ui.label("");
+            ui.label(RichText::new("Model").small().strong().color(theme::secondary(dark)));
+            ui.label(RichText::new("Sun today").small().color(theme::muted(dark)))
+                .on_hover_text("present-day Sun (4.6 Gyr old) for orientation; a ZAMS model is the young star");
+            ui.end_row();
+        }
+        for r in rows {
+            let label = ui.label(RichText::new(r.name).color(theme::secondary(dark)));
+            if !r.tip.is_empty() {
+                label.on_hover_text(r.tip);
+            }
+            ui.label(RichText::new(&r.val).monospace().color(theme::primary(dark)));
+            if with_sun {
+                ui.label(RichText::new(&r.sun).monospace().color(theme::muted(dark)));
+            }
+            ui.end_row();
+        }
+    });
+}
+
+fn none_or(v: f64) -> String {
+    if v > 0.0 { format!("{v:.4}") } else { "none".into() }
+}
+
+/// Key figures, surface properties and the evolutionary state.
+fn results_overview(ui: &mut egui::Ui, model: &StarModel) {
+    let dark = ui.visuals().dark_mode;
+    let g = &model.globals;
+    ui_kit::card(ui, "Key figures", |ui| {
+        ui.columns(2, |c| {
+            ui_kit::stat_tile(
+                &mut c[0],
+                "Radius",
+                &format!("{:.4} R☉", g.radius),
+                &format!("Sun today {:.3}", SunToday::R),
+            );
+            ui_kit::stat_tile(
+                &mut c[1],
+                "Luminosity",
+                &format!("{} L☉", crate::views::fmt_value(g.luminosity)),
+                &format!("Sun today {:.3}", SunToday::L),
+            );
+            ui_kit::stat_tile(
+                &mut c[0],
+                "Effective temperature",
+                &format!("{:.0} K", g.teff),
+                &format!("Sun today {:.0} K", SunToday::TEFF),
+            );
+            ui_kit::stat_tile(&mut c[1], "Age", &stellar_core::fmt_age(g.age_yr), "Sun today 4.57 Gyr");
+        });
+    });
+    ui.add_space(8.0);
+    ui_kit::card(ui, "Surface & state", |ui| {
+        let mut rows = vec![
+            row("log g", "surface gravity, g in cm s⁻²", format!("{:.3}", g.log_g), "4.438"),
+            row("Phase", "", short_phase(g.phase).into(), "main seq."),
+            row(
+                "X_c / He core [m/M]",
+                "central hydrogen mass fraction / mass coordinate of the helium core",
+                format!("{:.4} / {:.3}", g.x_c, g.he_core_q),
+                "0.34 / 0",
+            ),
+            row(
+                "Grav. redshift [m/s]",
+                "v_z = G M / (R c): the gravitational redshift of light from the surface, as a velocity. \
+                 An output only; general relativity is not modelled in the structure (corrections 10⁻⁶ – 10⁻⁵)",
+                format!("{:.0}", g.grav_redshift_m_s),
+                "636",
+            ),
+        ];
+        if (g.mass - model.params.mass).abs() > 1e-9 * model.params.mass {
+            rows.insert(0, row("M [M☉]", "current mass after wind losses", format!("{:.4}", g.mass), "1.000"));
+        }
+        results_table(ui, "results_overview", &rows, true);
+        if let Some(kind) = stellar_core::pulsation::classify(g.teff, g.luminosity) {
+            ui.add_space(4.0);
+            ui_kit::note(
+                ui,
+                format!("In the empirical instability strip: {} (by HR position)", kind.label()),
+                theme::secondary(dark),
+            )
+            .on_hover_text(INSTABILITY_NOTE);
+        }
+        if matches!(
+            g.phase,
+            stellar_core::Phase::ShellHydrogen | stellar_core::Phase::RedGiant | stellar_core::Phase::CoreHelium
+        ) {
+            ui.add_space(4.0);
+            ui_kit::note(
+                ui,
+                "After the main sequence: qualitative only (see About › Accuracy & limitations)",
+                theme::warning(dark),
+            )
+            .on_hover_text(POST_MS_NOTE);
+        }
+    });
+}
+
+/// Central conditions, zones, burning and rotation.
+fn results_interior(ui: &mut egui::Ui, model: &StarModel) {
+    let dark = ui.visuals().dark_mode;
+    let g = &model.globals;
+    ui_kit::card(ui, "Centre", |ui| {
+        let rows = [
+            row("T_c [K]", "central temperature", format!("{:.3e}", g.tc), format!("{:.3e}", SunToday::TC)),
+            row("ρ_c [g cm⁻³]", "central density", crate::views::fmt_value(g.rhoc), format!("{:.0}", SunToday::RHOC)),
+            row("P_c [dyn cm⁻²]", "central pressure", format!("{:.3e}", g.pc), "2.4e17"),
+        ];
+        results_table(ui, "results_centre", &rows, true);
+    });
+    ui.add_space(8.0);
+    ui_kit::card(ui, "Zones & burning", |ui| {
+        let mut rows = vec![row(
+            "Conv. core [m/M]",
+            "mass coordinate of the convective core boundary",
+            none_or(g.conv_core_q),
+            "none",
+        )];
+        if model.params.alpha_ov > 0.0 {
+            rows.push(row(
+                "Mixed core [m/M]",
+                "convective core plus step overshoot (α_ov): the region mixed in the next evolution step",
+                none_or(g.mixed_core_q),
+                "none",
+            ));
+        }
+        rows.push(row(
+            "Conv. env. base [r/R]",
+            "radius of the base of the convective envelope",
+            g.conv_env_base_r.map(|r| format!("{r:.4}")).unwrap_or_else(|| "none".into()),
+            format!("{:.3}", SunToday::ENV_BASE),
+        ));
+        rows.push(row(
+            "pp / CNO [%]",
+            "share of the hydrogen-burning luminosity from the pp chains and the CNO cycle",
+            format!("{:.1} / {:.1}", 100.0 * g.frac_pp, 100.0 * g.frac_cno),
+            "99 / 1",
+        ));
+        let s = &g.screening;
+        rows.push(row(
+            "Screening exponent",
+            "largest screening exponent (all regimes, Chugunov & DeWitt), over the reactions that supply at \
+             least 1% of the nuclear energy. Above 0.3 screening is not weak; helium ignition is not validated",
+            if s.reaction.is_empty() { "–".into() } else { format!("{:.3}", s.max_exponent) },
+            "–",
+        ));
+        results_table(ui, "results_zones", &rows, true);
+        if let Some(w) = g.screening.warning() {
+            ui.add_space(4.0);
+            ui_kit::note(ui, format!("Warning: {w} ({})", g.screening.reaction), theme::warning(dark));
+        }
+    });
+    if g.j_total > 0.0 {
+        ui.add_space(8.0);
+        ui_kit::card(ui, "Rotation", |ui| {
+            let rows = [
+                row(
+                    "Ω/Ω_crit",
+                    "surface Ω over Ω_crit = √(8GM/27R³) (spherical approximation)",
+                    format!("{:.3}", g.omega_frac),
+                    "1.3e-4",
+                ),
+                row("v_eq [km/s]", "equatorial velocity Ω R", format!("{:.1}", g.v_eq_km_s), "2.0"),
+            ];
+            results_table(ui, "results_rotation", &rows, true);
+        });
+    }
+}
+
+/// Radial pulsation and asteroseismic estimates.
+fn results_seismology(ui: &mut egui::Ui, model: &StarModel) {
+    let dark = ui.visuals().dark_mode;
+    let g = &model.globals;
+    ui_kit::card(ui, "Radial pulsation", |ui| {
+        let p = model.pulsation.as_ref();
+        let rows = [
+            row(
+                "Fund. radial mode",
+                "calculated: period of the linear adiabatic fundamental radial mode (no driving or damping)",
+                p.map(|p| crate::evolution::fmt_period(p.period_days())).unwrap_or_else(|| "–".into()),
+                "≈ 1.1 h",
+            ),
+            row(
+                "ω/ω_ac (fund. mode)",
+                "mode frequency over the acoustic cut-off c_s/(2H_P) at the photosphere. The reflecting surface \
+                 condition of the pulsation solver needs it to be small; flagged above 0.5",
+                p.map(|p| format!("{:.3}", p.omega_over_ac)).unwrap_or_else(|| "–".into()),
+                "–",
+            ),
+        ];
+        results_table(ui, "results_pulsation", &rows, true);
+        if let Some(w) = p.and_then(|p| p.cutoff_warning()) {
+            ui.add_space(4.0);
+            ui_kit::note(ui, format!("Warning: {w}"), theme::warning(dark));
+        }
+        if let Some(kind) = stellar_core::pulsation::classify(g.teff, g.luminosity) {
+            ui.add_space(4.0);
+            ui_kit::note(
+                ui,
+                format!("In the empirical instability strip: {} (by HR position)", kind.label()),
+                theme::secondary(dark),
+            )
+            .on_hover_text(INSTABILITY_NOTE);
+        }
+    });
+    ui.add_space(8.0);
+    ui_kit::card(ui, "Asteroseismology", |ui| {
+        let cavity = stellar_core::seismic::main_cavity(&g.g_cavities);
+        let rows = [
+            row(
+                "ν_max / Δν [μHz]",
+                "scaling relations from g, T_eff and mean density: estimates, not a computed oscillation spectrum",
+                format!("{:.0} / {:.1}", g.nu_max_uhz, g.delta_nu_uhz),
+                "3090 / 135",
+            ),
+            row(
+                "Δν asymptotic [μHz]",
+                "calculated from the interior: Δν = [2 ∫ dr / c_s]⁻¹ (asymptotic, high radial order; \
+                 dominated by the outer layers)",
+                format!("{:.1}", g.delta_nu_asym_uhz),
+                "135",
+            ),
+            row(
+                "ΔΠ₁ [s]",
+                "asymptotic dipole g-mode period spacing of the largest candidate cavity (connected N² > 0 \
+                 region; low-frequency estimate). Every cavity is listed in Profiles › More profiles › \
+                 Propagation diagram and in the summary JSON",
+                cavity.map(|c| format!("{:.0}", c.delta_pi1_s)).unwrap_or_else(|| "–".into()),
+                "–",
+            ),
+        ];
+        results_table(ui, "results_seismic", &rows, true);
+        if let Some(c) = cavity {
+            ui.add_space(4.0);
+            ui_kit::note(
+                ui,
+                format!("g-mode cavity: {} {:.2}–{:.2} R", c.label(), c.r_inner, c.r_outer),
+                theme::secondary(dark),
+            );
+        }
+    });
+}
+
+/// Numerical consistency of the model and of the run.
+fn results_checks(ui: &mut egui::Ui, model: &StarModel) {
+    let dark = ui.visuals().dark_mode;
+    let g = &model.globals;
+    ui_kit::note(ui, "Numerical consistency of the solution, not agreement with real stars.", theme::secondary(dark));
+    ui.add_space(4.0);
+    ui_kit::card(ui, "Solution", |ui| {
+        let rows = [
+            row("Virial ratio", "global hydrostatic consistency (≈ 1)", format!("{:.5}", g.virial_ratio), ""),
+            row(
+                "Energy ratio",
+                "discretisation check; holds by construction for a converged model",
+                format!("{:.5}", g.energy_ratio),
+                "",
+            ),
+            row("Newton iterations", "", format!("{}", g.newton_iterations), ""),
+            row(
+                "Max residual",
+                "largest residual of the discretised equations (dimensionless)",
+                format!("{:.0e}", g.residuals.max()),
+                "",
+            ),
+        ];
+        results_table(ui, "results_solution", &rows, false);
+    });
+    ui.add_space(8.0);
+    ui_kit::card(ui, "Residual by equation", |ui| {
+        let r = &g.residuals;
+        let rows = [
+            row("Continuity", "", format!("{:.1e}", r.continuity), ""),
+            row("Hydrostatic", "", format!("{:.1e}", r.hydrostatic), ""),
+            row("Energy", "", format!("{:.1e}", r.energy), ""),
+            row("Transport", "", format!("{:.1e}", r.transport), ""),
+            row("Boundary", "", format!("{:.1e}", r.boundary), ""),
+        ];
+        results_table(ui, "results_residuals", &rows, false);
+    });
+    if let Some(c) = g.energy_check() {
+        ui.add_space(8.0);
+        ui_kit::card(ui, "Evolution run", |ui| {
+            let mut rows = vec![
+                row(
+                    "Total-energy residual",
+                    "(∫L dt − ∫∫ε_nuc dm dt + Δ(E_int + E_grav) + E_wind) / ∫L dt for the run up to this model",
+                    format!("{:.2e}", c.residual),
+                    "",
+                ),
+                row(
+                    "  composition term",
+                    "part of the residual from the composition term omitted from ε_grav (does not shrink with \
+                     the time step)",
+                    format!("{:.2e}", c.composition),
+                    "",
+                ),
+                row(
+                    "  numerical remainder",
+                    "part of the residual that shrinks with the time step",
+                    format!("{:.2e}", c.numerical),
+                    "",
+                ),
+                row(
+                    "E_wind / ∫L dt",
+                    "thermal plus gravitational energy of the gas removed by the wind (0 without a wind)",
+                    format!("{:.2e}", c.wind),
+                    "",
+                ),
+                row(
+                    "Fuel accounting",
+                    "hydrogen burnt × Q_H / ∫L dt, the hydrogen carried off by the wind excluded. Close to 1 only \
+                     while hydrogen burning supplies the luminosity (main sequence)",
+                    format!("{:.5}", c.fuel_ratio),
+                    "",
+                ),
+                row(
+                    "Max screening exponent",
+                    "largest screening exponent met during the run",
+                    format!("{:.3}", g.run.map(|r| r.max_screening).unwrap_or(0.0)),
+                    "",
+                ),
+            ];
+            if let Some(run) = g.run.filter(|r| r.wind_mass > 0.0) {
+                rows.push(row("Mass now [M☉]", "", format!("{:.4}", g.mass), ""));
+                rows.push(row("Initial mass [M☉]", "", format!("{:.4}", model.params.mass), ""));
+                rows.push(row(
+                    "Mass lost [M☉]",
+                    "",
+                    format!("{:.3e}", run.wind_mass / stellar_core::constants::M_SUN),
+                    "",
+                ));
+                rows.push(row("Ṁ [M☉/yr]", "current wind mass-loss rate", format!("{:.2e}", g.mdot_msun_yr), ""));
+            }
+            results_table(ui, "results_run", &rows, false);
+        });
+    }
+}
+
+/// What the instability-strip note does and does not claim.
+const INSTABILITY_NOTE: &str = "Calculated: the fundamental adiabatic radial period.\n\
+     Empirical inference: membership of the observed instability strip, from T_eff and L only.\n\
+     Not modelled: driving and damping (growth rates), the excitation mechanism, amplitudes, \
+     overtones and non-radial modes.";

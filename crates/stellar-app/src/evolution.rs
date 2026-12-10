@@ -13,7 +13,7 @@ use stellar_core::physics::mass_loss::REIMERS_ETA_DEFAULT;
 use stellar_core::pulsation::{self, PulsatorType};
 use stellar_core::{EvolutionOptions, Globals, Phase, StarModel, StopCondition, Wind, fmt_age};
 
-use crate::theme;
+use crate::{theme, ui_kit};
 
 /// One point of the evolutionary track.
 #[derive(Clone, Copy, Debug)]
@@ -480,9 +480,56 @@ pub fn controls(
 ) -> Option<EvoAction> {
     let dark = ui.visuals().dark_mode;
     let mut action = None;
-    ui.label(RichText::new("Evolution").strong());
-    ui.horizontal_wrapped(|ui| {
-        ui.checkbox(&mut settings.pre_ms, "start on the pre-main sequence").on_hover_text(
+    ui_kit::card(ui, "Run", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            let running = run.is_some_and(EvolutionRun::running);
+            let can_continue = run.is_some_and(|r| r.resume.is_some() && !r.running());
+            let label = if can_continue { "Continue" } else { "Evolve" };
+            let primary =
+                egui::Button::new(RichText::new(label).strong().color(egui::Color32::WHITE)).fill(theme::accent(dark));
+            if ui
+                .add_enabled(!running, primary)
+                .on_hover_text("evolve the star in time from the ZAMS (or continue the current run)")
+                .clicked()
+            {
+                action = Some(EvoAction::Start);
+            }
+            if ui.add_enabled(running, egui::Button::new("Stop")).clicked() {
+                action = Some(EvoAction::Stop);
+            }
+            if ui.add_enabled(run.is_some() && !running, egui::Button::new("Reset to ZAMS")).clicked() {
+                action = Some(EvoAction::Reset);
+            }
+            if ui.button("Sun's age").on_hover_text("evolve to 4.57 Gyr").clicked() {
+                action = Some(EvoAction::SunAge);
+            }
+        });
+        let text = match run {
+            Some(run) if run.running() => {
+                let latest = &run.latest().globals;
+                format!(
+                    "Running: {} steps, age {}, {}",
+                    run.track.len() - 1,
+                    fmt_age(latest.age_yr),
+                    latest.phase.label()
+                )
+            }
+            Some(run) => match &run.finished {
+                Some(reason) => {
+                    format!("{} steps to {}: {reason}", run.track.len() - 1, fmt_age(run.latest().globals.age_yr))
+                }
+                None => String::new(),
+            },
+            None => "No run yet: the views show the ZAMS model.".into(),
+        };
+        if !text.is_empty() {
+            ui_kit::note(ui, text, theme::secondary(dark));
+        }
+    });
+    ui.add_space(8.0);
+
+    ui_kit::card(ui, "Start and stop", |ui| {
+        ui.checkbox(&mut settings.pre_ms, "Start on the pre-main sequence").on_hover_text(
             "a new run starts from a large, fully convective star contracting homologously (an n = 1.5 \
              polytrope with T_c = 10⁶ K) instead of the ZAMS, and follows the gravitational contraction \
              down to the ZAMS (L_nuc/L ≥ 0.99). Deuterium burning is neglected; the track is qualitative \
@@ -492,131 +539,93 @@ pub fn controls(
         if !settings.pre_ms && settings.stop == StopChoice::Zams {
             settings.stop = StopChoice::EndOfMainSequence;
         }
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Stop at:");
+        ui.add_space(2.0);
+        ui.label(RichText::new("Stop at").color(theme::secondary(dark)));
         if settings.pre_ms {
             ui.radio_value(&mut settings.stop, StopChoice::Zams, "ZAMS")
                 .on_hover_text("stop on arrival at the zero-age main sequence (L_nuc/L ≥ 0.99)");
         }
-        ui.radio_value(&mut settings.stop, StopChoice::EndOfMainSequence, "end of main sequence")
+        ui.radio_value(&mut settings.stop, StopChoice::EndOfMainSequence, "End of main sequence")
             .on_hover_text("stop when the central hydrogen is exhausted (X_c < 0.001)");
-        ui.radio_value(&mut settings.stop, StopChoice::AsFarAsPossible, "as far as possible").on_hover_text(
+        ui.radio_value(&mut settings.stop, StopChoice::AsFarAsPossible, "As far as possible").on_hover_text(
             "continue after the main sequence until the analytic physics or the solver gives out. \
-                 Results after the main sequence are qualitative only.",
+             Results after the main sequence are qualitative only.",
         );
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut settings.stop, StopChoice::Age, "Age");
+            ui.add(
+                egui::DragValue::new(&mut settings.target_age_gyr)
+                    .range(0.001..=30.0)
+                    .speed(0.01)
+                    .max_decimals(3)
+                    .suffix(" Gyr"),
+            );
+        });
+        if settings.stop == StopChoice::AsFarAsPossible {
+            ui_kit::note(ui, "After the main sequence the results are qualitative only.", theme::warning(dark))
+                .on_hover_text(crate::app::POST_MS_NOTE);
+        }
     });
-    if settings.stop == StopChoice::AsFarAsPossible {
-        ui.label(
-            RichText::new("After the main sequence the results are qualitative only.")
-                .small()
-                .color(theme::secondary(dark)),
-        )
-        .on_hover_text(crate::app::POST_MS_NOTE);
-    }
-    ui.horizontal(|ui| {
-        ui.radio_value(&mut settings.stop, StopChoice::Age, "age");
-        ui.add(
-            egui::DragValue::new(&mut settings.target_age_gyr)
-                .range(0.001..=30.0)
-                .speed(0.01)
-                .max_decimals(3)
-                .suffix(" Gyr"),
-        );
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.checkbox(&mut settings.wind, "mass loss (wind)").on_hover_text(
+    ui.add_space(8.0);
+
+    ui_kit::card(ui, "Physics of the run", |ui| {
+        ui.checkbox(&mut settings.wind, "Mass loss (wind)").on_hover_text(
             "the star loses mass during evolution: de Jager et al. (1988) for T_eff ≥ 8000 K, times \
              (Z/0.019)^0.69 (Vink et al. 2001); Reimers (1975) below 8000 K. Matters above about 15 M☉ on the \
              main sequence. Off by default. Applies to the next run or Continue.",
         );
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.checkbox(&mut settings.remesh, "remesh during evolution").on_hover_text(
+        if settings.wind {
+            egui::Grid::new("wind").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                ui.label("    Efficiency");
+                ui.add(
+                    egui::DragValue::new(&mut settings.wind_efficiency).range(0.0..=10.0).speed(0.01).max_decimals(2),
+                )
+                .on_hover_text("factor applied to both wind rates (1 = the published rates)");
+                ui.end_row();
+                ui.label("    Reimers η");
+                ui.add(egui::DragValue::new(&mut settings.reimers_eta).range(0.0..=5.0).speed(0.005).max_decimals(3))
+                    .on_hover_text(
+                        "η of the cool-star (Reimers) wind, −Ṁ = 4×10⁻¹³ η L R / M (solar units). Default 0.477: \
+                         McDonald & Zijlstra (2015), calibrated on low-mass red giants in globular clusters; for \
+                         other stars it is an extrapolation.",
+                    );
+                ui.end_row();
+            });
+        }
+        ui.checkbox(&mut settings.remesh, "Remesh during evolution").on_hover_text(
             "before every step, intervals of the base mesh are bisected where ln P, ln T, X or the nuclear \
              luminosity change too much across them, so that a burning shell or a composition step is resolved; \
              composition is remapped conserving every species. Off: the mesh stays fixed in mass fraction (as \
              before plan 5.R). On by default. Applies to the next run or Continue.",
         );
+        ui.add_space(2.0);
+        ui.label(RichText::new("Store overtone periods").color(theme::secondary(dark))).on_hover_text(
+            "also solve for the first (and second) radial overtone of every model, for fitting overtone or \
+             double-mode observations along the track and the Petersen diagram (Light curve tab). One more mode \
+             solve per overtone and model. Applies to the next run or Continue.",
+        );
+        ui_kit::segmented(ui, &mut settings.overtones, &[(0, "None"), (1, "1st"), (2, "1st + 2nd")]);
     });
-    ui.horizontal_wrapped(|ui| {
-        ui.label("store overtone periods:");
-        for (n, label) in [(0, "none"), (1, "1st"), (2, "1st + 2nd")] {
-            ui.radio_value(&mut settings.overtones, n, label);
-        }
-    })
-    .response
-    .on_hover_text(
-        "also solve for the first (and second) radial overtone of every model, for fitting overtone or double-mode \
-         observations along the track and the Petersen diagram (Light curve tab). One more mode solve per overtone \
-         and model. Applies to the next run or Continue.",
-    );
-    if settings.wind {
-        ui.horizontal_wrapped(|ui| {
-            ui.label("efficiency");
-            ui.add(egui::DragValue::new(&mut settings.wind_efficiency).range(0.0..=10.0).speed(0.01).max_decimals(2))
-                .on_hover_text("factor applied to both wind rates (1 = the published rates)");
-            ui.label("Reimers η");
-            ui.add(egui::DragValue::new(&mut settings.reimers_eta).range(0.0..=5.0).speed(0.005).max_decimals(3))
-                .on_hover_text(
-                    "η of the cool-star (Reimers) wind, −Ṁ = 4×10⁻¹³ η L R / M (solar units). Default 0.477: \
-                     McDonald & Zijlstra (2015), calibrated on low-mass red giants in globular clusters; for \
-                     other stars it is an extrapolation.",
-                );
-        });
-    }
-    ui.horizontal_wrapped(|ui| {
-        let running = run.is_some_and(EvolutionRun::running);
-        let can_continue = run.is_some_and(|r| r.resume.is_some() && !r.running());
-        let label = if can_continue { "Continue" } else { "Evolve" };
-        if ui
-            .add_enabled(!running, egui::Button::new(label))
-            .on_hover_text("evolve the star in time from the ZAMS (or continue the current run)")
-            .clicked()
-        {
-            action = Some(EvoAction::Start);
-        }
-        if ui.add_enabled(running, egui::Button::new("Stop")).clicked() {
-            action = Some(EvoAction::Stop);
-        }
-        if ui.add_enabled(run.is_some() && !running, egui::Button::new("Reset to ZAMS")).clicked() {
-            action = Some(EvoAction::Reset);
-        }
-        if ui.button("Sun's age").on_hover_text("evolve to 4.57 Gyr").clicked() {
-            action = Some(EvoAction::SunAge);
-        }
-    });
+    ui.add_space(8.0);
+
     // Display options: can be set before a run starts and apply while it is shown.
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Scale:");
-        scale_buttons(ui, prefs.scale);
-    });
-    ui.horizontal(|ui| {
+    ui_kit::card(ui, "Display", |ui| {
+        ui.label(RichText::new("Scale of the views").color(theme::secondary(dark)));
+        ui.horizontal_wrapped(|ui| scale_buttons(ui, prefs.scale));
         let mixed = *prefs.true_size_cross != *prefs.true_size_3d;
         let mut both = *prefs.true_size_cross && *prefs.true_size_3d;
-        let resp = ui.add(egui::Checkbox::new(&mut both, "true size").indeterminate(mixed)).on_hover_text(
+        let resp = ui.add(egui::Checkbox::new(&mut both, "True size").indeterminate(mixed)).on_hover_text(
             "Cross-section and 3D model: draw the star to scale relative to its largest radius in the run, \
-                 so you see it expand (each view also has its own checkbox)",
+             so you see it expand (each view also has its own checkbox)",
         );
         if resp.changed() {
             *prefs.true_size_cross = both;
             *prefs.true_size_3d = both;
         }
         if run.is_none() {
-            ui.label(RichText::new("(apply once a run exists)").small().color(theme::secondary(dark)));
+            ui_kit::note(ui, "Applies once a run exists.", theme::muted(dark));
         }
     });
-    if let Some(run) = run {
-        let latest = &run.latest().globals;
-        let text = if run.running() {
-            format!("running: {} steps, age {}, {}", run.track.len() - 1, fmt_age(latest.age_yr), latest.phase.label())
-        } else if let Some(reason) = &run.finished {
-            format!("{} steps to {}: {reason}", run.track.len() - 1, fmt_age(latest.age_yr))
-        } else {
-            String::new()
-        };
-        ui.label(RichText::new(text).small().color(theme::secondary(dark)));
-    }
     action
 }
 
