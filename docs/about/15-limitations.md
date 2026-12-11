@@ -93,9 +93,11 @@ equations are solved accurately. They say nothing about how realistic the physic
 
 ## Planned
 
-* Tabulated opacities and an EOS with ionisation and degeneracy, plugged into the existing physics
-  interfaces. This is the step that would make the solar model quantitative and allow the red giant
-  branch.
+* Physics after the main sequence (stage 9 of the [execution plan](../execution-plan.md#stage-9-physics-after-the-zams)):
+  a fast tabulated Fermi–Dirac EOS with Coulomb corrections, a reaction network, the composition term
+  of $`\varepsilon_{\mathrm{grav}}`$, an adaptive mesh and convective boundaries for growing cores; then
+  the helium flash, core helium burning, the early AGB and massive stars to carbon ignition, each
+  validated against published tracks. Until then results after the main sequence are qualitative.
 * A web version (see [the web version notes](../web-version.md)).
 
 > Use the app to understand how stars are built and how their structure depends on mass and

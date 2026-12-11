@@ -558,10 +558,41 @@ g_{11} = 1 + 3.82\,T_9 + 1.51\,T_9^2 + 0.144\,T_9^3 - 0.0114\,T_9^4
 g_{14,1} = 1 - 2.00\,T_9 + 3.41\,T_9^2 - 2.43\,T_9^3
 ```
 
-### Burning out of equilibrium (F4)
+### Reaction network (plan P.6; replaces F4 above)
 
-Separate abundances for ³He, ¹²C and ¹⁴N would follow the approach to equilibrium on the ZAMS. Not
-scheduled; needs the composition vector of D18.
+Needed after the main sequence: ³He builds up outside the core and is dredged up, the CN cycle is out
+of equilibrium in the shell and at the base of the envelope (surface C/N after the first dredge-up),
+and at helium ignition ¹⁴N turns into ²²Ne, which releases energy and changes $`Y_e`$. The
+equilibrium $`\varepsilon_{pp}`$, $`\varepsilon_{\mathrm{CNO}}`$ of this page cannot do either.
+
+Species: ¹H, ³He, ⁴He, ¹²C, ¹⁴N, ¹⁶O, ²⁰Ne, ²²Ne, and the rest of $`Z_0`$ as inert. With molar
+abundances $`Y_i = X_i/A_i`$ and the rate $`\lambda_r = N_A\langle\sigma v\rangle_r`$ (screened):
+
+```math
+\frac{dY_i}{dt} = \sum_r \nu_{ir}\, \frac{\rho^{\,n_r - 1}}{\prod_j (\text{multiplicity})!}\, \lambda_r \prod_{j \in r} Y_j, \qquad \varepsilon_{\mathrm{nuc}} = \sum_r Q_r^{\mathrm{eff}}\, \frac{r_r}{\rho}
+```
+
+($`n_r`$ reactants, $`\nu_{ir}`$ the change of species $`i`$ in reaction $`r`$, $`Q^{\mathrm{eff}}`$ with the
+reaction neutrinos removed). Reactions:
+
+| Chain | Reactions in the network | Rate source |
+|---|---|---|
+| pp | ¹H(p,e⁺ν)²H(p,γ)³He as one step; ³He(³He,2p)⁴He; ³He(α,γ)⁷Be → 2α with the pp II/III split | Solar Fusion III (exists, plan 1.6) |
+| CN | ¹²C(p,γ)¹³N(β⁺)¹³C(p,γ)¹⁴N as one step; ¹⁴N(p,γ)¹⁵O(β⁺)¹⁵N(p,α)¹²C as one step; ON branch folded into ¹⁶O ↔ ¹⁴N | SF III for ¹⁴N(p,γ); JINA REACLIB |
+| He | 3α; ¹²C(α,γ)¹⁶O; ¹⁶O(α,γ)²⁰Ne; ¹⁴N(α,γ)¹⁸F(β⁺)¹⁸O(α,γ)²²Ne as ¹⁴N + 2α → ²²Ne | exists (3α, CF88 with multiplier); JINA REACLIB |
+
+REACLIB rates have the form (Cyburt et al. 2010, ApJS 189, 240 **[check source]**)
+
+```math
+\lambda = \exp\!\left(a_0 + \sum_{i=1}^{5} a_i\, T_9^{(2i-5)/3} + a_6 \ln T_9\right)
+```
+
+summed over the listed sets. *Integration*: implicit per cell, $`(I - \Delta t\,J)\,\Delta Y = \Delta t\, f(Y)`$
+iterated to convergence (backward Euler), sub-stepped where $`\min_i Y_i/|\dot Y_i| < \Delta t`$;
+operator-split with the composition-diffusion step (`structure/mixing.rs`), burning first then
+mixing, as now. *Tests* (plan P.6): in equilibrium (the ZAMS core) the present $`\varepsilon_{pp}`$ and
+$`\varepsilon_{\mathrm{CNO}}`$ within 1%; the ³He peak of the Sun at 4.57 Gyr; ²²Ne equal to the
+initial CNO after helium ignition; fuel accounting per channel.
 
 ---
 Previous: [Opacity](03-opacity.md) · [Contents](README.md) · Next: [Convection and mixing](05-convection-and-mixing.md)

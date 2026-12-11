@@ -2180,8 +2180,11 @@ fn limitations(ui: &mut Ui, dark: bool) {
     sub(ui, "Planned");
     p(
         ui,
-        "• Tabulated opacities and an EOS with ionisation and degeneracy, plugged into the existing physics interfaces. \
-         This is the step that would make the solar model quantitative and allow the red giant branch.\n\
+        "• Physics after the main sequence (stage 9 of docs/execution-plan.md): a fast tabulated Fermi–Dirac EOS with \
+         Coulomb corrections, a reaction network, the composition term of ε_grav, an adaptive mesh and convective \
+         boundaries for growing cores; then the helium flash, core helium burning, the early AGB and massive stars to \
+         carbon ignition, each validated against published tracks. Until then results after the main sequence are \
+         qualitative.\n\
          • A web version.",
     );
     muted(

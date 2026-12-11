@@ -492,7 +492,8 @@ continues as a main-sequence run. The stop condition "ZAMS" (`StopCondition::Zam
 
 ### Limits
 
-* Results after the main sequence are qualitative. Without degeneracy and with the analytic opacity,
+* Results after the main sequence are qualitative (stage 9 of the plan, below, is to change that for the full
+  physics set). Without degeneracy and with the analytic opacity,
   low-mass stars do not climb the red giant branch.
 * The base mesh is fixed in $`q`$; thin shells and composition steps are resolved by remeshing
   ([Remeshing](#remeshing-plan-5r)) up to its limits (8 bisections of a base interval, as many added
@@ -500,10 +501,83 @@ continues as a main-sequence run. The stop condition "ZAMS" (`StopCondition::Zam
 
 ## Planned
 
-### Composition term in $`\varepsilon_{\mathrm{grav}}`$ (D17)
+### Composition term in $`\varepsilon_{\mathrm{grav}}`$ (D17, plan P.5)
 
-Listed as neglected; small on the main sequence. No equation is planned yet. Its size is now measured
-by the composition part of the total-energy check (plan 1.10, above).
+Small on the main sequence (the composition part of the total-energy check, plan 1.10:
+$`4.5\times10^{-4}`$ of the radiated energy for the Sun, $`1.1\times10^{-3}`$ for 5 M☉), but not at
+the moving composition steps of shells and in a helium flash. Planned: the energy form, at fixed
+$`m`$, with $`u`$ and $`\rho`$ from the EOS at the new composition,
+
+```math
+\varepsilon_{\mathrm{grav}} = -\frac{u(P, T, X) - u_{\mathrm{old}}}{\Delta t} - P\,\frac{1/\rho(P, T, X) - 1/\rho_{\mathrm{old}}}{\Delta t}
+```
+
+which equals $`-T\,ds/dt`$ including the composition terms, and makes the total-energy check close
+by construction up to the time discretisation (MESA's "dedt" form, Paxton et al. 2018, ApJS 234, 34, and 2019,
+ApJS 243, 10 **[check source]**). It needs a thermodynamically consistent $`u`$ (plan 6.1; the tabulated
+EOS of 6.6 is consistent by construction). Whether $`P`$ is taken at the end of the step or
+time-centred is decided by the test: $`\mathcal{R}_{\mathrm{comp}} \to 0`$ and $`\mathcal{R}_{\mathrm{num}}`$
+first (or second) order in $`\Delta t`$.
+
+### After the main sequence (stage 9, plans P.3, P.4, P.8, P.10–P.12, P.16)
+
+*Mesh (P.3).* A red giant at the tip has a degenerate helium core of $`0.47\,M_\odot`$ with radius
+$`\sim 0.03\,R_\odot`$ under an envelope of $`\sim 100\,R_\odot`$, and a hydrogen shell of
+$`\sim 10^{-3}\,M_\odot`$. Remeshing (5.R) is extended to merge intervals where nothing changes, to
+add more points than the base mesh has (a maximum, default 3000), and to criteria in $`\ln\rho`$ and
+the width of the $`\varepsilon_{\mathrm{nuc}}`$ peak (at least 20 points across it).
+
+*Time steps (P.4).* In addition to the present limits ($`\Delta\ln`$ of $`r, P, T, L`$; $`\Delta X`$):
+
+| Quantity | Limit per step (to be tuned by the time-step study) |
+|---|---|
+| $`\Delta \ln L_{\mathrm{He}}`$, $`\Delta \ln L_{\mathrm{H}}`$ | 0.1 |
+| helium-core mass | $`10^{-3}\,M_\odot`$ |
+| $`\Delta Y`$ in any cell | 0.02 |
+| $`\Delta\eta_c`$, $`\Delta \ln T_{\max}`$ | 0.1, 0.02 |
+
+*Phases and core masses (P.8).* Core boundaries by abundance, as in MESA ([check source] for MESA's
+defaults): helium core where $`X < 0.01`$ (outermost such point), C/O core where $`Y < 0.01`$.
+
+| Phase | Condition (planned) |
+|---|---|
+| Subgiant | $`X_c < 10^{-3}`$, envelope not yet deeply convective |
+| Red-giant branch | shell burning, convective envelope over $`> 50\%`$ of the mass |
+| Red-giant bump | the shell reaches the composition step left by the first dredge-up ($`L`$ drops briefly) |
+| Helium flash | helium ignition in a degenerate core until central helium burning is quiescent |
+| Core helium burning | $`L_{\mathrm{He}} > 0.1\,L_{\mathrm{nuc}}`$, $`Y_c > 10^{-3}`$; horizontal branch / red clump below about 2 M☉, blue loop where $`T_{\mathrm{eff}}`$ moves bluewards |
+| Early AGB | $`Y_c < 10^{-3}`$, helium-shell burning |
+| Thermally pulsing AGB | first $`L_{\mathrm{He}}`$ peak after the early AGB |
+| Carbon ignition (stop) | $`T_c \ge 6\times10^8`$ K **[check source]** |
+
+The safety stops at 2600 K and $`T_c > 3\times10^8`$ K stay for the analytic physics only.
+
+*Helium flash (P.10).* Followed hydrostatically. The "Not planned" entry of the plan ("needs a
+hydrodynamic term") was wrong: one-dimensional hydrostatic codes follow the flash and its sub-flashes
+(Serenelli & Weiss 2005, A&A 442, 1041; Bildsten et al. 2012, ApJ 744, L6 **[check source]**), since the
+heating time stays far above the dynamical time. As a check the model reports the neglected
+acceleration, $`\ddot r/(Gm/r^2)`$ estimated from three successive models, and the run fails it above
+$`10^{-3}`$. Reference values for 1 M☉ near solar metallicity (Bildsten et al. 2012, quoted from
+memory **[check source]**): ignition off-centre, a main flash and several sub-flashes moving inward
+over about 2 Myr, peak $`L_{\mathrm{He}} \approx 10^{9.5}\,L_\odot`$, then the zero-age horizontal branch.
+*Fallback* (labelled): the zero-age horizontal-branch model built directly from the pre-flash model,
+with the same $`M`$, helium-core mass and envelope, the core's helium turned to carbon by the few per
+cent burnt in the flash (about 3–5%, Serenelli & Weiss 2005 **[check source]**), obtained by
+continuation from the helium-star model of the core mass with the envelope accreted through the
+moving mesh of [Mass loss](#mass-loss-e1-plans-41-43) at negative $`\dot M`$.
+
+*Helium burning, AGB and massive stars (P.11, P.16, P.12).* No new equations beyond the network
+(page 4), the boundary treatment (page 5) and the winds below; mostly runs and measurements against
+the reference set (page 11). AGB winds in `mass_loss.rs` (all **[check source]**):
+
+```math
+\dot M_{\mathrm{B}} = 4.83\times10^{-9}\, \eta_{\mathrm{B}}\, M^{-2.1} L^{2.7} \cdot 4\times10^{-13}\,\frac{L R}{M}\ \ [M_\odot\,\mathrm{yr}^{-1}]\ \text{(Blöcker 1995)}, \qquad \log \dot M_{\mathrm{VW}} = -11.4 + 0.0123\,P_{\mathrm{d}}\ \text{(Vassiliadis \& Wood 1993)}
+```
+
+with $`P_{\mathrm{d}}`$ the Mira period in days from $`\log P_{\mathrm{d}} = -2.07 + 1.94\log R - 0.9\log M`$
+(solar units), capped by the radiation-pressure limit $`L/(c\,v_\infty)`$. Massive stars: Vink et al.
+(2001) with the bi-stability jump as an option for the hot branch; Nugis & Lamers (2000) where the
+surface $`X < 0.4`$.
 
 ---
 Previous: [Boundary conditions](06-boundary-conditions.md) · [Contents](README.md) · Next: [Rotation](08-rotation.md)

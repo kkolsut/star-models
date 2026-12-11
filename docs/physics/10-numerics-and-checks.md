@@ -235,5 +235,23 @@ The implicit diffusion step is in flux form with zero-flux boundaries, and its t
 terms. **[measured]** Species masses are kept to $`10^{-15}`$ of $`M`$ per step (couplings up to
 $`10^{20}`$ times the cell masses), the angular momentum to $`10^{-14}`$ over a whole main sequence.
 
+## Planned: solver cost (plan P.1)
+
+A red-giant step with the full physics set takes about a minute at 400 points (plan 5.V); the target
+for stage 9 is a 1 M☉ run from the ZAMS to the tip in under 30 minutes on a desktop. Besides the
+tabulated EOS (6.6), three changes that do not alter the converged model:
+
+* *Cache* the physics state (EOS, opacity, rates) of each point and interval between the residual
+  and its derivatives; only the perturbed point's state is recomputed for a Jacobian column.
+* *Coloured finite differences*: the system is block-tridiagonal, so one variable can be perturbed at
+  every third point in the same sweep, which needs $`3 \times 4`$ residual sweeps instead of $`4N`$ local
+  evaluations (to be compared with the present local scheme; keep whichever is cheaper, h = 10⁻⁶ as
+  now, rule 3).
+* *Modified Newton*: keep the LU factors for further iterations while the residual drops by more than
+  ×10 per iteration; refactorise otherwise.
+
+No threads in the core (rule 1). Measured before and after on the regression set and on a giant
+step: time per model, iteration counts, and converged $`L`$, $`R`$ within the solver tolerance.
+
 ---
 Previous: [Pulsations](09-pulsations.md) · [Contents](README.md) · Next: [Validity, limits and order of work](11-validity-and-roadmap.md)

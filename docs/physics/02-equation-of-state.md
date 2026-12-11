@@ -512,8 +512,49 @@ pressure is already a first derivative.
 ### Molecular hydrogen and non-ideal terms (F2)
 
 H₂ is a further species treated the same way (dissociation equilibrium in place of ionisation). It
-matters for 0.1–0.5 M☉. Coulomb corrections are about 1% in the Sun and are not planned separately;
-a tabulated EOS would include them.
+matters for 0.1–0.5 M☉. Coulomb corrections are about 1% in the Sun; they are planned for red-giant cores (plan P.2, below).
+
+## Planned: after the main sequence (stage 9)
+
+### Tabulated Fermi–Dirac electrons (plan 6.6)
+
+The Fermi–Dirac EOS costs about $`10^4`$ ideal-gas calls, which makes red-giant runs take days
+(plan 5.V). Decided (stage 9): tabulate the Helmholtz free energy of the electron–positron gas,
+which depends on the electron density only through $`\rho Y_e`$,
+
+```math
+F_e = F_e(\rho Y_e,\, T), \qquad P_e = \rho^2 \frac{\partial F_e}{\partial \rho}, \qquad s_e = -\frac{\partial F_e}{\partial T}, \qquad u_e = F_e + T s_e
+```
+
+on a grid in $`(\log \rho Y_e, \log T)`$ with $`F_e`$ and its first and second derivatives stored, and
+interpolate with biquintic Hermite polynomials (Timmes & Swesty 2000, ApJS 126, 501
+**[check source]**). Every derived quantity comes from one interpolated function, so the
+thermodynamic consistency of plan 6.1 holds to rounding. Ions, radiation and (P.2) the Coulomb term
+are added analytically. Where H and He are partly ionised or molecular ($`T \lesssim 10^{5.5}`$ K
+or pressure ionisation incomplete) the direct EOS stays, joined by a C¹ blend in $`\log T`$ whose
+width is set by the test (consistency and $`\Gamma_1`$ continuous).
+
+### Coulomb corrections (plan P.2)
+
+Previously "not planned" (about 1% in the Sun). In red-giant cores at the tip,
+$`\rho \approx 10^6`$ g cm⁻³ and $`T \approx 8\times10^7`$ K give for helium
+
+```math
+\Gamma_i = \frac{Z_i^{5/3} e^2}{a_e k T} \approx 0.7, \qquad a_e = \left(\frac{3}{4\pi n_e}\right)^{1/3}
+```
+
+so the ion pressure changes by tens of per cent; the electron pressure dominates there, so the effect
+on the core mass at ignition is expected to be small but is to be measured. Free energy per ion of
+the liquid one-component plasma (Potekhin & Chabrier 2000, PRE 62, 8554, eq. 16 **[check source]**):
+
+```math
+\frac{f_{ii}}{kT} = A_1\!\left[\sqrt{\Gamma(A_2 + \Gamma)} - A_2 \ln\!\left(\sqrt{\Gamma/A_2} + \sqrt{1 + \Gamma/A_2}\right)\right] + 2A_3\left[\sqrt{\Gamma} - \arctan\sqrt{\Gamma}\right] + B_1\!\left[\Gamma - B_2 \ln\!\left(1 + \frac{\Gamma}{B_2}\right)\right] + \frac{B_3}{2}\ln\!\left(1 + \frac{\Gamma^2}{B_4}\right)
+```
+
+with $`A_1 = -0.9070`$, $`A_2 = 0.62954`$, $`A_3 = -\sqrt3/2 - A_1/\sqrt{A_2}`$, $`B_1 = 0.00456`$,
+$`B_2 = 211.6`$, $`B_3 = -10^{-4}`$, $`B_4 = 0.00462`$ (all **[check source]**). Mixtures by the
+linear mixing rule, $`f = \sum_i x_i f_{ii}(\Gamma_i)`$. Limits for the tests: $`f/kT \to
+-\Gamma^{3/2}/\sqrt3`$ (Debye–Hückel) for $`\Gamma \to 0`$; $`\to -0.9\,\Gamma`$ for $`\Gamma \gg 1`$.
 
 ---
 Previous: [Structure equations](01-structure-equations.md) · [Contents](README.md) · Next: [Opacity](03-opacity.md)

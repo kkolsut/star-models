@@ -319,5 +319,20 @@ $`\Delta r / R \sim 10^{-4}`$ and $`r_N = R`$ is acceptable (plane-parallel atmo
 constant). For a deep fitting point or a giant it is not, and $`\Delta r`$ and the mass of the
 atmosphere must be carried explicitly.
 
+## Planned: surface of giants (plan P.7)
+
+The Krishna Swamy $`T(\tau)`$ is a fit to the Sun; at $`\log g \approx 0`$–2 and $`T_{\mathrm{eff}}`$ of
+3500–4500 K it is an extrapolation, and the red-giant branch $`T_{\mathrm{eff}}`$ of published tracks
+moves by about 100 K between boundary conditions **[check source]**. Options for $`\log g < 3.5`$:
+
+* the integrated grey atmosphere of plan 3.1 with the opacity tables (exists, selectable);
+* boundary values $`P(\tau_{\mathrm{b}}),\,T(\tau_{\mathrm{b}})`$ at a fixed depth ($`\tau_{\mathrm{b}} = 100`$
+  in MIST) interpolated in $`(T_{\mathrm{eff}}, \log g, [\mathrm{Fe/H}])`$ from published model
+  atmospheres (ATLAS9, PHOENIX), if data and licence allow (as for the opacity tables, 7.1).
+
+The choice is made on the measured $`T_{\mathrm{eff}}`$ of the 1 M☉ red-giant branch at
+$`\log L = 2`$ against the reference set (plan P.13). The deep fitting point needs the
+$`\Delta r`$ and atmosphere mass of the paragraph above.
+
 ---
 Previous: [Convection and mixing](05-convection-and-mixing.md) · [Contents](README.md) · Next: [Evolution in time](07-evolution.md)

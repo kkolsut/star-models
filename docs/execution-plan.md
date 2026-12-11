@@ -37,9 +37,10 @@ Effort: **S** under a day, **M** a few days, **L** a week or more.
 | 6 | Rotation in the structure, mixing by diffusion | 5.2, 8.1–8.6 | no (off by default) | L | 4; 2.1 |
 | 7 | New modes and phases | 9.1–9.4, 9.8 | no | L | 2.2, 4 |
 | 8 | Light curves, observations, model grids | O.1–O.5 | no | L | – (parallel; radial modes exist) |
+| 9 | Physics after the ZAMS: speed, network, flash, helium burning, AGB, validation | 6.6, 5.V, P.1–P.18 | no (off until P.18) | L | 4–7 |
 | V | Verification with identical physics | V.1–V.3 | no | M | – (parallel) |
 
-Order: 0 → 1 → {2, 3} → 4 → 5 → 6 → 7. Stages 2 and 3 are independent of each other. Stage 8 builds on the
+Order: 0 → 1 → {2, 3} → 4 → 5 → 6 → 7 → 9. Stages 2 and 3 are independent of each other. Stage 8 builds on the
 existing radial modes and evolution runs and can go in parallel with stage 7. V.2 should
 be finished before stage 4, so that later changes are not confused with mesh effects.
 
@@ -637,6 +638,114 @@ are strongly non-adiabatic); a fit therefore constrains mainly the period(s), an
 must be added to pin the model. Bolometric magnitudes only until bolometric corrections for bands
 are added. Excitation (which modes are unstable) is not predicted, see "Not planned".
 
+## Stage 9: physics after the ZAMS
+
+*New* (planned 2026-12-11 against `main` at `7dcdb11`). Goal: evolution past the main sequence
+that is backed by physics and checked against published tracks, so that results after the main
+sequence can be quoted as numbers with a stated accuracy instead of "qualitative". Task numbers carry
+the prefix P. Equations: the "Planned" blocks of `physics/02`, `04`, `05`, `06`, `07`, `09`, `10`;
+targets and order on page 11 ("After the main sequence").
+
+**Where it starts.** The physics needed for giants exists but is selectable only and not validated:
+
+* With the default (analytic) physics a run after the main sequence has no degeneracy, ionisation or
+  molecular opacity: low-mass stars do not climb the red-giant branch, they cool towards 2600 K and
+  stop. This stays so; stage 9 makes the *full* set usable, it does not rescue the analytic one.
+* With *Physics › Red giants* (Fermi–Dirac EOS, tables + conduction, neutrinos, all-regime screening)
+  runs climb the red-giant branch and stop at helium ignition. A 1 M☉ run had not finished after
+  3 days (5.V, #158): the Fermi–Dirac EOS costs about 10⁴ ideal-gas calls (6.6, #160).
+* Missing for any later phase: the helium flash (runs stop), the composition term of ε_grav (D17;
+  4.5×10⁻⁴ of the radiated energy on the main sequence, large at moving composition steps), a
+  network (³He, CNO out of equilibrium, α captures beyond ¹²C), a mesh that can follow a
+  degenerate core and two shells (remeshing stops at 8 bisections and doubles the base mesh at most),
+  convective-boundary handling for growing helium-burning cores, AGB winds, phase labels and stops
+  past core helium burning.
+
+**Scope.** 0.8–3 M☉: main sequence, subgiant, red-giant branch, helium flash, core helium burning
+(horizontal branch / red clump), early AGB, the first thermal pulses. 3–8 M☉: blue loops, early AGB,
+first thermal pulses. 8–25 M☉: core helium burning, red supergiants, stop at carbon ignition. Not
+in scope: the full TP-AGB to the end, post-AGB and white-dwarf cooling, carbon and later burning,
+super-AGB stars (table "Not planned").
+
+**Acceptance of the stage** (P.13; tolerances stated before the runs, refined in P.13 from the
+reference set): with the post-main-sequence physics set (P.18) and a reference set chosen to match
+our inputs (MIST v1.2 tracks, or MESA runs with matched options):
+
+| Quantity | Stars | Tolerance (proposed) |
+|---|---|---|
+| Helium-core mass at the tip of the red-giant branch | 1, 1.5 M☉ | ±0.010 M☉ |
+| log L at the tip | 1, 1.5 M☉ | ±0.05 dex |
+| log L of the red-giant bump | 1 M☉ | ±0.1 dex |
+| T_eff of the red-giant branch at log L = 1.5 and 2.5 | 1, 2 M☉ | ±100 K |
+| L of the zero-age horizontal branch / red clump | 1, 2 M☉ | ±10% |
+| Core-helium-burning lifetime | 1, 2, 5 M☉ | ±15% |
+| Central C/O at the end of core helium burning | 1, 5 M☉ | ±0.1 in X_C (with the same ¹²C(α,γ) rate) |
+| Bluest T_eff of the blue loop | 5 M☉ | ±0.05 dex (loops are sensitive; reported, not gated, if the reference uses other mixing) |
+| Helium-core mass at the first thermal pulse | 2 M☉ | ±0.02 M☉ |
+| Energy residual R_num of the run | all | below 10⁻³ |
+
+Every failure is reported with the named suspect, as in 7.9; no acceptance on the analytic default.
+
+**Rules for this stage** in addition to those above: everything is off by default (rule 7) until
+P.18 decides; each task that changes a run quotes the run's cost (minutes per model on the build
+machine) next to its numbers; reference values quoted from memory in `physics/` stay
+**[check source]** until P.13 reads them.
+
+### Group A: cost and numerics (first; nothing later can be validated without them)
+
+| Task | Page | Content | Needs | Effort |
+|---|---|---|---|---|
+| 6.6 (#160) | 2 | Tabulate the Fermi–Dirac EOS (existing ticket). Decided here: a Helmholtz-type table of the electron–positron free energy F_e(ρY_e, T), biquintic Hermite interpolation (Timmes & Swesty 2000), thermodynamically consistent by construction, used where ionisation is complete; the direct EOS where H, He are partly ionised or molecular, with a C¹ blend between. Tests: ρ, ∇_ad, Γ₁, c_P within 10⁻⁵ of the direct EOS over the table; consistency test 6.1; ZAMS L, R within 10⁻⁵; speed-up measured | – | M–L |
+| P.1 | 10 | Solver cost: profile a giant step (EOS, opacity, rates, Jacobian, LU). Cache per-point physics states between the residual and its derivatives; colour the finite-difference Jacobian (one residual sweep per variable for every third point, the system is block-tridiagonal); keep the factorised Jacobian for later iterations while convergence is fast (modified Newton, refactorise when the residual falls by less than ×10 per iteration). No threads in the core (rule 1). Tests: bit-identical converged models within the solver tolerance; same iteration counts ±1 on the regression set; time per model reported for the regression set and for a 1 M☉ giant step | – | M |
+| P.2 | 2 | Coulomb (non-ideal) corrections in the EOS: one-component-plasma free energy of the ions (Potekhin & Chabrier 2000 fit for the liquid) with the linear mixing rule, electron screening term neglected or added from the same source; added to the tabulated EOS (part of the free energy, so consistent). Was "not planned" (≈1% in the Sun); needed now because Γ ≈ 0.5–1 in red-giant cores at the tip. Tests: OCP limits (Debye–Hückel at Γ → 0, −0.9Γ at large Γ); consistency test 6.1; size at the solar centre (~1% in P_ion) and the change of the tip core mass reported | 6.6 | M |
+| P.3 | 7 | Adaptive mesh for evolved stars: remeshing (5.R) that also merges intervals, with no fixed cap of added points (a maximum, default 3000, with a warning), extra criteria on ln ρ and on the mass of a shell's burning region (Δm per interval ≤ 1/20 of the width of the ε_nuc peak), and a resolution floor in the degenerate core. Tests: V.2-type convergence (400/800/1600 base points, criteria halved) at the red-giant bump, the tip, the clump and the first thermal pulse: L, T_eff, core mass converge, observed order reported | 5.R | M |
+| P.4 | 7 | Time-step control after the main sequence: limits on Δln L_He, Δln L_H, the change of the helium-core mass, of η_c, of T_max and its location, and the largest change of Y in any cell; retry with a smaller step on rejection (exists) and a minimum step for flashes and pulses (seconds). Tests: `examples/timestep_study.rs` on the red-giant branch and the clump; core mass at the tip and clump L converge to first order | – | S–M |
+| P.5 | 7 | Composition term in ε_grav (D17): the energy (dE/dt) form ε_grav = −(u − u_old)/Δt − P (1/ρ − 1/ρ_old)/Δt at fixed m, with u, ρ from the EOS at the new composition, P at the end of the step (or time-centred, decided by the test). Off by default for the main sequence (changes results by ~10⁻³), on in the post-main-sequence set. Tests: the composition part of the 1.10 residual vanishes (R_comp → 0, R_num first order); main-sequence L, R change by less than 10⁻³; red-giant branch with the energy residual below 10⁻³ | 6.1 | M |
+| 5.V (#158) | 11 | Validate the red-giant branch on 1 M☉ (existing ticket), now with 6.6, P.1–P.5: core mass and L at helium ignition against the reference of P.13 | 6.6, P.1–P.5, P.13 (reference) | M |
+
+### Group B: microphysics
+
+| Task | Page | Content | Needs | Effort |
+|---|---|---|---|---|
+| P.6 | 4 | Reaction network replacing the equilibrium pp and CNO and the five-species vector: ¹H, ³He, ⁴He, ¹²C, ¹⁴N, ¹⁶O, ²⁰Ne, ²²Ne (plus the inert rest of Z₀), with pp-I/II/III through ³He, the CN cycle through ¹⁴N(p,γ) as bottleneck and the ON branch folded into ¹⁶O, 3α, ¹²C(α,γ)¹⁶O, ¹⁴N(α,γ)¹⁸F(β⁺)¹⁸O(α,γ)²²Ne collapsed to ¹⁴N + 2α → ²²Ne, ¹⁶O(α,γ)²⁰Ne. Implicit (backward Euler with Newton, or Bader–Deuflhard) per cell, operator-split with the mixing step and sub-stepped where a cell's time scale is shorter than Δt; ε_nuc = Σ Q_r r_r with reaction neutrinos removed per reaction. Rates: SF III for pp and ¹⁴N(p,γ) (exist), JINA REACLIB for the rest, CF88 ¹²C(α,γ) kept with its multiplier. Fixes F4. Tests: in equilibrium the present ε_pp, ε_CNO within 1%; ³He peak in the Sun at 4.57 Gyr; surface C/N after the first dredge-up of 1 M☉; ²²Ne = initial CNO after He ignition; fuel accounting per channel; time per model | 9.5, P.1 | L |
+| P.7 | 6 | Surface boundary for giants: the Krishna Swamy T(τ) is a solar fit. Choose for log g < 3.5: (a) the integrated grey atmosphere with the opacity tables (exists), or (b) boundary pressures P(τ = 100 or τ_ph) tabulated from published model atmospheres (as MIST: ATLAS/PHOENIX), if data and licence allow. Decide on the measured spread: T_eff of a 1 M☉ red-giant branch at log L = 2 with each option against the reference set | 3.1–3.3, P.13 | S–M |
+
+### Group C: mixing and convection
+
+| Task | Page | Content | Needs | Effort |
+|---|---|---|---|---|
+| P.8 | 7 | Phases, core masses and stops: core masses by abundance (helium core where X < 0.01, C/O core where Y < 0.01, as MESA's `he_core_boundary_h1_fraction` with a stated value); phases subgiant, red-giant branch, red-giant bump, helium flash, core helium burning (horizontal branch / clump, or blue loop above the clump mass), early AGB, thermally pulsing AGB, carbon ignition, from those masses and the luminosities (page 7 table). Remove the safety stops at 2600 K and T_c > 3×10⁸ K for the full set (tables reach 500 K; 3α stops at C ignition), keep them for the analytic set. Stop conditions: helium ignition, end of core helium burning, first thermal pulse, carbon ignition. Tests: phase sequence of 1, 2, 5, 15 M☉; time-evolution plot and CSV carry the new masses | – | S–M |
+| P.9 | 5 | Convective boundaries of growing cores: locate ∇_rad = ∇_ad (or Ledoux) between points by linear interpolation of the sign change, then "predictive mixing" (extend the mixed region while the boundary cell would be convective after mixing; Paxton et al. 2018 §2) so that a helium-burning core grows as in published models instead of splitting; optional suppression of core breathing pulses (stated as a choice). Tests: clump lifetime and C/O converge with mesh and step; no split cores on the reference runs; 2.1/8.2 overshoot unchanged on the main sequence | 8.1–8.3, P.3 | M |
+| P.14 | 5 | Thermohaline mixing below the hydrogen shell after the bump: D_th = α_th (3K/2ρc_P) (−∇_μ)/(∇_ad − ∇) where ∇_μ < 0 (Kippenhahn et al. 1980; α_th from Charbonnel & Zahn 2007), in the existing diffusion step; off by default. Tests: zero before the bump; surface ³He and C/N drop after the bump of 1 M☉ | P.6, 8.1 | S |
+| P.17 | 5 | Radiation-dominated envelopes near the Eddington limit (massive supergiants): MLT++ (Paxton et al. 2013 §7.2) as an option that reduces the superadiabaticity where L_rad/L_Edd → 1; the density inversions it avoids are reported first. Optional, last | P.12 | M |
+
+### Group D: phases
+
+| Task | Page | Content | Needs | Effort |
+|---|---|---|---|---|
+| P.10 | 7 | Helium flash, followed hydrostatically: with P.3–P.5 the run continues past ignition with steps down to hours, the off-centre convective zone above the ignition point mixes burning products, sub-flashes move inward, until the centre burns quiescently (zero-age horizontal branch). Corrects "needs a hydrodynamic term" (Not planned): hydrostatic codes follow the flash (Serenelli & Weiss 2005; Bildsten et al. 2012 with MESA); the acceleration term is reported as a check (r̈ against Gm/r², below 10⁻³). Fallback, with a stated label: build the zero-age horizontal-branch model from the pre-flash one (same M, core mass, envelope profile; core He → C by the flash's ~3–5%) by continuation from the helium-star model of the core mass (as `tests/helium_burning.rs`) plus accretion of the envelope through the wind machinery (4.2). Tests: ignition off-centre, number and spacing of sub-flashes, duration of the flash phase and the ZAHB luminosity against Bildsten et al. (2012) and the reference set; fallback and full flash agree on the ZAHB L within 5% | P.1–P.5, P.8, 6.6 | L |
+| P.11 | 7 | Core helium burning and the early AGB: horizontal branch / red clump for 1–2 M☉, blue loops for 4–8 M☉, the second dredge-up; C/O and core mass at the end; Cepheid crossings with the existing pulsation code (periods on the blue loop). Mostly runs and measurement, fixes on the way. Tests: the acceptance rows above; the C/O ratio's dependence on the ¹²C(α,γ) multiplier reported | P.9, P.10 | M |
+| P.12 | 7 | Massive stars to carbon ignition: core helium burning of 10–25 M☉, red supergiants, hot-star winds of Vink et al. (2001) in full (the bi-stability jump) replacing the de Jager branch above 10⁴ K as an option, Wolf–Rayet rates (Nugis & Lamers 2000) where X_s < 0.4, stop at carbon ignition (T_c ≥ 6×10⁸ K, or ε_C > ε_ν in the centre once a C rate exists). Tests: 15 M☉ helium-core mass and L at carbon ignition against the reference set; mass lost per phase reported | P.8, P.9 | M |
+| P.16 | 7 | Thermally pulsing AGB, first pulses: double-shell burning, pulse detection (L_He peaks), time steps through pulses (P.4), third dredge-up with exponential overshoot below the envelope (8.2, f from the literature, a stated choice), AGB winds of Blöcker (1995) and Vassiliadis & Wood (1993) in `mass_loss.rs`, hot-bottom burning through P.6 for 4–6 M☉. Scope: the first 5–10 pulses of 2 and 3 M☉; core mass at the first pulse, interpulse period, dredge-up efficiency λ reported against the reference set. Carbon-star (C/O > 1) low-temperature opacities are not planned, so results stop being valid at C/O ≈ 1 (stated in the app) | P.6, P.11 | L |
+
+### Group E: validation, outputs, defaults
+
+| Task | Page | Content | Needs | Effort |
+|---|---|---|---|---|
+| P.13 | 11 | Reference set, started first and run in parallel: MIST v1.2 EEP tracks (Choi et al. 2016; Dotter 2016) for 1, 1.5, 2, 3, 5, 15 M☉ at the metallicity of our calibrated Sun, read at the equivalent evolutionary points; and, if it can be set up in a container (Docker exists in the sandbox), MESA runs with options matched to ours (GN93 mixture, OPAL + Ferguson, the same rates where possible), stored as reference data like V.1. Reads and records the literature values marked [check source] in `physics/07` and `11`; fixes the tolerances of the acceptance table before the runs. Script `examples/post_ms_validation.rs`, output in `docs/measurements/post-ms-validation.md` | – | M |
+| P.15 | 9 | Mixed modes of red giants: period spacing ΔΠ₁ of dipole modes from the non-radial solver (9.1–9.2) on the red-giant branch and in the clump; check that the two separate as observed (Bedding et al. 2011: about 50–100 s against 250–350 s **[check source]**); the existing asymptotic ΔΠ₁ as cross-check. Needs core resolution (P.3) | P.3, P.11 | S |
+| P.18 | 11 | Physics set and defaults, last: `PhysicsOptions::post_main_sequence()` (red-giant set + tabulated EOS + Coulomb + network + ε_grav energy form + predictive mixing + giant atmosphere) with an app preset and a CLI flag; decision whether evolution runs past the main sequence default to it (cost measured after P.1); regression pins for two short post-MS runs (3 M☉ to the end of core helium burning and 1 M☉ from a stored red-giant model through the flash, at 400 points); the wording "qualitative after the main sequence" replaced by the measured accuracy in About §12 and §15, `views/about.rs`, the README and `physics/11`, for the set and the phases that passed | all | S–M |
+
+**Order.** P.13 (reference data) from the start, in parallel. Then 6.6 → P.1 → {P.3, P.4, P.5} → 5.V
+(the red-giant branch is the first check of group A) → P.2 → P.6 → P.7 → P.8 → P.9 → P.10 → P.11 →
+{P.12, P.14, P.15} → P.16 → P.17 → P.18. P.10 (the flash) is the riskiest task; if it stalls, the
+ZAHB fallback lets P.11 and later proceed, labelled as such.
+
+**Measured before planning** (from the existing docs): the 1 M☉ red-giant run with the full set
+reached 8.65 Gyr (X_c = 0.005) after 2 h at about 1 min per model at 400 points (5.V); the
+composition term of ε_grav is 4.5×10⁻⁴ (1 M☉, 4.57 Gyr) to 1.1×10⁻³ (5 M☉, end of the main
+sequence) of the radiated energy.
+
 ## Track V: verification with identical physics
 
 Independent of the physics upgrades; from the scientific review of 2026-11-05.
@@ -657,6 +766,9 @@ Independent of the physics upgrades; from the scientific review of 2026-11-05.
 | Where new controls go | 2.1 | main panel; or the Advanced group |
 | ~~Conduction fit~~ | 7.5 | **decided:** Potekhin's table (coded with the tables, stage 4) |
 | ~~Rotational-mixing coefficients~~ | 8.4 | **decided 2026-12-02:** Heger, Langer & Woosley (2000), default f_c = 0.01, f_μ = 0 (their second set; the "B" set 1/30, 0.05 hardly mixes across the μ-gradient), user parameters |
+| Helium flash: followed or skipped | P.10 | follow it hydrostatically (planned first); the ZAHB construction as fallback, labelled |
+| Default physics past the main sequence | P.18 | the post-main-sequence set by default for runs past the main sequence (if fast enough after P.1); or a preset only |
+| Reference for validation | P.13 | MIST v1.2 tracks (published, different details); MESA runs with matched options (closer to identical physics; needs a working MESA build) |
 | ~~Lifting the helium-ignition gate~~ | after 9.7 | **decided 2026-11-22:** lifted for the full stage-5 physics; stop at L_He ≥ 10 L☉ with η_c > 1 (`physics/07`) |
 
 Decided 2026-11-11 and not reopened here: Fermi–Dirac electrons with ideal ions and radiation;
@@ -670,11 +782,10 @@ rotation after the cool-star block.
 |---|---|
 | General relativity in the structure (E2) | 10⁻⁶ to 10⁻⁵, below the discretisation error; redshift output only (1.8) |
 | Other convection theories, turbulent pressure | change only the thin superadiabatic layer |
-| Coulomb corrections in the EOS | about 1% in the Sun; a tabulated EOS would include them |
-| Composition term in ε_grav (D17) | no equation yet; measured by the residual of 1.10 |
 | Non-adiabatic pulsations (excitation) | needs the iron opacity peak and all of stages 4 and 7; ticket kept as "later" |
-| Out-of-equilibrium ³He, ¹²C, ¹⁴N (F4) | possible after 9.5; not scheduled |
-| Helium flash, thermal pulses (F9) | need a hydrodynamic term |
+| Full TP-AGB, post-AGB, white-dwarf cooling | tens of thousands of models per star; white dwarfs need crystallisation and envelope physics. Thermal pulses up to the first few are P.16; the helium flash is P.10 (hydrostatic codes follow it, no hydrodynamic term needed) |
+| Carbon and later burning, super-AGB stars | beyond the network of P.6; runs stop at carbon ignition (P.12) |
+| Low-temperature opacities for C/O > 1 (carbon stars) | needed only past the first pulses |
 | Magnetic fields and spots (F6), binaries (F11) | out of scope |
 
 ## Coverage of `physics/`
@@ -693,3 +804,4 @@ rotation after the cool-star block.
 | 10 | redshift / rotating virial / helium tied to Z | 1.8 / 5.2 / 1.7 |
 | 11 | local diagnostics / swap experiment / calibration | 6.2, 6.3, 1.11 / 7.7 / 7.8, 8.6 |
 | 12 | new constants / unverified sources | 6.2, 6.3 / 0.3 |
+| 2, 4–7, 9–11 | after the main sequence: tabulated EOS, Coulomb / network / boundaries, thermohaline, MLT++ / giant atmosphere / ε_grav energy form, mesh, time steps, phases, flash, helium burning, AGB, massive stars / mixed modes / solver cost / targets and order | 6.6, P.2 / P.6 / P.9, P.14, P.17 / P.7 / P.5, P.3, P.4, P.8, P.10, P.11, P.16, P.12 / P.15 / P.1 / P.13, P.18 |

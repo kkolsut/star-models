@@ -200,6 +200,13 @@ Also, a ZAMS model is the *young* Sun; the present Sun has evolved for 4.6 Gyr.
   of the radial modes, import and fit of observed photometry, the best model along a track or across
   a batch grid (CLI `--grid`, `--fit-grid`; app tabs *Light curve* and *Model grid*). Linear and
   adiabatic, so the fits constrain mainly the periods; bolometric magnitudes only.
+* **Physics after the ZAMS** (stage 9, planned): make the full physics set fast enough for giants
+  (tabulated Fermi–Dirac EOS, solver cost), add what later phases need (Coulomb EOS, a reaction
+  network, the composition term of ε_grav, an adaptive mesh, convective boundaries of growing cores),
+  follow the helium flash, core helium burning, the early AGB and massive stars to carbon ignition,
+  and validate each phase against published tracks, so that post-main-sequence results come with a
+  measured accuracy instead of "qualitative". Tasks and acceptance values in
+  [docs/execution-plan.md](docs/execution-plan.md#stage-9-physics-after-the-zams).
 * **Web build:** a browser version, with all computation running client side in WebAssembly.
   [docs/web-version.md](docs/web-version.md) covers what blocks it today, the two ways to schedule
   the solver in a browser, the effort and the hosting plan.

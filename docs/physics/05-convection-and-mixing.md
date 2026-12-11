@@ -383,6 +383,42 @@ separate loss parameter. The equations are in
 [Boundary conditions](06-boundary-conditions.md); they reduce to the cubic of this page for
 $`A = 1`$.
 
+### After the main sequence (stage 9)
+
+*Convective boundaries of growing cores (plan P.9).* A helium-burning core turns carbon and oxygen
+into a higher opacity, so $`\nabla_{\mathrm{rad}}`$ rises at its edge: mixing at the boundary would make
+the next cell convective, but the Schwarzschild test on the unmixed cell says no. With the present
+point-wise test the core splits into a core and a detached shell, and the lifetime and C/O depend on
+the mesh. Planned, following Paxton et al. (2018, ApJS 234, 34, §2 **[check source]**):
+
+1. locate the boundary between the points $`k`$, $`k+1`$ where $`y = \nabla_{\mathrm{rad}} - \nabla_{\mathrm{ad}}`$
+   (or $`\nabla_{\mathrm{rad}} - \nabla_L`$) changes sign, $`q_b = q_k + (q_{k+1} - q_k)\, y_k/(y_k - y_{k+1})`$;
+2. *predictive mixing*: tentatively mix the next cell into the core; keep it if $`y > 0`$ there after
+   mixing, repeat; stop otherwise.
+
+Core breathing pulses at the end of core helium burning are a known artefact of the boundary
+treatment; whether to suppress them is a choice, stated with the result.
+
+*Thermohaline mixing (plan P.14).* Where the mean molecular weight increases outwards
+($`\nabla_\mu < 0`$), as above the hydrogen shell once it reaches the composition discontinuity left
+by the first dredge-up (³He burning lowers $`\mu`$; Charbonnel & Zahn 2007, A&A 467, L15
+**[check source]**), a diffusion coefficient (Kippenhahn, Ruschenplatt & Thomas 1980
+**[check source]**)
+
+```math
+D_{\mathrm{th}} = \alpha_{\mathrm{th}}\,\frac{3K}{2\rho c_P}\,\frac{-\nabla_\mu}{\nabla_{\mathrm{ad}} - \nabla}, \qquad K = \frac{4acT^3}{3\kappa\rho}
+```
+
+enters the existing diffusion step. $`\alpha_{\mathrm{th}}`$ is a free efficiency (about 2 in the
+original form; Charbonnel & Zahn need about 10³ for the surface abundances; a parameter, off by
+default).
+
+*Radiation-dominated envelopes (plan P.17, optional).* In massive supergiants near the Eddington
+limit MLT gives large superadiabatic gradients and density inversions. MLT++ (Paxton et al. 2013,
+ApJS 208, 4, §7.2 **[check source]**) lowers $`\nabla - \nabla_{\mathrm{ad}}`$ where
+$`L_{\mathrm{rad}}/L_{\mathrm{Edd}}`$ approaches 1. A numerical device rather than physics; coded only as
+an option, and the inversions it removes are reported first.
+
 ### Not planned
 
 * A different convection theory (full-spectrum turbulence, 3D-calibrated $`\alpha`$, time-dependent

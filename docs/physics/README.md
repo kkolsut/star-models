@@ -13,16 +13,16 @@ the upgrades agreed in the review of 2026-11-10. Each page covers one topic and 
 | # | Page | Implemented | Planned |
 |---|---|---|---|
 | 1 | [Structure equations](01-structure-equations.md) | four equations in mass coordinate, variable mass, thermal-neutrino term | rotation factor |
-| 2 | [Equation of state](02-equation-of-state.md) | ideal gas + radiation, fully ionised | degeneracy, ionisation, H₂ |
+| 2 | [Equation of state](02-equation-of-state.md) | ideal gas + radiation, fully ionised | degeneracy, ionisation, H₂; tabulated Fermi–Dirac, Coulomb (stage 9) |
 | 3 | [Opacity](03-opacity.md) | analytic Kramers + H⁻ + scattering | tables, conduction |
-| 4 | [Nuclear burning](04-nuclear-burning.md) | pp, CNO, triple-α, ¹²C(α,γ), C/O, all-regime screening | out-of-equilibrium burning |
-| 5 | [Convection and mixing](05-convection-and-mixing.md) | Schwarzschild, mixing-length theory, instant mixing, step core overshoot | bounded $`H_P`$, Ledoux, diffusion, settling |
-| 6 | [Boundary conditions](06-boundary-conditions.md) | centre expansion, grey Eddington photosphere | integrated atmosphere, non-grey $`T(\tau)`$ |
-| 7 | [Evolution in time](07-evolution.md) | burning, $`\varepsilon_{\mathrm{grav}}`$, time steps, phases, mass loss | pre-main sequence |
+| 4 | [Nuclear burning](04-nuclear-burning.md) | pp, CNO, triple-α, ¹²C(α,γ), C/O, all-regime screening | reaction network (stage 9) |
+| 5 | [Convection and mixing](05-convection-and-mixing.md) | Schwarzschild, mixing-length theory, instant mixing, step core overshoot | bounded $`H_P`$, Ledoux, diffusion, settling; growing-core boundaries, thermohaline, MLT++ (stage 9) |
+| 6 | [Boundary conditions](06-boundary-conditions.md) | centre expansion, grey Eddington photosphere | integrated atmosphere, non-grey $`T(\tau)`$; giant atmospheres (stage 9) |
+| 7 | [Evolution in time](07-evolution.md) | burning, $`\varepsilon_{\mathrm{grav}}`$, time steps, phases, mass loss, remeshing, pre-main sequence | after the main sequence: energy-form $`\varepsilon_{\mathrm{grav}}`$, mesh, phases, helium flash, AGB (stage 9) |
 | 8 | [Rotation](08-rotation.md) | shape and gravity darkening (display only) | structure, mixing |
-| 9 | [Pulsations](09-pulsations.md) | radial fundamental mode, strip, scaling relations, $`N^2`$, $`S_l`$, asymptotic spacings | geometric means, non-radial modes |
-| 10 | [Numerical method and checks](10-numerics-and-checks.md) | mesh, Henyey solver, starting model, self-checks | redshift output |
-| 11 | [Validity, limits and order of work](11-validity-and-roadmap.md) | measured accuracy | what is deliberately left out |
+| 9 | [Pulsations](09-pulsations.md) | radial fundamental mode, strip, scaling relations, $`N^2`$, $`S_l`$, asymptotic spacings | geometric means, non-radial modes; mixed modes of red giants (stage 9) |
+| 10 | [Numerical method and checks](10-numerics-and-checks.md) | mesh, Henyey solver, starting model, self-checks | redshift output; solver cost (stage 9) |
+| 11 | [Validity, limits and order of work](11-validity-and-roadmap.md) | measured accuracy | what is deliberately left out; stage 9 targets and order |
 | 12 | [Constants, symbols and references](12-constants-and-references.md) | | |
 
 ## Status markers

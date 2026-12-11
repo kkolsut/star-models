@@ -88,7 +88,7 @@ the implementation, not the physics.
 | Mixing-length theory | deep, efficient convection, where $`\nabla \to \nabla_{\mathrm{ad}}`$ whatever the theory | superadiabatic surface layers (result depends on the free parameter $`\alpha_{\mathrm{MLT}}`$); boundaries (local theory; core overshoot only as an optional step in the mixing); anything time-dependent |
 | Convective boundaries | Sun-like stars | stars with convective cores (overshoot only as an optional, uncalibrated step, off by default); layers with composition gradients (no Ledoux criterion; $`N^2`$ shows them as a diagnostic) |
 | Atmosphere (grey, default) | hot stars | cool stars (one $`\kappa`$, grey); the integrated Krishna Swamy atmosphere (selectable) is a solar fit, an extrapolation for other stars |
-| Evolution | main sequence | after the main sequence (qualitative) |
+| Evolution | main sequence | after the main sequence (qualitative; stage 9 of the plan, below) |
 | Radial pulsation period | fundamental mode and low overtones of a model in hydrostatic equilibrium, adiabatic, reflecting surface; as accurate as the model's $`R`$ and envelope | modes near the acoustic cut-off ($`\omega/\omega_{\mathrm{ac}}`$ reported, flagged above 0.5); says nothing about driving |
 
 The mass ranges are rough guides. Whether a part of the physics holds is a local question, and the
@@ -125,9 +125,13 @@ The degeneracy coefficient is where $`P_{\mathrm{nd}} = P_{\mathrm{nr}}`$ in the
 | General relativity (E2) | $`10^{-6}`$ to $`10^{-5}`$ | not planned; redshift output done (phase 1) |
 | Magnetic fields, spots (F6) | radii of active M dwarfs several % larger | note only |
 | Turbulent pressure | shifts mode frequencies | not planned |
-| Thermal neutrinos (F7) | red-giant helium cores from about $`10^8`$ K (plasma neutrinos); all later stages | with the red-giant work, phases 6–7 |
+| Thermal neutrinos (F7) | red-giant helium cores from about $`10^8`$ K (plasma neutrinos); all later stages | done, stage 5 (selectable) |
+| Composition term in $`\varepsilon_{\mathrm{grav}}`$ (D17) | measured by the energy check: $`4.5\times10^{-4}`$ (Sun) to $`1.1\times10^{-3}`$ (5 M☉) of the radiated energy on the main sequence; larger at shells | planned, stage 9 (P.5) |
+| Coulomb corrections (EOS) | ≈1% in the Sun; $`\Gamma \approx 0.7`$ in red-giant cores at the tip | planned, stage 9 (P.2) |
+| Out-of-equilibrium ³He, CNO; α captures beyond ¹²C (F4) | first dredge-up abundances, ²²Ne at helium ignition | planned, stage 9 (P.6, network) |
+| Fermi–Dirac EOS cost | ≈10⁴ ideal-gas calls; red-giant runs take days | planned (6.6, P.1) |
 | Total energy conservation check | separates numerical error from physics in evolution runs; measured: Sun to 4.57 Gyr residual $`-4.5\times10^{-4}`$, of which $`10^{-6}`$ numerical | done, phase 1 |
-| Helium flash, thermal pulses (F9) | beyond helium ignition | not planned |
+| Helium flash, thermal pulses (F9) | beyond helium ignition | planned, stage 9: flash followed hydrostatically (P.10), first thermal pulses (P.16) |
 | Binary interaction (F11) | most massive stars | out of scope |
 
 Sizes in the "detailed models" column and in this table, other than the measured ones, are
@@ -295,6 +299,37 @@ envelope base to 0.02 R (no settling). These replace the "qualitative" label for
 main sequence; the analytic default stays qualitative.
 
 Details, files and tests are in [`../implementation-plan.md`](../implementation-plan.md).
+
+## After the main sequence (stage 9)
+
+*Where it stands (2026-12-11).* With the analytic default, results after the main sequence are
+qualitative and stay so. With *Physics › Red giants*, runs climb the red-giant branch and stop at
+helium ignition, unvalidated, and a 1 M☉ run takes days (5.V). Nothing past helium ignition is
+modelled. Stage 9 of the [execution plan](../execution-plan.md#stage-9-physics-after-the-zams) makes
+the full set fast enough (6.6, P.1), adds what giants need (P.2–P.9: Coulomb EOS, mesh, time steps,
+composition term of $`\varepsilon_{\mathrm{grav}}`$, network, giant atmospheres, convective
+boundaries), follows the helium flash and later phases (P.10–P.12, P.16), and validates each phase
+against a reference set (P.13) before the wording here changes (P.18).
+
+*Targets* (reference values, to be read from the sources in P.13; quoted from memory **[check source]**):
+
+| 1 M☉, near solar metallicity | Value |
+|---|---|
+| Helium-core mass at the tip | ≈ 0.47–0.48 M☉ (Bildsten et al. 2012; MIST) |
+| log L at the tip | ≈ 3.4 |
+| log L of the red-giant bump | ≈ 1.5 |
+| Zero-age horizontal branch / clump | ≈ 30–50 L☉ |
+| Core-helium-burning lifetime | ≈ 100–130 Myr |
+| Duration of the flash phase | ≈ 1–2 Myr |
+
+| Other masses | Value |
+|---|---|
+| 2 M☉, core helium burning | non-degenerate ignition (above the transition mass, about 2 M☉ at solar Z) |
+| 5 M☉ | blue loop through the Cepheid strip; core helium burning ≈ 10–20% of the main-sequence time |
+| 15 M☉ | red supergiant; helium-core mass at carbon ignition ≈ 4–5 M☉ (depends on overshoot and winds) |
+
+*Order:* P.13 in parallel from the start; 6.6 → P.1 → {P.3, P.4, P.5} → 5.V → P.2 → P.6 → P.7 →
+P.8 → P.9 → P.10 → P.11 → {P.12, P.14, P.15} → P.16 → P.17 → P.18.
 
 ---
 Previous: [Numerical method and checks](10-numerics-and-checks.md) · [Contents](README.md) · Next: [Constants, symbols and references](12-constants-and-references.md)
