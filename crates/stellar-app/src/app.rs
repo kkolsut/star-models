@@ -369,6 +369,9 @@ impl StarApp {
         if let Some(t) = std::env::var("STAR_MODELS_3D_TIME").ok().and_then(|v| v.parse().ok()) {
             app.model3d.freeze_at(t);
         }
+        if std::env::var("STAR_MODELS_3D_STYLE").as_deref() == Ok("realistic") {
+            app.model3d.style = crate::views::model3d::Style3d::Realistic;
+        }
         if std::env::var("STAR_MODELS_3D_ZOOM").as_deref() == Ok("surface") {
             app.model3d.zoom_to_surface();
         }

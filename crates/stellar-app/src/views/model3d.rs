@@ -32,6 +32,8 @@ use super::{ViewCtx, fmt_value};
 use crate::evolution::RunRanges;
 use crate::theme::{self, Ramp};
 
+mod photoreal;
+
 type V3 = [f32; 3];
 
 fn dot(a: V3, b: V3) -> f32 {
@@ -76,6 +78,43 @@ const FACES: [(V3, V3, V3); 3] = [
 ];
 /// Angular subdivisions per octant edge (shared by sphere patches and face rims).
 const N: usize = 24;
+
+/// How the 3D view is drawn.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Style3d {
+    /// Shaded mesh with colour-coded cut faces and animated transport.
+    Schematic,
+    /// Ray-traced, physically based picture (`photoreal`).
+    Realistic,
+}
+
+/// Resolution of the realistic rendering relative to the screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Quality {
+    Fast,
+    Balanced,
+    High,
+}
+
+impl Quality {
+    fn scale(self) -> f32 {
+        match self {
+            Quality::Fast => 0.4,
+            Quality::Balanced => 0.65,
+            Quality::High => 1.0,
+        }
+    }
+}
+
+/// Cached data of the realistic style.
+struct PhotoCache {
+    /// (model, core as sphere): the renderer is rebuilt when either changes.
+    key: (usize, bool),
+    renderer: photoreal::Renderer,
+    texture: Option<egui::TextureHandle>,
+    /// Inputs of the last rendered frame: re-render only when they change.
+    last: Vec<u64>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FaceQuantity {
@@ -220,6 +259,17 @@ pub struct Model3dState {
     /// Non-radial mode chosen in the Oscillations tab: its surface pattern
     /// Re Y_l^m e^{−iωt} is drawn on the surface (plan 9.3).
     pub surface_mode: Option<crate::views::modes::SurfaceMode>,
+    /// Schematic or realistic drawing.
+    pub style: Style3d,
+    /// Realistic style: remove an octant to show the interior.
+    pub cut_away: bool,
+    /// Realistic style: exposure correction [stops].
+    pub exposure_ev: f32,
+    /// Realistic style: glow (lens bloom) around the disc.
+    pub glow: bool,
+    /// Realistic style: rendering resolution.
+    pub quality: Quality,
+    photo: Option<PhotoCache>,
     sim_time: f64,
     /// Zoom onto the envelope on the next frame (needs the canvas size).
     pending_surface_zoom: bool,
@@ -247,6 +297,12 @@ impl Default for Model3dState {
             spin_omega: 0.0,
             gd_beta: GdBeta::Auto,
             surface_mode: None,
+            style: Style3d::Schematic,
+            cut_away: true,
+            exposure_ev: 0.0,
+            glow: true,
+            quality: Quality::Balanced,
+            photo: None,
             sim_time: 0.0,
             pending_surface_zoom: false,
             scene: None,
@@ -623,6 +679,27 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState) {
     }
     let pulsating = state.scene.as_ref().is_some_and(|s| s.pulsation.is_some());
 
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Style").color(theme::secondary(dark)));
+        crate::ui_kit::segmented(
+            ui,
+            &mut state.style,
+            &[(Style3d::Schematic, "Schematic"), (Style3d::Realistic, "Realistic")],
+        );
+        ui.label(
+            egui::RichText::new(match state.style {
+                Style3d::Schematic => "colour-coded quantities, animated energy transport",
+                Style3d::Realistic => "ray-traced: black-body colours, limb darkening, granulation, glowing interior",
+            })
+            .small()
+            .color(theme::muted(dark)),
+        );
+    });
+    if state.style == Style3d::Realistic {
+        show_realistic(ui, v, state, pulsating);
+        return;
+    }
+
     // Controls, in short rows so they fit narrow windows.
     ui.horizontal(|ui| {
         ui.label("Cut faces:");
@@ -645,75 +722,9 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState) {
             .on_hover_text("radial pulsation, shown when the star lies in the instability strip")
             .on_disabled_hover_text("this model is outside the instability strip: no classical pulsation");
     });
-    // A model computed with rotation (plan 5.2) is drawn with its own surface
-    // Ω/Ω_crit; the slider is then disabled.
-    let structural = (v.model.globals.j_total > 0.0).then_some(v.model.globals.omega_frac);
-    if let Some(w) = structural {
-        state.spin_omega = w as f32;
-    }
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Rotation ω = Ω/Ω_crit:").on_hover_text(
-            "display only: the Roche shape of a uniformly rotating star with the polar radius of this model, \
-             and gravity darkening T_eff ∝ g_eff^β. Shape only, interior not recomputed. For a model \
-             computed with rotation (Rotation Ω/Ω_crit in the main panel) its surface value is used.",
-        );
-        ui.add_enabled(
-            structural.is_none(),
-            egui::Slider::new(&mut state.spin_omega, 0.0..=rotation::OMEGA_MAX as f32).max_decimals(2),
-        );
-        ui.label("β:");
-        ui.selectable_value(&mut state.gd_beta, GdBeta::Auto, "auto").on_hover_text(
-            "0.08 (Lucy 1967) if the model has a convective envelope reaching below 0.99 R, else 0.25 (von Zeipel 1924)",
-        );
-        ui.selectable_value(&mut state.gd_beta, GdBeta::VonZeipel, "0.25")
-            .on_hover_text("von Zeipel (1924): radiative envelope");
-        ui.selectable_value(&mut state.gd_beta, GdBeta::Lucy, "0.08").on_hover_text("Lucy (1967): convective envelope");
-        if structural.is_some() {
-            ui.label(
-                egui::RichText::new("from the rotating model (spherical approximation inside, Roche shape drawn)")
-                    .small()
-                    .color(theme::secondary(dark)),
-            );
-        } else if state.spin_omega > 0.0 {
-            ui.label(
-                egui::RichText::new("shape only, interior not recomputed").small().color(theme::secondary(dark)),
-            );
-        }
-    });
-    if let Some(mode) = &state.surface_mode {
-        let mut clear = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.label(format!(
-                "Surface pattern of the {} mode, l = {}, m = {} ({:.2} μHz)",
-                mode.label, mode.l, mode.m, mode.freq_uhz
-            ))
-            .on_hover_text(
-                "Re[Y_l^m(θ, φ) e^(−iωt)] about the rotation (vertical) axis: outward (red) and inward (blue) \
-                 displacement, exaggerated, one cycle per 1.6 s. The radial eigenfunction sets only the \
-                 amplitude at the surface; the cut faces are not displaced.",
-            );
-            if ui.button("Clear").clicked() {
-                clear = true;
-            }
-        });
-        if clear {
-            state.surface_mode = None;
-        }
-    }
-    ui.horizontal(|ui| {
-        ui.add(egui::Slider::new(&mut state.zoom, 0.3..=400.0).logarithmic(true).text("zoom").max_decimals(1));
-        if ui.button("Zoom to surface layers").on_hover_text("magnify the outer envelope at the cut").clicked() {
-            state.zoom_to_surface();
-        }
-        if ui.button("Reset view").clicked() {
-            state.reset_view();
-        }
-        ui.label(
-            egui::RichText::new("drag: rotate · scroll/pinch: zoom · right- or shift-drag: pan · double-click: reset")
-                .small()
-                .color(theme::muted(dark)),
-        );
-    });
+    let structural = rotation_row(ui, v, state);
+    surface_mode_row(ui, state);
+    view_row(ui, state, dark);
 
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = resp.rect;
@@ -721,39 +732,7 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState) {
     let base_px = 0.40 * rect.width().min(rect.height());
     let center = rect.center();
 
-    // Interaction.
-    let (dt, shift) = ui.input(|i| (i.stable_dt.min(0.1), i.modifiers.shift));
-    let d = resp.drag_delta();
-    if resp.dragged_by(PointerButton::Primary) && !shift {
-        state.yaw += d.x * 0.008;
-        state.pitch = (state.pitch + d.y * 0.008).clamp(-1.55, 1.55);
-    } else if resp.dragged_by(PointerButton::Secondary)
-        || resp.dragged_by(PointerButton::Middle)
-        || (resp.dragged_by(PointerButton::Primary) && shift)
-    {
-        state.pan += d;
-    }
-    if resp.hovered() {
-        let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
-        let factor = pinch * (scroll * 0.003).exp();
-        if (factor - 1.0).abs() > 1e-4 {
-            let new_zoom = (state.zoom * factor).clamp(0.3, 400.0);
-            let f = new_zoom / state.zoom;
-            if let Some(m) = resp.hover_pos() {
-                state.pan = (m - center) - f * ((m - center) - state.pan);
-            }
-            state.zoom = new_zoom;
-        }
-    }
-    if resp.double_clicked() {
-        state.reset_view();
-    }
-    if state.auto_rotate {
-        state.yaw += dt * 0.25;
-    }
-    if state.animate {
-        state.sim_time += (dt * state.speed) as f64;
-    }
+    handle_input(ui, &resp, state, center);
 
     let scene = state.scene.as_ref().unwrap();
     // True size: the star is drawn to scale relative to its largest radius in
@@ -1089,55 +1068,457 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState) {
             })
         });
         if let Some((kind, r, hit_p)) = hit {
-            let pr = &v.model.profile;
-            let rn = &scene.rn;
-            let s = r as f64;
-            let log_at =
-                |ys: &[f64]| 10f64.powf(interp(rn, &ys.iter().map(|y| y.max(1e-300).log10()).collect::<Vec<_>>(), s));
-            let text = match kind {
-                Kind::Surface => match spin.as_ref() {
-                    Some(star) => {
-                        let theta = colatitude(hit_p);
-                        format!(
-                            "Photosphere, rotating (display only)\nlatitude {:.0}°\nR/R_pole = {:.4}\nlocal T_eff = {:.0} K \
-                             (∝ g_eff^{:.2})\nlocal log g_eff = {:.3}\nnon-rotating model: T_eff = {:.0} K",
-                            90.0 - theta.to_degrees(),
-                            star.x(theta),
-                            star.teff(theta),
-                            star.beta,
-                            star.g_eff(theta).max(1e-300).log10(),
-                            v.model.globals.teff
-                        )
-                    }
-                    None => format!(
-                        "Photosphere (r/R = 1)\nT_eff = {:.0} K\nsurface colour: black body at T_eff{}",
-                        v.model.globals.teff,
-                        if scene.envelope_convective { "\nmottling: granulation (convective envelope)" } else { "" }
-                    ),
-                },
-                _ => {
-                    let k = rn.partition_point(|&x| x < s).min(rn.len() - 1);
-                    let zone = if pr.convective[k] { "convective" } else { "radiative" };
-                    let head =
-                        if kind == Kind::Core { format!("{} boundary\n", scene.core_label) } else { String::new() };
-                    format!(
-                        "{head}r/R = {:.4}\nm/M = {:.4}\nT = {} K\nρ = {} g cm⁻³\nP = {} dyn cm⁻²\nL/L_s = {:.4}\nX = {:.4}\n{zone} transport",
-                        s,
-                        interp(rn, &pr.q, s),
-                        fmt_value(log_at(&pr.t)),
-                        fmt_value(log_at(&pr.rho)),
-                        fmt_value(log_at(&pr.p)),
-                        interp(rn, &pr.l, s) / pr.l[pr.len() - 1],
-                        interp(rn, &pr.x, s),
-                    )
-                }
-            };
+            let text = hover_text(v.model, scene, spin.as_ref(), kind, r, hit_p);
             resp.on_hover_text_at_pointer(text);
         }
     }
 
     if state.animate || state.auto_rotate {
         ui.ctx().request_repaint();
+    }
+}
+
+/// Rotation controls (shared by both styles). Returns the surface Ω/Ω_crit of
+/// a model computed with rotation, if any.
+fn rotation_row(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState) -> Option<f64> {
+    let dark = v.dark;
+    // A model computed with rotation (plan 5.2) is drawn with its own surface
+    // Ω/Ω_crit; the slider is then disabled.
+    let structural = (v.model.globals.j_total > 0.0).then_some(v.model.globals.omega_frac);
+    if let Some(w) = structural {
+        state.spin_omega = w as f32;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Rotation ω = Ω/Ω_crit:").on_hover_text(
+            "display only: the Roche shape of a uniformly rotating star with the polar radius of this model, \
+             and gravity darkening T_eff ∝ g_eff^β. Shape only, interior not recomputed. For a model \
+             computed with rotation (Rotation Ω/Ω_crit in the main panel) its surface value is used.",
+        );
+        ui.add_enabled(
+            structural.is_none(),
+            egui::Slider::new(&mut state.spin_omega, 0.0..=rotation::OMEGA_MAX as f32).max_decimals(2),
+        );
+        ui.label("β:");
+        ui.selectable_value(&mut state.gd_beta, GdBeta::Auto, "auto").on_hover_text(
+            "0.08 (Lucy 1967) if the model has a convective envelope reaching below 0.99 R, else 0.25 (von Zeipel 1924)",
+        );
+        ui.selectable_value(&mut state.gd_beta, GdBeta::VonZeipel, "0.25")
+            .on_hover_text("von Zeipel (1924): radiative envelope");
+        ui.selectable_value(&mut state.gd_beta, GdBeta::Lucy, "0.08").on_hover_text("Lucy (1967): convective envelope");
+        if structural.is_some() {
+            ui.label(
+                egui::RichText::new("from the rotating model (spherical approximation inside, Roche shape drawn)")
+                    .small()
+                    .color(theme::secondary(dark)),
+            );
+        } else if state.spin_omega > 0.0 {
+            ui.label(
+                egui::RichText::new("shape only, interior not recomputed").small().color(theme::secondary(dark)),
+            );
+        }
+    });
+    structural
+}
+
+/// Chosen non-radial mode, with a button to clear it.
+fn surface_mode_row(ui: &mut egui::Ui, state: &mut Model3dState) {
+    if let Some(mode) = &state.surface_mode {
+        let mut clear = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!(
+                "Surface pattern of the {} mode, l = {}, m = {} ({:.2} μHz)",
+                mode.label, mode.l, mode.m, mode.freq_uhz
+            ))
+            .on_hover_text(
+                "Re[Y_l^m(θ, φ) e^(−iωt)] about the rotation (vertical) axis: outward (red) and inward (blue) \
+                 displacement, exaggerated, one cycle per 1.6 s. The radial eigenfunction sets only the \
+                 amplitude at the surface; the cut faces are not displaced.",
+            );
+            if ui.button("Clear").clicked() {
+                clear = true;
+            }
+        });
+        if clear {
+            state.surface_mode = None;
+        }
+    }
+}
+
+/// Zoom, "zoom to surface layers", reset and the mouse help.
+fn view_row(ui: &mut egui::Ui, state: &mut Model3dState, dark: bool) {
+    ui.horizontal(|ui| {
+        ui.add(egui::Slider::new(&mut state.zoom, 0.3..=400.0).logarithmic(true).text("zoom").max_decimals(1));
+        if ui.button("Zoom to surface layers").on_hover_text("magnify the outer envelope at the cut").clicked() {
+            state.zoom_to_surface();
+        }
+        if ui.button("Reset view").clicked() {
+            state.reset_view();
+        }
+        ui.label(
+            egui::RichText::new("drag: rotate · scroll/pinch: zoom · right- or shift-drag: pan · double-click: reset")
+                .small()
+                .color(theme::muted(dark)),
+        );
+    });
+}
+
+/// Mouse and touch: rotate, pan, zoom about the pointer; advances the
+/// animation clock and the auto-rotation.
+fn handle_input(ui: &egui::Ui, resp: &egui::Response, state: &mut Model3dState, center: Pos2) {
+    let (dt, shift) = ui.input(|i| (i.stable_dt.min(0.1), i.modifiers.shift));
+    let d = resp.drag_delta();
+    if resp.dragged_by(PointerButton::Primary) && !shift {
+        state.yaw += d.x * 0.008;
+        state.pitch = (state.pitch + d.y * 0.008).clamp(-1.55, 1.55);
+    } else if resp.dragged_by(PointerButton::Secondary)
+        || resp.dragged_by(PointerButton::Middle)
+        || (resp.dragged_by(PointerButton::Primary) && shift)
+    {
+        state.pan += d;
+    }
+    if resp.hovered() {
+        let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+        let factor = pinch * (scroll * 0.003).exp();
+        if (factor - 1.0).abs() > 1e-4 {
+            let new_zoom = (state.zoom * factor).clamp(0.3, 400.0);
+            let f = new_zoom / state.zoom;
+            if let Some(m) = resp.hover_pos() {
+                state.pan = (m - center) - f * ((m - center) - state.pan);
+            }
+            state.zoom = new_zoom;
+        }
+    }
+    if resp.double_clicked() {
+        state.reset_view();
+    }
+    if state.auto_rotate {
+        state.yaw += dt * 0.25;
+    }
+    if state.animate {
+        state.sim_time += (dt * state.speed) as f64;
+    }
+}
+
+/// Hover read-out for a point of the star (shared by both styles).
+fn hover_text(model: &StarModel, scene: &Scene, spin: Option<&RocheStar>, kind: Kind, r: f32, hit_p: V3) -> String {
+    let pr = &model.profile;
+    let rn = &scene.rn;
+    let s = r as f64;
+    let log_at = |ys: &[f64]| 10f64.powf(interp(rn, &ys.iter().map(|y| y.max(1e-300).log10()).collect::<Vec<_>>(), s));
+    match kind {
+        Kind::Surface => match spin {
+            Some(star) => {
+                let theta = colatitude(hit_p);
+                format!(
+                    "Photosphere, rotating (display only)\nlatitude {:.0}°\nR/R_pole = {:.4}\nlocal T_eff = {:.0} K \
+                     (∝ g_eff^{:.2})\nlocal log g_eff = {:.3}\nnon-rotating model: T_eff = {:.0} K",
+                    90.0 - theta.to_degrees(),
+                    star.x(theta),
+                    star.teff(theta),
+                    star.beta,
+                    star.g_eff(theta).max(1e-300).log10(),
+                    model.globals.teff
+                )
+            }
+            None => format!(
+                "Photosphere (r/R = 1)\nT_eff = {:.0} K\nsurface colour: black body at T_eff{}",
+                model.globals.teff,
+                if scene.envelope_convective { "\nmottling: granulation (convective envelope)" } else { "" }
+            ),
+        },
+        _ => {
+            let k = rn.partition_point(|&x| x < s).min(rn.len() - 1);
+            let zone = if pr.convective[k] { "convective" } else { "radiative" };
+            let head = if kind == Kind::Core { format!("{} boundary\n", scene.core_label) } else { String::new() };
+            format!(
+                "{head}r/R = {:.4}\nm/M = {:.4}\nT = {} K\nρ = {} g cm⁻³\nP = {} dyn cm⁻²\nL/L_s = {:.4}\nX = {:.4}\n{zone} transport",
+                s,
+                interp(rn, &pr.q, s),
+                fmt_value(log_at(&pr.t)),
+                fmt_value(log_at(&pr.rho)),
+                fmt_value(log_at(&pr.p)),
+                interp(rn, &pr.l, s) / pr.l[pr.len() - 1],
+                interp(rn, &pr.x, s),
+            )
+        }
+    }
+}
+
+/// The realistic style: a ray-traced picture (see `photoreal` for what is
+/// physical and what is illustrative), with the same camera, rotation,
+/// pulsation, non-radial modes and hover read-out as the schematic style.
+fn show_realistic(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut Model3dState, pulsating: bool) {
+    let dark = v.dark;
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut state.cut_away, "cut-away").on_hover_text("remove one octant to show the interior");
+        ui.add_enabled(state.cut_away, egui::Checkbox::new(&mut state.core_sphere, "core as sphere"))
+            .on_hover_text("draw the core (convective core, or the region producing 90% of L) as an uncut ball");
+        ui.separator();
+        ui.checkbox(&mut state.animate, "animate");
+        ui.add(egui::Slider::new(&mut state.speed, 0.1..=5.0).logarithmic(true).text("speed").max_decimals(1));
+        ui.checkbox(&mut state.auto_rotate, "auto-rotate");
+        ui.separator();
+        ui.checkbox(&mut state.true_size, "true size").on_hover_text(
+            "during an evolution run: draw the star to scale, relative to its largest radius in the run \
+             (zoom in to see small stages)",
+        );
+        ui.add_enabled(pulsating, egui::Checkbox::new(&mut state.pulsate, "pulsation"))
+            .on_hover_text("radial pulsation, shown when the star lies in the instability strip")
+            .on_disabled_hover_text("this model is outside the instability strip: no classical pulsation");
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Exposure");
+        ui.add(egui::Slider::new(&mut state.exposure_ev, -3.0..=3.0).suffix(" EV").max_decimals(1)).on_hover_text(
+            "camera exposure relative to the automatic one (the disc centre is exposed to a fixed grey level)",
+        );
+        ui.checkbox(&mut state.glow, "glow").on_hover_text("lens bloom around the bright disc, as in a photograph");
+        ui.separator();
+        ui.label("Quality");
+        crate::ui_kit::segmented(
+            ui,
+            &mut state.quality,
+            &[(Quality::Fast, "fast"), (Quality::Balanced, "balanced"), (Quality::High, "high")],
+        );
+    });
+    let structural = rotation_row(ui, v, state);
+    surface_mode_row(ui, state);
+    view_row(ui, state, dark);
+
+    let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
+    let rect = resp.rect;
+    if rect.width() < 4.0 || rect.height() < 4.0 {
+        return;
+    }
+    let painter = painter.with_clip_rect(rect);
+    let base_px = 0.40 * rect.width().min(rect.height());
+    let center = rect.center();
+    handle_input(ui, &resp, state, center);
+
+    let Some(scene) = state.scene.as_ref() else { return };
+    let (size, r_max) = match v.run.filter(|_| state.true_size) {
+        Some(rr) if rr.radius.is_valid() && rr.radius.hi > 0.0 => {
+            ((v.model.globals.radius / rr.radius.hi).clamp(1e-3, 1.0) as f32, rr.radius.hi)
+        }
+        _ => (1.0, v.model.globals.radius),
+    };
+    let rot = Rot::new(state.yaw, state.pitch);
+    let spin_omega = state.spin_omega.clamp(0.0, rotation::OMEGA_MAX as f32) as f64;
+    let spin = (spin_omega > 0.0).then(|| RocheStar::of_model(v.model, spin_omega, Some(state.gd_beta.value(v.model))));
+    if std::mem::take(&mut state.pending_surface_zoom) {
+        let base = scene.convective.last().filter(|z| z.1 > 0.999).map(|z| z.0).unwrap_or(0.95);
+        let depth = (1.0 - base).max(0.004);
+        state.zoom = (0.45 / depth).clamp(1.0, 400.0);
+        let target = face_point(0, 0.5 * (base + 1.0), std::f32::consts::FRAC_PI_4);
+        let q = rot.apply(roche_deform(spin_omega, target));
+        state.pan = -vec2(q[0], -q[1]) * base_px * state.zoom * size;
+    }
+    let scale_pt = base_px * state.zoom * size;
+    let origin = center + state.pan;
+
+    // Renderer for this model (rebuilt when the model or the core ball changes).
+    let key = (Arc::as_ptr(v.model) as usize, state.core_sphere);
+    let mut photo = state.photo.take().filter(|c| c.key == key);
+    let cache = photo.get_or_insert_with(|| PhotoCache {
+        key,
+        renderer: photoreal::Renderer::new(&star_data(v.model, scene)),
+        texture: None,
+        last: Vec::new(),
+    });
+
+    // Per-frame inputs: rotation tables, non-radial pattern, pulsation.
+    let spin_tables = spin.as_ref().map(|star| {
+        let n = 129;
+        let mut t = photoreal::Spin { x: Vec::new(), teff: Vec::new(), g_r: Vec::new(), g_t: Vec::new() };
+        for i in 0..n {
+            let theta = (i as f64 / (n - 1) as f64).acos();
+            let (gr, gt) = roche_gravity(spin_omega, theta);
+            t.x.push(star.x(theta) as f32);
+            t.teff.push(star.teff(theta) as f32);
+            t.g_r.push(gr as f32);
+            t.g_t.push(gt as f32);
+        }
+        t
+    });
+    let t = state.sim_time as f32;
+    let (n_theta, n_phi) = (49, 96);
+    let mode_grid: Option<Vec<f32>> = state.surface_mode.as_ref().map(|m| {
+        let phase = f64::from(TAU * t / PULSE_VIS_PERIOD);
+        let mut g = Vec::with_capacity(n_theta * n_phi);
+        for i in 0..n_theta {
+            let theta = std::f64::consts::PI * i as f64 / (n_theta - 1) as f64;
+            for j in 0..n_phi {
+                let phi = std::f64::consts::TAU * j as f64 / n_phi as f64;
+                g.push(stellar_core::nonradial::ylm_real(m.l, m.m, theta, phi, phase) as f32);
+            }
+        }
+        let peak = g.iter().fold(0.0f32, |a, &b| a.max(b.abs())).max(1e-6);
+        g.iter_mut().for_each(|x| *x /= peak);
+        g
+    });
+    let pulse = scene.pulsation.as_ref().filter(|_| state.pulsate);
+    let pulse_s = (TAU * t / PULSE_VIS_PERIOD).sin();
+    let amp = state.amplitude;
+
+    // Render size: a fraction of the physical pixels, lower while dragging.
+    let ppp = ui.ctx().pixels_per_point();
+    let q = state.quality.scale() * if resp.dragged() { 0.6 } else { 1.0 };
+    let w = ((rect.width() * ppp * q).round() as usize).clamp(8, 4096);
+    let h = ((rect.height() * ppp * q).round() as usize).clamp(8, 4096);
+    let (sx, sy) = (w as f32 / rect.width(), h as f32 / rect.height());
+    let params = photoreal::FrameParams {
+        width: w,
+        height: h,
+        rot: rot.0,
+        center_px: [(origin.x - rect.left()) * sx, (origin.y - rect.top()) * sy],
+        scale_px: scale_pt * sx,
+        time: t,
+        cut: state.cut_away,
+        pulse: pulse.map(|p| (p.xi.as_slice(), amp * pulse_s)),
+        teff_factor: if pulse.is_some() { (1.0 - 2.5 * amp * pulse_s).max(0.1).powf(0.25) } else { 1.0 },
+        spin: spin_tables.as_ref(),
+        mode: mode_grid.as_ref().map(|g| photoreal::ModePattern { values: g, n_theta, n_phi }),
+        exposure_ev: state.exposure_ev,
+        glow: if state.glow { 1.0 } else { 0.0 },
+        starfield: true,
+    };
+    let frame_key: Vec<u64> = [
+        w as f32,
+        h as f32,
+        state.yaw,
+        state.pitch,
+        state.zoom,
+        state.pan.x,
+        state.pan.y,
+        size,
+        t,
+        spin_omega as f32,
+        state.exposure_ev,
+        f32::from(u8::from(state.glow)),
+        f32::from(u8::from(state.cut_away)),
+        f32::from(u8::from(pulse.is_some())),
+        f32::from(u8::from(mode_grid.is_some())),
+        match state.gd_beta {
+            GdBeta::Auto => 0.0,
+            GdBeta::VonZeipel => 1.0,
+            GdBeta::Lucy => 2.0,
+        },
+    ]
+    .iter()
+    .map(|x| u64::from(x.to_bits()))
+    .collect();
+    if cache.texture.is_none() || cache.last != frame_key {
+        let mut buf = vec![0u8; w * h * 4];
+        cache.renderer.render(&params, &mut buf);
+        let image = egui::ColorImage::from_rgba_unmultiplied([w, h], &buf);
+        match &mut cache.texture {
+            Some(tex) => tex.set(image, egui::TextureOptions::LINEAR),
+            None => cache.texture = Some(ui.ctx().load_texture("star_realistic", image, egui::TextureOptions::LINEAR)),
+        }
+        cache.last = frame_key;
+    }
+    if let Some(tex) = &cache.texture {
+        painter.image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
+    if size < 0.995 {
+        painter.circle_stroke(origin, base_px * state.zoom, Stroke::new(1.0, Color32::from_white_alpha(60)));
+    }
+
+    // Legend: what is physical and what is illustrative.
+    let g = &v.model.globals;
+    let mut lines = vec![
+        "black-body colours (Planck × CIE 1931 → sRGB), auto exposure".to_owned(),
+        format!("limb darkening and reddening: grey atmosphere, Eddington–Barbier (T_eff = {:.0} K)", g.teff),
+    ];
+    if scene.envelope_convective {
+        let km = cache.renderer.granule_size_cm(*v.model.profile.r.last().unwrap_or(&1.0)) / 1e5;
+        lines.push(format!(
+            "granulation: cells of 8 H_P ≈ {} km (illustrative pattern; zoom in to resolve)",
+            fmt_value(km)
+        ));
+    }
+    if state.cut_away {
+        lines.push("cut faces: incandescence scale of ln T (hotter = brighter, bluer), not true brightness".into());
+        if !scene.convective.is_empty() {
+            lines.push("turbulent texture = convective zones, cells ≈ one mixing length α H_P".into());
+        }
+    }
+    if let Some(star) = &spin {
+        lines.push(format!(
+            "rotating ({}): ω = {:.2}, v_eq = {:.0} km/s, T_eff pole/equator = {:.0}/{:.0} K",
+            if structural.is_some() { "rotating model" } else { "display only" },
+            star.omega,
+            star.v_equator() / 1e5,
+            star.teff(0.0),
+            star.teff(std::f64::consts::FRAC_PI_2)
+        ));
+    }
+    if let Some(p) = &scene.pulsation {
+        lines.push(format!(
+            "{}: P = {}, shown as 1 cycle per {PULSE_VIS_PERIOD} s, amplitude exaggerated{}",
+            p.kind.label(),
+            crate::evolution::fmt_period(p.period_days),
+            if pulse.is_some() { "" } else { " (off)" }
+        ));
+    }
+    if size < 0.995 {
+        lines.push(format!(
+            "true size: R = {} R☉; faint outline = largest radius in run ({} R☉)",
+            fmt_value(g.radius),
+            fmt_value(r_max)
+        ));
+    }
+    draw_notes(&painter, rect, &lines, dark);
+
+    // Hover read-out.
+    if let Some(m) = resp.hover_pos()
+        && !resp.dragged()
+        && let Some(hit) = cache.renderer.pick(&params, (m.x - rect.left()) * sx, (m.y - rect.top()) * sy)
+    {
+        let kind = match hit.kind {
+            photoreal::HitKind::Surface => Kind::Surface,
+            photoreal::HitKind::Face(_) => Kind::Face,
+            photoreal::HitKind::Core => Kind::Core,
+        };
+        let text = hover_text(v.model, scene, spin.as_ref(), kind, hit.r, hit.p);
+        resp.on_hover_text_at_pointer(text);
+    }
+    state.photo = photo;
+
+    if state.animate || state.auto_rotate {
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Radial structure handed to the realistic renderer.
+fn star_data(model: &StarModel, scene: &Scene) -> photoreal::StarData {
+    let p = &model.profile;
+    photoreal::StarData {
+        rn: scene.rn.clone(),
+        t: p.t.clone(),
+        hp: p.hp.clone(),
+        convective: p.convective.clone(),
+        radius_cm: *p.r.last().unwrap_or(&1.0),
+        teff: model.globals.teff,
+        alpha_mlt: model.params.alpha_mlt,
+        r_core: scene.r_core as f64,
+        core_convective: scene.core_convective,
+        envelope_convective: scene.envelope_convective,
+    }
+}
+
+/// Small text lines at the bottom left, on a translucent backdrop.
+fn draw_notes(painter: &egui::Painter, rect: Rect, lines: &[String], dark: bool) {
+    let font = FontId::proportional(12.5);
+    let x = rect.left() + 14.0;
+    let width = lines.iter().map(|t| t.chars().count()).max().unwrap_or(0) as f32 * 6.3 + 16.0;
+    let height = lines.len() as f32 * 17.0 + 10.0;
+    let bottom = rect.bottom() - 12.0;
+    let backdrop = Rect::from_min_max(pos2(x - 6.0, bottom - height + 2.0), pos2(x + width, bottom + 6.0));
+    painter.rect_filled(backdrop, 6.0, panel_backdrop(dark));
+    let mut y = bottom;
+    for text in lines.iter().rev() {
+        painter.text(pos2(x, y), Align2::LEFT_BOTTOM, text, font.clone(), theme::secondary(dark));
+        y -= 17.0;
     }
 }
 
