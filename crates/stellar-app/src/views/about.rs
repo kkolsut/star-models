@@ -384,7 +384,8 @@ fn usage(ui: &mut Ui, dark: bool) {
         ui,
         "3D model:",
         "a cut-away sphere with animated radiative and convective energy transport. It can be coloured by hydrogen \
-         content to show the helium core, and pulsates when the star is in the instability strip.",
+         content to show the helium core, and pulsates when the star is in the instability strip. The Style switch \
+         chooses Schematic (this colour-coded view) or Realistic (a ray-traced picture, below).",
     );
     term(
         ui,
@@ -1901,6 +1902,32 @@ fn views(ui: &mut Ui, dark: bool) {
          The hover read-out is interpolated from the profile.",
     );
     sub(ui, "3D model");
+    bullet(
+        ui,
+        "Two styles. Schematic: colour-coded cut faces with animated photons and convection cells (below). \
+         Realistic: every pixel is ray-traced on the CPU against the same cut-away geometry (Roche shape when \
+         rotating, pulsation included).",
+    );
+    bullet(
+        ui,
+        "Realistic surface: Planck spectra integrated with the CIE 1931 colour-matching functions and converted to \
+         sRGB, exposed automatically on the disc centre and tone mapped like a photograph. Limb darkening and limb \
+         reddening follow from the grey atmosphere, T⁴(τ) = ¾ T_eff⁴ (τ + ⅔), seen down to τ ≈ μ (Eddington–Barbier), \
+         per colour channel. Rotating stars show gravity darkening; a chosen non-radial mode shows as a temperature pattern.",
+    );
+    bullet(
+        ui,
+        "Realistic granulation (convective envelopes): cells of 8 pressure scale heights at the photosphere, lanes a \
+         few percent cooler. Its scale follows the model (about 1000 km for the Sun, so it is resolved only when zoomed \
+         in; a red giant shows a few giant cells); the pattern itself is illustrative.",
+    );
+    bullet(
+        ui,
+        "Realistic cut faces: the gas glows on an incandescence scale of ln T, from a dim orange at the photosphere \
+         to white at the centre (hotter = brighter and bluer, not the true brightness, which would be blinding). \
+         Convective zones carry a turbulent pattern with cells about one mixing length α H_P across; radiative zones \
+         are smooth.",
+    );
     bullet(
         ui,
         "The sphere has the octant x, y, z > 0 removed. The three exposed quarter-discs are coloured by T or ρ from the radial profile.",
