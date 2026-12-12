@@ -130,7 +130,7 @@ pub fn solve_mode(
     let radius = r[n - 1];
     let problem = Lawe { m, r, p, rho, gamma1, mass, radius };
     let y0: Vec<f64> = (0..n).flat_map(|k| [guess_xi[k], guess_dp[k], guess_omega2]).collect();
-    let mut nr = HenyeyNewton::new(&problem, y0, NewtonOptions { max_iter: 60, tol: 1e-9 });
+    let mut nr = HenyeyNewton::new(&problem, y0, NewtonOptions::new(60, 1e-9));
     nr.run()?;
     let y = nr.into_solution();
     let xi: Vec<f64> = (0..n).map(|k| y[3 * k]).collect();

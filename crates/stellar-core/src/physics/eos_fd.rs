@@ -1,7 +1,9 @@
 //! Fermi–Dirac electron EOS with ideal ions and radiation (plan 6.2), with
 //! the ionisation equilibrium of H and He (6.3), the Pols-type
 //! pressure-ionisation term (6.4) and molecular hydrogen (6.5); and the
-//! Paczyński (1983) interpolation as a comparison model (6.5).
+//! Paczyński (1983) interpolation as a comparison model (6.5). The
+//! Fermi–Dirac integrals come from a table (plan 6.6,
+//! [`super::fermi_dirac_table`]), about 25× faster than the quadrature.
 //! Equations: `docs/physics/02-equation-of-state.md`.
 //!
 //! *Structure.* Every quantity is an explicit function of the electron
@@ -30,6 +32,7 @@
 
 use super::eos::{ConsistencyScan, derive_state};
 use super::fermi_dirac::{FdError, FdIntegrals, fermi_dirac};
+use super::fermi_dirac_table::fermi_dirac_fast;
 use super::{Eos, EosState};
 use crate::composition::Composition;
 use crate::constants::{A_RAD, C, EV, H_PLANCK, K_B, M_E, M_H, M_U};
@@ -67,7 +70,8 @@ pub struct ElectronGas {
 }
 
 pub fn electron_gas(eta: f64, theta: f64) -> Result<ElectronGas, FdError> {
-    let FdIntegrals { f, d_eta, d_theta } = fermi_dirac(eta, theta)?;
+    let integrals = if EXACT.with(|e| e.get()) { fermi_dirac(eta, theta)? } else { fermi_dirac_fast(eta, theta)? };
+    let FdIntegrals { f, d_eta, d_theta } = integrals;
     let kn = k_n();
     let mc2 = M_E * C * C;
     let t15 = theta.powf(1.5);
@@ -134,12 +138,24 @@ const MEMO_SIZE: usize = 8;
 type LastEta = Option<(u8, f64, f64, f64, f64, f64)>;
 
 thread_local! {
+    /// Use the quadrature instead of the table for the Fermi–Dirac integrals
+    /// (plan 6.6; for comparisons, see [`with_exact_integrals`]).
+    static EXACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Last converged η: the starting value of the next root search when the
     /// state is close (purely a speed-up; the result is converged to the same
     /// tolerance either way).
     static LAST_ETA: std::cell::Cell<LastEta> = const { std::cell::Cell::new(None) };
     /// The last few states (exact repeats of (P, T, X, Y, Z)).
     static MEMO: std::cell::RefCell<Vec<([u64; 7], EosState)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Run `f` with the Fermi–Dirac integrals from the quadrature instead of the
+/// table (plan 6.6) on this thread.
+pub fn with_exact_integrals<R>(f: impl FnOnce() -> R) -> R {
+    let old = EXACT.with(|e| e.replace(true));
+    let r = f();
+    EXACT.with(|e| e.set(old));
+    r
 }
 
 /// Fermi–Dirac EOS (see the module documentation).
@@ -151,6 +167,9 @@ pub struct FermiDiracEos {
     pub pressure_ionisation: bool,
     /// Molecular hydrogen (needs `ionisation`).
     pub molecules: bool,
+    /// Coulomb (non-ideal ion) corrections of the liquid one-component plasma
+    /// (plan P.2, [`super::coulomb`]).
+    pub coulomb: bool,
 }
 
 /// Everything at one (η, T).
@@ -198,13 +217,18 @@ fn pols_q(n: f64, t: f64, theta: f64, eta: f64, gas: &ElectronGas) -> PolsQ {
 impl FermiDiracEos {
     /// Fermi–Dirac electrons with full ionisation (plan 6.2).
     pub fn fully_ionised() -> Self {
-        Self { ionisation: false, pressure_ionisation: false, molecules: false }
+        Self { ionisation: false, pressure_ionisation: false, molecules: false, coulomb: false }
     }
 
     /// With the ionisation equilibrium (6.3), optionally pressure ionisation
     /// (6.4) and H₂ (6.5).
     pub fn ionising(pressure_ionisation: bool, molecules: bool) -> Self {
-        Self { ionisation: true, pressure_ionisation, molecules }
+        Self { ionisation: true, pressure_ionisation, molecules, coulomb: false }
+    }
+
+    /// With the Coulomb corrections (plan P.2).
+    pub fn with_coulomb(self) -> Self {
+        Self { coulomb: true, ..self }
     }
 
     /// The explicit map (η, ln T) → state.
@@ -277,13 +301,14 @@ impl FermiDiracEos {
             (0.0, 0.0)
         };
 
-        let p = n_heavy * kt + gas.p + p_rad + p_pi;
+        let (p_c, e_c) = if self.coulomb { super::coulomb::coulomb(rho, t, c) } else { (0.0, 0.0) };
+        let p = n_heavy * kt + gas.p + p_rad + p_pi + p_c;
         if !(p > 0.0) {
             return Err(FdError::OutOfDomain { eta, theta });
         }
         // Energy per volume; zero: neutral atoms (with ionisation) or fully
         // ionised gas (without).
-        let mut e = 1.5 * kt * n_heavy + gas.e + A_RAD * t.powi(4);
+        let mut e = 1.5 * kt * n_heavy + gas.e + A_RAD * t.powi(4) + e_c;
         if self.ionisation {
             e += CHI_H * EV * (n_hp + za * rho / M_U * x_pool)
                 + n_he * (CHI_HE1 * EV * x_he1 + (CHI_HE1 + CHI_HE2) * EV * x_he2);
@@ -375,7 +400,11 @@ impl FermiDiracEos {
     }
 
     fn flags(&self) -> u8 {
-        self.ionisation as u8 | (self.pressure_ionisation as u8) << 1 | (self.molecules as u8) << 2
+        self.ionisation as u8
+            | (self.pressure_ionisation as u8) << 1
+            | (self.molecules as u8) << 2
+            | (EXACT.with(|e| e.get()) as u8) << 3
+            | (self.coulomb as u8) << 4
     }
 
     /// Full state with derivatives at (P, T).
@@ -411,6 +440,9 @@ impl FermiDiracEos {
 
 impl Eos for FermiDiracEos {
     fn name(&self) -> &'static str {
+        if self.coulomb {
+            return "Fermi–Dirac electrons, H/He ionisation + Pols pressure ionisation + H₂ + Coulomb (OCP)";
+        }
         match (self.ionisation, self.pressure_ionisation, self.molecules) {
             (false, _, _) => "Fermi–Dirac electrons + ideal ions + radiation (fully ionised)",
             (true, false, false) => "Fermi–Dirac electrons, H/He ionisation (no pressure ionisation)",
@@ -648,11 +680,98 @@ mod tests {
             FermiDiracEos::ionising(false, false),
             FermiDiracEos::ionising(true, false),
             FermiDiracEos::ionising(true, true),
+            FermiDiracEos::ionising(true, true).with_coulomb(),
         ] {
             let s = stellar_scan(&eos, &c, 12);
             eprintln!("{}: {s:?}", eos.name());
             assert!(s.passed(), "{}: {s:?}", eos.name());
         }
+    }
+
+    /// Plan 6.6: the tabulated integrals change the EOS by far less than the
+    /// tolerance of the plan (10⁻⁵ in ρ, ∇_ad, Γ₁, c_P) over stellar states:
+    /// envelopes with ionisation and H₂, the solar interior, a degenerate
+    /// helium core.
+    #[test]
+    fn tabulated_integrals_match_the_quadrature() {
+        let eos = FermiDiracEos::ionising(true, true);
+        let (c, he) = (sun(), Composition::new(0.0, 0.02, 0.7).unwrap());
+        let mut worst = [0.0f64; 4];
+        let mut n = 0;
+        for i in 0..=40 {
+            let lt = 3.5 + 0.12 * i as f64;
+            for j in 0..=12 {
+                // ln ρ roughly from the stellar (ρ, T) track, ±3 dex.
+                let lr = -9.0 + 2.4 * (lt - 3.5) + 0.5 * (j as f64 - 6.0);
+                let t = 10f64.powf(lt);
+                let comp = if lt > 7.2 && j > 6 { he } else { c };
+                let rho = 10f64.powf(lr);
+                let p = n_e_pressure(&eos, rho, t, &comp);
+                let Some(p) = p else { continue };
+                let (Ok(a), Ok(b)) = (with_exact_integrals(|| eos.state(p, t, &comp)), eos.state(p, t, &comp)) else {
+                    continue;
+                };
+                n += 1;
+                for (w, (x, y)) in
+                    worst.iter_mut().zip([(a.rho, b.rho), (a.nabla_ad, b.nabla_ad), (a.gamma1, b.gamma1), (a.cp, b.cp)])
+                {
+                    *w = w.max((x / y - 1.0).abs());
+                }
+            }
+        }
+        eprintln!(
+            "{n} states: largest relative difference ρ {:.1e}, ∇_ad {:.1e}, Γ₁ {:.1e}, c_P {:.1e}",
+            worst[0], worst[1], worst[2], worst[3]
+        );
+        assert!(n > 300);
+        assert!(worst.iter().all(|w| *w < 1e-5), "{worst:?}");
+    }
+
+    /// Plan P.2: size of the Coulomb correction. At the solar centre the
+    /// density at given (P, T) rises by about 1% (the literature size of the
+    /// term); in a degenerate helium core near the tip of the red-giant branch
+    /// (ρ ≈ 10⁶ g cm⁻³, T ≈ 8×10⁷ K, Γ_He ≈ 0.7) the ions are softened but the
+    /// electrons dominate the pressure, so ρ changes by a few 10⁻³.
+    #[test]
+    fn coulomb_corrections() {
+        let base = FermiDiracEos::ionising(true, true);
+        let coul = base.with_coulomb();
+        let c = sun();
+        let he = Composition::new(0.0, 0.02, 0.7).unwrap();
+        let p_sun = n_e_pressure(&base, 150.0, 1.57e7, &Composition::new(0.34, 0.02, 0.7).unwrap()).unwrap();
+        let x34 = Composition::new(0.34, 0.02, 0.7).unwrap();
+        let (a, b) = (base.state(p_sun, 1.57e7, &x34).unwrap(), coul.state(p_sun, 1.57e7, &x34).unwrap());
+        let d_sun = b.rho / a.rho - 1.0;
+        let p_core = n_e_pressure(&base, 1e6, 8e7, &he).unwrap();
+        let (a2, b2) = (base.state(p_core, 8e7, &he).unwrap(), coul.state(p_core, 8e7, &he).unwrap());
+        let d_core = b2.rho / a2.rho - 1.0;
+        let g = super::super::coulomb::max_gamma(1e6, 8e7, &he);
+        eprintln!(
+            "Coulomb: Δρ/ρ = {d_sun:.2e} at the solar centre, {d_core:.2e} in a helium core (Γ_max = {g:.2}); ∇_ad {:.4} → {:.4}",
+            a2.nabla_ad, b2.nabla_ad
+        );
+        assert!(d_sun > 2e-3 && d_sun < 2e-2, "{d_sun}");
+        assert!(d_core > 0.0 && d_core < 2e-2, "{d_core}");
+        // Off where H and He ionise: the envelope is unchanged.
+        let p_env = n_e_pressure(&base, 1e-7, 1e4, &c).unwrap();
+        let (r0, r1) = (base.state(p_env, 1e4, &c).unwrap().rho, coul.state(p_env, 1e4, &c).unwrap().rho);
+        assert!((r1 / r0 - 1.0).abs() < 1e-10, "{r0} vs {r1}");
+    }
+
+    /// Pressure of the state with density ≈ ρ (ideal-gas estimate, then one
+    /// correction through the EOS); `None` below the radiation pressure.
+    fn n_e_pressure(eos: &FermiDiracEos, rho: f64, t: f64, c: &Composition) -> Option<f64> {
+        let mut p = ideal_rho_inverse(rho, t, c);
+        for _ in 0..3 {
+            let s = eos.state(p, t, c).ok()?;
+            p *= (rho / s.rho).powf(0.8);
+        }
+        Some(p)
+    }
+
+    fn ideal_rho_inverse(rho: f64, t: f64, c: &Composition) -> f64 {
+        let mu = 1.0 / (c.ions_per_mu() + c.electrons_per_mu());
+        rho * K_B * t / (mu * M_U) + A_RAD * t.powi(4) / 3.0
     }
 
     /// Plan 6.3: Saha limit, full ionisation at high T, ∇_ad minimum in the

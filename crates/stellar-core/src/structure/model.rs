@@ -575,6 +575,13 @@ pub enum Phase {
     RedGiant,
     /// Helium burning in the core.
     CoreHelium,
+    /// Helium ignited in a degenerate core (η_c > 1, L_He ≥ 10 L☉) until the
+    /// centre burns quiescently (plan P.8; followed with plan P.10).
+    HeliumFlash,
+    /// Core helium exhausted, helium-shell burning: early AGB (plan P.8).
+    EarlyAgb,
+    /// After the first helium-shell flash (thermal pulse) on the AGB (plan P.8).
+    ThermallyPulsingAgb,
 }
 
 impl Phase {
@@ -586,6 +593,9 @@ impl Phase {
             Phase::ShellHydrogen => "H-shell burning (subgiant / Hertzsprung gap)",
             Phase::RedGiant => "red giant (H-shell burning)",
             Phase::CoreHelium => "core He burning",
+            Phase::HeliumFlash => "helium flash (degenerate ignition)",
+            Phase::EarlyAgb => "early AGB (He-shell burning)",
+            Phase::ThermallyPulsingAgb => "thermally pulsing AGB",
         }
     }
 }
@@ -612,6 +622,21 @@ pub struct Globals {
     /// Mass fraction of the hydrogen-exhausted core (X < 10⁻³), 0 on the main sequence.
     #[serde(default)]
     pub he_core_q: f64,
+    /// Mass fraction of the helium-exhausted core (X < 10⁻³ and Y < 10⁻³, the
+    /// C/O core; plan P.8), 0 before the end of core helium burning.
+    #[serde(default)]
+    pub co_core_q: f64,
+    /// Helium-burning luminosity ∫(ε_3α + ε_Cα) dm [L☉] (plan P.8).
+    #[serde(default)]
+    pub l_he_lsun: f64,
+    /// Hydrogen-burning luminosity ∫(ε_pp + ε_CNO) dm [L☉] (plan P.8).
+    #[serde(default)]
+    pub l_h_lsun: f64,
+    /// Largest neglected acceleration relative to gravity, max |r̈| r²/(G m),
+    /// estimated at fixed m from this and the two previous models of an
+    /// evolution run (plan P.10; 0 until three models exist).
+    #[serde(default)]
+    pub accel_ratio: f64,
     /// Mean density 3M / (4πR³) [g cm⁻³].
     #[serde(default)]
     pub mean_density: f64,
@@ -842,6 +867,11 @@ pub struct StarModel {
     /// [`crate::EvolutionOptions::overtones`]); `None` where not found.
     #[serde(default)]
     pub overtones: Vec<Option<crate::pulsation::RadialMode>>,
+    /// Last point of the convective core as extended by predictive mixing
+    /// (plan P.9), set by the evolution step before the composition step;
+    /// `None`: the point-wise criterion alone.
+    #[serde(skip)]
+    pub mix_core_end: Option<usize>,
 }
 
 impl StarModel {
@@ -1015,6 +1045,9 @@ pub(crate) fn build_model(
 
     // Hydrogen-exhausted core: contiguous points from the centre with X < 10⁻³.
     let he_core_q = pr.x.iter().zip(&pr.q).take_while(|(x, _)| **x < 1e-3).last().map(|(_, q)| *q).unwrap_or(0.0);
+    // Helium-exhausted (C/O) core: contiguous points from the centre with X, Y < 10⁻³.
+    let co_core_q =
+        (0..pr.len()).take_while(|&k| pr.x[k] < 1e-3 && pr.y[k] < 1e-3).last().map(|k| pr.q[k]).unwrap_or(0.0);
     let mean_density = mass / (FOUR_PI / 3.0 * radius.powi(3));
     let g_surf = G * mass / (radius * radius);
     let g_sun = G * M_SUN / (R_SUN * R_SUN);
@@ -1028,6 +1061,10 @@ pub(crate) fn build_model(
         c_c: pr.x_c[0],
         o_c: pr.x_o[0],
         he_core_q,
+        co_core_q,
+        l_he_lsun: (e_3a + e_ca) / L_SUN,
+        l_h_lsun: (e_pp + e_cno) / L_SUN,
+        accel_ratio: 0.0,
         mean_density,
         nu_max_uhz: 3090.0 * (g_surf / g_sun) * (teff / TEFF_SUN).powf(-0.5),
         delta_nu_uhz: 135.1 * (mean_density / rho_sun).sqrt(),
@@ -1089,6 +1126,7 @@ pub(crate) fn build_model(
         l_scale: problem.l_scale,
         pulsation: None,
         overtones: Vec::new(),
+        mix_core_end: None,
     }
 }
 

@@ -50,11 +50,35 @@ pub struct RemeshOptions {
     pub max_depth: u32,
     /// Largest number of points inserted, as a multiple of the base points.
     pub max_extra: f64,
+    /// Largest change of Y across an interval (helium-burning shell, edge of
+    /// the C/O core; plan P.3). ∞: not used (the default).
+    pub dy: f64,
+    /// Largest change of ln ρ across an interval (core–envelope transition of
+    /// a giant; plan P.3). ∞: not used (the default).
+    pub dlnrho: f64,
 }
 
 impl Default for RemeshOptions {
     fn default() -> Self {
-        Self { dlnp: 0.1, dlnt: 0.05, dx: 0.05, dl: 0.02, max_depth: 8, max_extra: 1.0 }
+        Self {
+            dlnp: 0.1,
+            dlnt: 0.05,
+            dx: 0.05,
+            dl: 0.02,
+            max_depth: 8,
+            max_extra: 1.0,
+            dy: f64::INFINITY,
+            dlnrho: f64::INFINITY,
+        }
+    }
+}
+
+impl RemeshOptions {
+    /// Criteria for evolved stars (plan P.3): the defaults plus ΔY ≤ 0.05 and
+    /// Δ ln ρ ≤ 0.2 per interval, up to 12 bisections of a base interval and up
+    /// to three times the base points added.
+    pub fn evolved() -> Self {
+        Self { dy: 0.05, dlnrho: 0.2, max_depth: 12, max_extra: 3.0, ..Self::default() }
     }
 }
 
@@ -66,7 +90,12 @@ struct Fields {
     x: Vec<f64>,
     /// Cumulative nuclear luminosity ∫₀^m ε_nuc dm / L_nuc (0 to 1).
     l_nuc: Vec<f64>,
+    y: Vec<f64>,
+    ln_rho: Vec<f64>,
 }
+
+/// Number of quantities the criteria look at.
+const NQ: usize = 6;
 
 impl Fields {
     fn from_model(model: &StarModel) -> Self {
@@ -85,16 +114,18 @@ impl Fields {
             ln_t: p.t.iter().map(|v| v.ln()).collect(),
             x: p.x.clone(),
             l_nuc,
+            y: p.y.clone(),
+            ln_rho: p.rho.iter().map(|v| v.ln()).collect(),
         }
     }
 
-    /// (ln P, ln T, X, L_nuc) at q, linear in q between the old points.
-    fn at(&self, q: f64) -> [f64; 4] {
+    /// (ln P, ln T, X, L_nuc, Y, ln ρ) at q, linear in q between the old points.
+    fn at(&self, q: f64) -> [f64; NQ] {
         let n = self.q.len();
         let i = self.q.partition_point(|&v| v < q).clamp(1, n - 1);
         let w = ((q - self.q[i - 1]) / (self.q[i] - self.q[i - 1])).clamp(0.0, 1.0);
         let l = |v: &[f64]| v[i - 1] + w * (v[i] - v[i - 1]);
-        [l(&self.ln_p), l(&self.ln_t), l(&self.x), l(&self.l_nuc)]
+        [l(&self.ln_p), l(&self.ln_t), l(&self.x), l(&self.l_nuc), l(&self.y), l(&self.ln_rho)]
     }
 }
 
@@ -102,8 +133,8 @@ impl Fields {
 struct Interval {
     lo: f64,
     hi: f64,
-    v_lo: [f64; 4],
-    v_hi: [f64; 4],
+    v_lo: [f64; NQ],
+    v_hi: [f64; NQ],
     depth: u32,
     excess: f64,
 }
@@ -126,9 +157,10 @@ impl Ord for Interval {
 }
 
 /// Largest ratio of a change across an interval to its limit.
-fn excess(a: &[f64; 4], b: &[f64; 4], o: &RemeshOptions) -> f64 {
-    let lim = [o.dlnp, o.dlnt, o.dx, o.dl];
-    (0..4).map(|i| (b[i] - a[i]).abs() / lim[i]).fold(0.0, f64::max)
+fn excess(a: &[f64; NQ], b: &[f64; NQ], o: &RemeshOptions) -> f64 {
+    let lim = [o.dlnp, o.dlnt, o.dx, o.dl, o.dy, o.dlnrho];
+    // An infinite limit gives 0 (a criterion that is off).
+    (0..NQ).map(|i| (b[i] - a[i]).abs() / lim[i]).fold(0.0, f64::max)
 }
 
 /// The mesh for the next step: `base` with the intervals that the previous
@@ -139,7 +171,7 @@ pub fn refine_mesh(model: &StarModel, base: &[f64], opts: &RemeshOptions) -> Vec
     let budget = (opts.max_extra * base.len() as f64) as usize;
     let mut heap = BinaryHeap::new();
     let mut done: Vec<(f64, f64)> = Vec::with_capacity(base.len() + budget);
-    let vals: Vec<[f64; 4]> = base.iter().map(|&q| f.at(q)).collect();
+    let vals: Vec<[f64; NQ]> = base.iter().map(|&q| f.at(q)).collect();
     for k in 0..base.len() - 1 {
         let e = excess(&vals[k], &vals[k + 1], opts);
         let iv = Interval { lo: base[k], hi: base[k + 1], v_lo: vals[k], v_hi: vals[k + 1], depth: 0, excess: e };

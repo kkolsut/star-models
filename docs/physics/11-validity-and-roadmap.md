@@ -311,22 +311,30 @@ composition term of $`\varepsilon_{\mathrm{grav}}`$, network, giant atmospheres,
 boundaries), follows the helium flash and later phases (P.10–P.12, P.16), and validates each phase
 against a reference set (P.13) before the wording here changes (P.18).
 
-*Targets* (reference values, to be read from the sources in P.13; quoted from memory **[check source]**):
+*Reference set (P.13).* MIST tracks were the first choice, but the MIST server (mist.science) does not
+accept connections from the build machine (2026-12-12), and MESA was not set up. The reference used
+is therefore the SSE fitting formulae of Hurley, Pols & Tout (2000) to the Eggleton-code tracks of
+Pols et al. (1998) (X = 0.70, Z = 0.02, overshooting δ_ov = 0.12), the same grid as the ZAMS and
+main-sequence validation of plan 7.9, evaluated with the authors' own Fortran routines
+(`tools/sse_reference`; values read from the code, not from memory). At Z = 0.02:
 
-| 1 M☉, near solar metallicity | Value |
-|---|---|
-| Helium-core mass at the tip | ≈ 0.47–0.48 M☉ (Bildsten et al. 2012; MIST) |
-| log L at the tip | ≈ 3.4 |
-| log L of the red-giant bump | ≈ 1.5 |
-| Zero-age horizontal branch / clump | ≈ 30–50 L☉ |
-| Core-helium-burning lifetime | ≈ 100–130 Myr |
-| Duration of the flash phase | ≈ 1–2 Myr |
+| M [M☉] | t_MS [Myr] | t_He [Myr] | L at He ignition [L☉] | L_ZAHB (≤ 2 M☉) / L at start of CHeB [L☉] | M_c at He ignition [M☉] | M_c at base of AGB [M☉] |
+|---|---|---|---|---|---|---|
+| 0.8 | 26518 | 132.0 | 2775 | 52.3 | 0.4774 | 0.512 |
+| 1.0 | 11003 | 131.5 | 2752 | 58.0 | 0.4767 | 0.512 |
+| 1.5 | 2729 | 131.6 | 2693 | 65.0 | 0.4750 | 0.518 |
+| 2.0 | 1164 | 292.9 | 244 | 40.0 | 0.3185 | 0.539 |
+| 2.5 | 619 | 166.2 | 388 | 70.0 | 0.3732 | 0.589 |
+| 3.0 | 378 | 91.2 | 631 | 129.9 | 0.4506 | 0.671 |
+| 5.0 | 104 | 15.43 | 3131 | 1145 | 0.8636 | 1.189 |
+| 10 | 24.3 | 2.757 | 25126 | 14488 | 2.196 | 2.912 |
+| 15 | 12.6 | 1.382 | 69862 | 81305 | 3.797 | 4.940 |
 
-| Other masses | Value |
-|---|---|
-| 2 M☉, core helium burning | non-degenerate ignition (above the transition mass, about 2 M☉ at solar Z) |
-| 5 M☉ | blue loop through the Cepheid strip; core helium burning ≈ 10–20% of the main-sequence time |
-| 15 M☉ | red supergiant; helium-core mass at carbon ignition ≈ 4–5 M☉ (depends on overshoot and winds) |
+The fits include overshooting, which this code has off by default; for 2–5 M☉ the comparison is
+therefore with the overshoot options of stage 6 or reported with that caveat. The SSE helium-flash
+mass is 1.995 M☉ at Z = 0.02. Values still quoted from memory: the duration and sub-flash structure
+of the flash (Bildsten et al. 2012) and the red-giant-bump luminosity (not in the SSE fits)
+**[check source]**.
 
 *Order:* P.13 in parallel from the start; 6.6 → P.1 → {P.3, P.4, P.5} → 5.V → P.2 → P.6 → P.7 →
 P.8 → P.9 → P.10 → P.11 → {P.12, P.14, P.15} → P.16 → P.17 → P.18.

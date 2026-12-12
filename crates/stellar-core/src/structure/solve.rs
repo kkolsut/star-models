@@ -40,8 +40,8 @@ pub trait SolveControl {
 pub struct NoControl;
 impl SolveControl for NoControl {}
 
-const COLD_START: NewtonOptions = NewtonOptions { max_iter: 250, tol: 1e-8 };
-const WARM_START: NewtonOptions = NewtonOptions { max_iter: 60, tol: 1e-8 };
+const COLD_START: NewtonOptions = NewtonOptions::new(250, 1e-8);
+const WARM_START: NewtonOptions = NewtonOptions::new(60, 1e-8);
 /// Largest residual of any discretised equation accepted in a converged model.
 const MAX_RESIDUAL: f64 = 1e-6;
 /// Smallest continuation step (as a fraction of the full path).
@@ -275,6 +275,10 @@ fn run_newton(
     opts: NewtonOptions,
     ctl: &mut dyn SolveControl,
 ) -> Result<StarModel, SolveError> {
+    // Modified Newton for the expensive Fermi–Dirac physics (plan P.1); the
+    // analytic physics keeps a fresh Jacobian every iteration.
+    let opts =
+        NewtonOptions { reuse_jacobian: opts.reuse_jacobian || problem.physics.eos.degenerate_electrons(), ..opts };
     let mut nr = HenyeyNewton::new(problem, y0, opts);
     loop {
         if ctl.cancelled() {

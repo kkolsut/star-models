@@ -35,7 +35,7 @@ fn zams(mass: f64, n: usize, q0: f64, physics: &Physics) -> StarModel {
     let comp = params.composition().unwrap();
     let q = make_mesh_from(n, q0);
     let guess = polytrope_guess(physics, mass, &comp, &q, params.alpha_mlt);
-    newton(&params, physics, &q, guess.y, guess.l_scale, NewtonOptions { max_iter: 250, tol: 1e-8 }, &mut NoControl)
+    newton(&params, physics, &q, guess.y, guess.l_scale, NewtonOptions::new(250, 1e-8), &mut NoControl)
         .unwrap_or_else(|e| panic!("M = {mass}, N = {n}, q0 = {q0:e}: {e}"))
 }
 

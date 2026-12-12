@@ -98,7 +98,8 @@ struct Args {
     #[arg(long)]
     evolve: bool,
     /// Stop condition for --evolve: tams (end of main sequence), age (needs --max-age), max (as far as
-    /// possible) or zams (arrival on the ZAMS, with --pre-ms)
+    /// possible), zams (arrival on the ZAMS, with --pre-ms), he-end (end of core helium burning), tp (first
+    /// thermal pulse) or c-ign (carbon ignition)
     #[arg(long, default_value = "tams")]
     until: String,
     /// Start --evolve on the pre-main sequence: a contracting, fully convective n = 1.5 polytrope with
@@ -111,9 +112,23 @@ struct Args {
     /// Mass loss for --evolve: de Jager et al. (1988) above 8000 K, Reimers below (off by default)
     #[arg(long)]
     wind: bool,
+    /// Evolved-star wind for --evolve instead of --wind (plans P.12, P.16): Vink et al. (2001) or Nugis & Lamers
+    /// (2000) above 11 000 K, Reimers or (on the AGB) Blöcker (1995) below 10 000 K
+    #[arg(long)]
+    wind_evolved: bool,
+    /// Blöcker η_B of the AGB wind (with --wind-evolved); a choice, 0.02–0.1 is used in published runs
+    #[arg(long, default_value_t = 0.05)]
+    blocker_eta: f64,
     /// Keep the base mesh during --evolve (no refinement of burning shells and composition steps)
     #[arg(long)]
     no_remesh: bool,
+    /// Options for runs past the main sequence (plans P.3–P.5, P.10): remeshing for evolved stars, energy form of
+    /// ε_grav, time-step limits on L_He, core mass and η_c, the helium flash followed instead of stopping there
+    #[arg(long)]
+    post_ms: bool,
+    /// Energy form of ε_grav for --evolve (−du/dt − P d(1/ρ)/dt, includes the composition term; plan P.5)
+    #[arg(long)]
+    eps_grav_energy: bool,
     /// Factor applied to the wind rates (with --wind)
     #[arg(long, default_value_t = 1.0)]
     wind_efficiency: f64,
@@ -630,18 +645,29 @@ fn evolve(args: &Args, base: &StarParams, physics: &Physics, ctl: &mut Printer) 
         "max" => StopCondition::AsFarAsPossible,
         "zams" if args.pre_ms => StopCondition::Zams,
         "zams" => bail!("--until zams needs --pre-ms"),
-        other => bail!("unknown --until {other} (use tams, age, max or zams)"),
+        "he-end" => StopCondition::EndOfCoreHelium,
+        "tp" => StopCondition::FirstThermalPulse,
+        "c-ign" => StopCondition::CarbonIgnition,
+        other => bail!("unknown --until {other} (use tams, age, max, zams, he-end, tp or c-ign)"),
     };
-    let wind = if args.wind {
+    let wind = if args.wind_evolved {
+        stellar_core::Wind::Evolved {
+            efficiency: args.wind_efficiency,
+            reimers_eta: args.reimers_eta,
+            blocker_eta: args.blocker_eta,
+        }
+    } else if args.wind {
         stellar_core::Wind::Standard { efficiency: args.wind_efficiency, reimers_eta: args.reimers_eta }
     } else {
         stellar_core::Wind::Off
     };
     wind.validate().map_err(anyhow::Error::msg)?;
-    let mut opts = EvolutionOptions { stop, wind, overtones: args.overtones, ..Default::default() };
+    let base_opts = if args.post_ms { EvolutionOptions::post_main_sequence(stop) } else { EvolutionOptions::default() };
+    let mut opts = EvolutionOptions { stop, wind, overtones: args.overtones, ..base_opts };
     if args.no_remesh {
         opts.remesh = None;
     }
+    opts.eps_grav_energy |= args.eps_grav_energy;
     if let (Some(a), false) = (args.max_age, matches!(stop, StopCondition::Age(_))) {
         opts.max_age_yr = a * 1e9;
     }

@@ -558,8 +558,8 @@ fn parameters(ui: &mut Ui, dark: bool, pr: &StarParams) {
         ui,
         dark,
         "Equation of state  (Physics)",
-        "default ideal · ideal / degenerate / ionisation / full / Paczyński",
-        "ideal: fully ionised ideal gas + radiation. degenerate: Fermi–Dirac electrons, fully ionised. ionisation: + H and He ionisation equilibrium (no pressure ionisation: comparison only). full: + pressure ionisation (Pols et al. 1995) and H₂, the version for cool and low-mass stars. Paczyński: interpolation formula, comparison only. The Fermi–Dirac EOSs are much slower (see Microphysics). CLI --eos.",
+        "default ideal · ideal / degenerate / ionisation / full / full + Coulomb / Paczyński",
+        "ideal: fully ionised ideal gas + radiation. degenerate: Fermi–Dirac electrons, fully ionised. ionisation: + H and He ionisation equilibrium (no pressure ionisation: comparison only). full: + pressure ionisation (Pols et al. 1995) and H₂, the version for cool and low-mass stars. full + Coulomb: + the Coulomb free energy of the ions (Potekhin & Chabrier 2000; plan P.2). Paczyński: interpolation formula, comparison only. The Fermi–Dirac EOSs are much slower (see Microphysics). CLI --eos.",
     );
     param(
         ui,
@@ -934,7 +934,7 @@ fn microphysics(ui: &mut Ui, dark: bool) {
     );
     p(
         ui,
-        "Not included: Coulomb corrections, electron–positron pairs, excited atomic states. The Fermi–Dirac EOSs are about 10⁴ times slower than the ideal gas: a model takes seconds to minutes instead of a fraction of a second. Without pressure ionisation, ideal ionisation equilibrium recombines hydrogen in dense interiors (a quarter of it at the centre of the Sun), so \"ionisation\" is for comparison; \"full\" is the version for models. With a Fermi–Dirac EOS, \"as far as possible\" runs stop once the core becomes degenerate (η_c > 1).",
+        "Not included: electron–positron pairs, excited atomic states; Coulomb corrections only in \"full + Coulomb\" (liquid one-component plasma of Potekhin & Chabrier 2000, switched on above log T = 5.5–6.5). The Fermi–Dirac integrals come from a table (plan 6.6); the Fermi–Dirac EOSs are still several hundred times slower than the ideal gas: a model takes seconds to tens of seconds instead of a fraction of a second. Without pressure ionisation, ideal ionisation equilibrium recombines hydrogen in dense interiors (a quarter of it at the centre of the Sun), so \"ionisation\" is for comparison; \"full\" is the version for models. With a Fermi–Dirac EOS, \"as far as possible\" runs stop once the core becomes degenerate (η_c > 1).",
     );
 
     sub(ui, "Opacity: analytic Rosseland mean (CGS)");
@@ -1507,6 +1507,23 @@ fn evolution(ui: &mut Ui, dark: bool) {
     );
     term(ui, "Red giant:", "shell burning, radius above 5 × the ZAMS radius and T_eff below 5000 K.");
     term(ui, "Core helium burning:", "triple-α supplies more than 10% of the nuclear energy.");
+    term(
+        ui,
+        "Helium flash:",
+        "helium ignited in a degenerate core, η_c > 1 and L_He ≥ 10 L☉ (followed only with the post-main-sequence \
+         options).",
+    );
+    term(
+        ui,
+        "Early AGB:",
+        "central hydrogen and helium exhausted (X_c, Y_c < 10⁻³), a carbon–oxygen core, helium burning in a shell.",
+    );
+    term(
+        ui,
+        "Thermally pulsing AGB:",
+        "from the first helium-shell flash on the early AGB (L_He above 10× its minimum since the start of the early \
+         AGB and above the hydrogen-burning luminosity).",
+    );
     sub(ui, "Stop conditions");
     term(ui, "ZAMS:", "(pre-main-sequence runs) the model is labelled zero-age main sequence.");
     term(ui, "End of main sequence:", "central hydrogen below 10⁻³.");
@@ -1514,11 +1531,14 @@ fn evolution(ui: &mut Ui, dark: bool) {
     term(
         ui,
         "As far as possible:",
-        "until T_eff drops below 2600 K (outside the range of the analytic opacities), T_c exceeds 3 × 10⁸ K, \
-         or the solver cannot continue even with tiny steps. Results after the main sequence are qualitative only \
-         (see \"Accuracy & limitations\").",
+        "until the solver cannot continue even with tiny steps; with the analytic physics also when T_eff drops below \
+         2600 K (outside the range of the analytic opacities) or T_c exceeds 3 × 10⁸ K; with the red-giant physics at \
+         helium ignition in a degenerate core (unless the post-main-sequence options follow the flash) or at carbon \
+         ignition (T_c ≥ 6 × 10⁸ K). Results after the main sequence are qualitative with the analytic physics (see \
+         \"Accuracy & limitations\").",
     );
-    term(ui, "Safety limits (always):", "3000 steps and an age of 30 Gyr.");
+    term(ui, "End of core helium burning:", "central helium below 10⁻³ with a carbon–oxygen core.");
+    term(ui, "Safety limits (always):", "3000 steps (20000 with the post-main-sequence options) and an age of 30 Gyr.");
     sub(ui, "Checks");
     p(
         ui,

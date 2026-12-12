@@ -294,7 +294,10 @@ impl RunSpec {
             "max" => StopCondition::AsFarAsPossible,
             "zams" if self.pre_ms => StopCondition::Zams,
             "zams" => return Err("until = zams needs pre_ms".into()),
-            other => return Err(format!("unknown until = {other} (use tams, age, max or zams)")),
+            "he-end" => StopCondition::EndOfCoreHelium,
+            "tp" => StopCondition::FirstThermalPulse,
+            "c-ign" => StopCondition::CarbonIgnition,
+            other => return Err(format!("unknown until = {other} (use tams, age, max, zams, he-end, tp or c-ign)")),
         };
         let wind = if self.wind {
             Wind::Standard { efficiency: self.wind_efficiency, reimers_eta: self.reimers_eta }

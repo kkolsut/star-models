@@ -6,9 +6,11 @@
 
 pub mod atmosphere;
 pub mod convection;
+pub mod coulomb;
 pub mod eos;
 pub mod eos_fd;
 pub mod fermi_dirac;
+pub mod fermi_dirac_table;
 pub mod interp;
 pub mod mass_loss;
 pub mod neutrino;

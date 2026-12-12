@@ -691,6 +691,31 @@ P.18 decides; each task that changes a run quotes the run's cost (minutes per mo
 machine) next to its numbers; reference values quoted from memory in `physics/` stay
 **[check source]** until P.13 reads them.
 
+*Status (2026-12-12, branch `agent/after-main-plan`).* Nothing changes default results (the regression
+tests pass unchanged). Measured numbers: `physics/02`, `05`, `07`, `10`, `11` and
+[`docs/measurements/post-ms-validation.md`](measurements/post-ms-validation.md).
+
+| Task | State |
+|---|---|
+| 6.6 | **done**, differently from the decision above: the Fermi–Dirac *integrals* are tabulated (bicubic Hermite with exact node derivatives in (asinh(η/2), ln ϑ), rows built on demand); everything built on them is unchanged. F_k to 4.8×10⁻⁸, EOS ρ to 8×10⁻⁹, c_P to 3×10⁻⁶; EOS 880 → ~125 µs per call |
+| P.1 | **done** in part: microphysics memo and modified Newton (LU reuse) for the Fermi–Dirac physics; one evolution step with the red-giant physics 34 s → 3.1 s CPU. The coloured Jacobian was not done (no gain: the Jacobian is already local); the 30-minute target for a 1 M☉ run to the tip is not met on the build machine (see 5.V) |
+| P.2 | **done** as the EOS choice *full + Coulomb*; source compared (Potekhin & Chabrier 2000, eq. 16, Table I) |
+| P.3 | **done** in part: criteria on Y and ln ρ, `RemeshOptions::evolved()`; convergence study at the bump, tip, clump, first pulse not run |
+| P.4 | **done** in part: limits on ln L_He, core mass, η_c, smaller minimum step; time-step study on the RGB not run |
+| P.5 | **done** (option; on in the post-MS options): residual 4.4×10⁻⁴ → 1.8×10⁻⁶, first order |
+| P.6 | **not done**: the network touches the composition shared by EOS, opacity, rates, mixing, remeshing and outputs; left for a separate branch |
+| P.7 | **not done** (the integrated grey atmosphere with tables, option (a), exists; the comparison was not run) |
+| P.8 | **done**: C/O-core mass, L_H, L_He; phases helium flash, early AGB, TP-AGB; stops he-end, tp, c-ign; safety stops only for the analytic physics. Red-giant bump not labelled |
+| P.9 | **done** in part: predictive mixing (instant mixing only); boundary interpolation, breathing-pulse suppression and diffusion version not done; not yet measured on a clump |
+| P.10 | **in progress**: the flash is followed when `FlashTreatment::Follow` (post-MS options); see the 5.V run below; the ZAHB fallback and the acceleration check are not done |
+| P.11 | **open**: the analytic helium star fails to converge at Y_c = 6×10⁻³ (measured); full-physics runs below |
+| P.12 | **done** in part: Vink et al. (2001) and Nugis & Lamers winds (`Wind::Evolved`, transcribed from MESA); carbon-ignition stop; no 15 M☉ validation run yet |
+| P.13 | **done** with the SSE fits instead of MIST (mist.science unreachable from the build machine); MESA not set up |
+| P.14, P.15, P.17 | **not done** |
+| P.16 | **done** in part: Blöcker AGB wind and first-pulse detection; no AGB run; Vassiliadis & Wood not coded |
+| P.18 | **done** in part: post-MS options preset (`EvolutionOptions::post_main_sequence`, CLI `--post-ms`, app checkbox); the default stays unchanged, no regression pins for post-MS runs, wording "qualitative" kept until runs pass |
+| 5.V | **running**: see [`docs/measurements/post-ms-validation.md`](measurements/post-ms-validation.md) |
+
 ### Group A: cost and numerics (first; nothing later can be validated without them)
 
 | Task | Page | Content | Needs | Effort |

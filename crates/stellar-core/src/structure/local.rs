@@ -70,6 +70,56 @@ pub fn evaluate(
     evaluate_rotating(phys, alpha_mlt, comp, m, r, p, t, l, 1.0)
 }
 
+/// Key of the microphysics memo: ρ, T, η and the composition.
+type MicroKey = [u64; 9];
+type MicroValue = (f64, NuclearRates, NeutrinoLosses);
+
+const MICRO_MEMO: usize = 8;
+
+/// The last few (κ, ε_nuc, ε_ν) for one physics bundle (plan P.1). The
+/// finite-difference Jacobian perturbs ln r and L, which leave the midpoint
+/// (ρ, T) unchanged, as often as ln P and ln T: half of its microphysics calls
+/// are exact repeats. A hit returns the stored values, so results are
+/// unchanged. Owned by a structure problem, whose physics is fixed.
+#[derive(Default)]
+pub struct MicroMemo(std::cell::RefCell<Vec<(MicroKey, MicroValue)>>);
+
+/// Opacity, nuclear rates and neutrino losses at (ρ, T), memoised in `memo`.
+fn microphysics(
+    phys: &Physics,
+    memo: Option<&MicroMemo>,
+    rho: f64,
+    t: f64,
+    eta: f64,
+    comp: &Composition,
+) -> MicroValue {
+    let compute = || {
+        (phys.opacity.kappa(rho, t, comp), phys.nuclear.eps_eta(rho, t, eta, comp), phys.neutrino_losses(rho, t, comp))
+    };
+    let Some(memo) = memo else { return compute() };
+    let key: MicroKey = [
+        rho.to_bits(),
+        t.to_bits(),
+        eta.to_bits(),
+        comp.x.to_bits(),
+        comp.y.to_bits(),
+        comp.z.to_bits(),
+        comp.x_cno.to_bits(),
+        comp.x_c.to_bits(),
+        comp.x_o.to_bits(),
+    ];
+    if let Some(v) = memo.0.borrow().iter().find(|(k, _)| *k == key).map(|(_, v)| *v) {
+        return v;
+    }
+    let v = compute();
+    let mut m = memo.0.borrow_mut();
+    if m.len() >= MICRO_MEMO {
+        m.remove(0);
+    }
+    m.push((key, v));
+    v
+}
+
 /// Evaluate EOS, opacity, nuclear rates and convection at one point with the
 /// centrifugal factor `f_p` (plan 5.2): ∇_rad is divided by f_P, as spherical
 /// radiative diffusion requires, and the convection formulas see g f_P.
@@ -85,10 +135,25 @@ pub fn evaluate_rotating(
     l: f64,
     f_p: f64,
 ) -> LocalState {
+    evaluate_memo(phys, None, alpha_mlt, comp, m, r, p, t, l, f_p)
+}
+
+/// [`evaluate_rotating`] with the microphysics memoised in `memo`.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_memo(
+    phys: &Physics,
+    memo: Option<&MicroMemo>,
+    alpha_mlt: f64,
+    comp: &Composition,
+    m: f64,
+    r: f64,
+    p: f64,
+    t: f64,
+    l: f64,
+    f_p: f64,
+) -> LocalState {
     let eos = phys.eos.eval(p, t, comp);
-    let kappa = phys.opacity.kappa(eos.rho, t, comp);
-    let nuc = phys.nuclear.eps_eta(eos.rho, t, eos.eta, comp);
-    let nu = phys.neutrino_losses(eos.rho, t, comp);
+    let (kappa, nuc, nu) = microphysics(phys, memo, eos.rho, t, eos.eta, comp);
     let g = G * m / (r * r) * f_p;
     let hp = p / (eos.rho * g);
     let nabla_rad = 3.0 * kappa * l * p / (4.0 * FOUR_PI * A_RAD * C * G * m * t.powi(4) * f_p);

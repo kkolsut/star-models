@@ -23,11 +23,19 @@ pub enum EosChoice {
     Full,
     /// Paczyński (1983) interpolation, for comparison only (plan 6.5).
     Paczynski,
+    /// `Full` with the Coulomb corrections of the ions (plan P.2).
+    FullCoulomb,
 }
 
 impl EosChoice {
-    pub const ALL: [EosChoice; 5] =
-        [EosChoice::Ideal, EosChoice::Degenerate, EosChoice::Ionisation, EosChoice::Full, EosChoice::Paczynski];
+    pub const ALL: [EosChoice; 6] = [
+        EosChoice::Ideal,
+        EosChoice::Degenerate,
+        EosChoice::Ionisation,
+        EosChoice::Full,
+        EosChoice::FullCoulomb,
+        EosChoice::Paczynski,
+    ];
 
     pub fn build(self) -> Box<dyn Eos> {
         match self {
@@ -36,6 +44,7 @@ impl EosChoice {
             EosChoice::Ionisation => Box::new(eos::FermiDiracEos::ionising(false, false)),
             EosChoice::Full => Box::new(eos::FermiDiracEos::ionising(true, true)),
             EosChoice::Paczynski => Box::new(eos::Paczynski),
+            EosChoice::FullCoulomb => Box::new(eos::FermiDiracEos::ionising(true, true).with_coulomb()),
         }
     }
 
@@ -47,6 +56,7 @@ impl EosChoice {
             EosChoice::Ionisation => "ionisation",
             EosChoice::Full => "full",
             EosChoice::Paczynski => "paczynski",
+            EosChoice::FullCoulomb => "full-coulomb",
         }
     }
 
@@ -57,6 +67,7 @@ impl EosChoice {
             EosChoice::Ionisation => "Fermi–Dirac + H/He ionisation (no pressure ionisation)",
             EosChoice::Full => "Fermi–Dirac + ionisation + pressure ionisation + H₂",
             EosChoice::Paczynski => "Paczyński interpolation (comparison only)",
+            EosChoice::FullCoulomb => "Fermi–Dirac + ionisation + pressure ionisation + H₂ + Coulomb",
         }
     }
 
@@ -69,7 +80,7 @@ impl EosChoice {
     /// are one to two orders of magnitude slower than with the ideal gas.
     /// They are used only when asked for (see [`COMPUTE_WARNING`]).
     pub fn is_fermi_dirac(self) -> bool {
-        matches!(self, EosChoice::Degenerate | EosChoice::Ionisation | EosChoice::Full)
+        matches!(self, EosChoice::Degenerate | EosChoice::Ionisation | EosChoice::Full | EosChoice::FullCoulomb)
     }
 }
 

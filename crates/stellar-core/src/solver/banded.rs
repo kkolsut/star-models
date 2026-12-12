@@ -62,6 +62,62 @@ impl BandedMatrix {
 
     /// Solve A x = b in place, where `b` becomes x. This destroys the matrix.
     pub fn solve_in_place(&mut self, b: &mut [f64]) -> Result<(), SingularMatrix> {
+        let lu = std::mem::replace(self, BandedMatrix::new(0, 0, 0)).factor()?;
+        lu.solve(b);
+        *self = lu.a;
+        Ok(())
+    }
+
+    /// LU factorisation with partial pivoting, kept for repeated solves
+    /// (modified Newton, plan P.1). Same elimination as [`Self::solve_in_place`].
+    pub fn factor(mut self) -> Result<BandedLu, SingularMatrix> {
+        let n = self.n;
+        let span = self.kl + self.ku;
+        let mut piv = vec![0usize; n];
+        for k in 0..n {
+            let rmax = (k + self.kl).min(n - 1);
+            let cmax = (k + span).min(n - 1);
+            let mut p = k;
+            let mut best = self.data[self.idx(k, k)].abs();
+            for r in k + 1..=rmax {
+                let v = self.data[self.idx(r, k)].abs();
+                if v > best {
+                    best = v;
+                    p = r;
+                }
+            }
+            if !(best > 0.0) || !best.is_finite() {
+                return Err(SingularMatrix { column: k });
+            }
+            piv[k] = p;
+            if p != k {
+                for c in k..=cmax {
+                    let (ik, ip) = (self.idx(k, c), self.idx(p, c));
+                    self.data.swap(ik, ip);
+                }
+            }
+            let pivot = self.data[self.idx(k, k)];
+            for r in k + 1..=rmax {
+                let irk = self.idx(r, k);
+                let f = self.data[irk] / pivot;
+                // The multiplier is stored where the eliminated entry was.
+                self.data[irk] = f;
+                if f == 0.0 {
+                    continue;
+                }
+                for c in k + 1..=cmax {
+                    let ikc = self.idx(k, c);
+                    let irc = self.idx(r, c);
+                    self.data[irc] -= f * self.data[ikc];
+                }
+            }
+        }
+        Ok(BandedLu { a: self, piv })
+    }
+
+    /// The original elimination, kept as reference for the tests.
+    #[cfg(test)]
+    fn solve_in_place_reference(&mut self, b: &mut [f64]) -> Result<(), SingularMatrix> {
         let n = self.n;
         assert_eq!(b.len(), n);
         let span = self.kl + self.ku;
@@ -114,6 +170,44 @@ impl BandedMatrix {
             b[k] = s / self.data[self.idx(k, k)];
         }
         Ok(())
+    }
+}
+
+/// LU factors of a banded matrix with the row interchanges.
+#[derive(Debug, Clone)]
+pub struct BandedLu {
+    a: BandedMatrix,
+    piv: Vec<usize>,
+}
+
+impl BandedLu {
+    /// Solve A x = b with the stored factors; `b` becomes x.
+    pub fn solve(&self, b: &mut [f64]) {
+        let a = &self.a;
+        let n = a.n;
+        assert_eq!(b.len(), n);
+        let span = a.kl + a.ku;
+        for k in 0..n {
+            let p = self.piv[k];
+            if p != k {
+                b.swap(k, p);
+            }
+            let rmax = (k + a.kl).min(n - 1);
+            for r in k + 1..=rmax {
+                let f = a.data[a.idx(r, k)];
+                if f != 0.0 {
+                    b[r] -= f * b[k];
+                }
+            }
+        }
+        for k in (0..n).rev() {
+            let cmax = (k + span).min(n - 1);
+            let mut s = b[k];
+            for c in k + 1..=cmax {
+                s -= a.data[a.idx(k, c)] * b[c];
+            }
+            b[k] = s / a.data[a.idx(k, k)];
+        }
     }
 }
 
@@ -173,6 +267,28 @@ mod tests {
             for (a, e) in x.iter().zip(&expected) {
                 assert!((a - e).abs() < 1e-8 * (1.0 + e.abs()), "{a} vs {e}");
             }
+        }
+    }
+
+    /// Plan P.1: the stored factors give exactly the result of the one-shot
+    /// elimination, also when reused for a second right-hand side.
+    #[test]
+    fn stored_factors_reproduce_the_elimination() {
+        let mut rng = Lcg(7);
+        let (n, kl, ku) = (60, 4, 6);
+        let mut band = BandedMatrix::new(n, kl, ku);
+        for i in 0..n {
+            for j in i.saturating_sub(kl)..=(i + ku).min(n - 1) {
+                band.set(i, j, rng.next() + if i == j { 0.05 } else { 0.0 });
+            }
+        }
+        let lu = band.clone().factor().unwrap();
+        for _ in 0..2 {
+            let b: Vec<f64> = (0..n).map(|_| rng.next()).collect();
+            let (mut x, mut y) = (b.clone(), b);
+            band.clone().solve_in_place_reference(&mut x).unwrap();
+            lu.solve(&mut y);
+            assert_eq!(x, y);
         }
     }
 

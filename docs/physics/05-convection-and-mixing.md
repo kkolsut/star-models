@@ -385,19 +385,24 @@ $`A = 1`$.
 
 ### After the main sequence (stage 9)
 
-*Convective boundaries of growing cores (plan P.9).* A helium-burning core turns carbon and oxygen
-into a higher opacity, so $`\nabla_{\mathrm{rad}}`$ rises at its edge: mixing at the boundary would make
-the next cell convective, but the Schwarzschild test on the unmixed cell says no. With the present
-point-wise test the core splits into a core and a detached shell, and the lifetime and C/O depend on
-the mesh. Planned, following Paxton et al. (2018, ApJS 234, 34, §2 **[check source]**):
+*Convective boundaries of growing cores (plan P.9, predictive mixing implemented as an option).* A
+helium-burning core turns carbon and oxygen into a higher opacity, so $`\nabla_{\mathrm{rad}}`$ rises at
+its edge: mixing at the boundary would make the next cell convective, but the Schwarzschild test on the
+unmixed cell says no. With the point-wise test the core splits into a core and a detached shell, and
+the lifetime and C/O depend on the mesh.
 
-1. locate the boundary between the points $`k`$, $`k+1`$ where $`y = \nabla_{\mathrm{rad}} - \nabla_{\mathrm{ad}}`$
-   (or $`\nabla_{\mathrm{rad}} - \nabla_L`$) changes sign, $`q_b = q_k + (q_{k+1} - q_k)\, y_k/(y_k - y_{k+1})`$;
-2. *predictive mixing*: tentatively mix the next cell into the core; keep it if $`y > 0`$ there after
-   mixing, repeat; stop otherwise.
-
-Core breathing pulses at the end of core helium burning are a known artefact of the boundary
-treatment; whether to suppress them is a choice, stated with the result.
+Implemented (`structure/evolve.rs`, `predictive_core_end`; `EvolutionOptions::predictive_mixing`, on in
+the post-main-sequence options, off by default; instant mixing only), after Paxton et al. (2018, ApJS
+234, 34, §2) **[check source]**: before the composition step the point just outside the convective
+core is mixed into it tentatively (mass average of $`X`$, $`Y`$, $`Z_0`$, C, O); the EOS and opacity at
+that point's $`P`$, $`T`$ with the mixed composition give $`\nabla_{\mathrm{rad}}`$ (at its $`L`$, $`m`$)
+and $`\nabla_{\mathrm{ad}}`$; if $`\nabla_{\mathrm{rad}} > \nabla_{\mathrm{ad}}`$ (with the Ledoux option
+$`\nabla_{\mathrm{ad}} + (\nabla_L - \nabla_{\mathrm{ad}})`$ of the unmixed point) the core takes the point
+and the test is repeated, at most over half of the remaining points. The extended core is mixed as one
+unit, with step overshoot on top if that is on. Not done: locating the boundary between points by
+interpolation of the sign change (the mesh points are the boundary candidates), the suppression of
+core breathing pulses, and the diffusion-step version. The clump lifetime and C/O have not been
+measured with it yet.
 
 *Thermohaline mixing (plan P.14).* Where the mean molecular weight increases outwards
 ($`\nabla_\mu < 0`$), as above the hydrogen shell once it reaches the composition discontinuity left

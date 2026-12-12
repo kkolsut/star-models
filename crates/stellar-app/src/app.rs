@@ -1412,6 +1412,9 @@ fn short_phase(p: stellar_core::Phase) -> &'static str {
         ShellHydrogen => "H shell",
         RedGiant => "red giant",
         CoreHelium => "core He",
+        HeliumFlash => "He flash",
+        EarlyAgb => "early AGB",
+        ThermallyPulsingAgb => "TP-AGB",
     }
 }
 
@@ -1583,7 +1586,12 @@ fn results_overview(ui: &mut egui::Ui, model: &StarModel) {
         }
         if matches!(
             g.phase,
-            stellar_core::Phase::ShellHydrogen | stellar_core::Phase::RedGiant | stellar_core::Phase::CoreHelium
+            stellar_core::Phase::ShellHydrogen
+                | stellar_core::Phase::RedGiant
+                | stellar_core::Phase::CoreHelium
+                | stellar_core::Phase::HeliumFlash
+                | stellar_core::Phase::EarlyAgb
+                | stellar_core::Phase::ThermallyPulsingAgb
         ) {
             ui.add_space(4.0);
             ui_kit::note(
