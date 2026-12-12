@@ -109,3 +109,58 @@ SSE radius fit R_GB(M, L) (`tools/sse_reference/rgb.f`), T_eff = 5772 K (L/R²)^
  2.00  2.00   15.521   4633.1
  2.00  2.50   32.838   4247.5
 ```
+
+## Parallel runs, 2026-12-12/13 (plans 5.V, P.2–P.4, P.7, P.11, P.12, P.15)
+
+`examples/post_ms_validation.rs` with checkpoints, X = 0.70, Z = 0.02, α_MLT = 2.02, red-giant physics,
+`EvolutionOptions::post_main_sequence` as of commit b91716f (without the ³He network). The host gave each
+process about 5% of a core (load average 17–30 on 3 cores; e.g. 26 CPU minutes in 8 hours), so no run
+reached helium ignition before this commit.
+
+| Run | Options | End of MS | State at the commit |
+|---|---|---|---|
+| m1b | 400 points, ΔX ≤ 0.01, Δln ≤ 0.02 (defaults) | 10.04 Gyr | stopped at step 555, 13.12 Gyr, M_c = 0.165 M☉ (≈ 2800 more steps to the tip) |
+| m1f | 400 points, ΔX ≤ 0.03, Δln ≤ 0.04 | 10.08 Gyr | step 277, 13.06 Gyr, L 3.13, M_c 0.148 |
+| m1x | 400 points, ΔX ≤ 0.1, Δln ≤ 0.08 | – | step 171, 12.94 Gyr, M_c 0.119 |
+| m1h | 800 points, ΔX ≤ 0.03, Δln ≤ 0.04 | – | step 244, 12.99 Gyr, M_c 0.140 |
+| m1c | as m1f, EOS with Coulomb corrections | 9.76 Gyr | step 255, 12.61 Gyr, M_c 0.140 |
+| m1g | as m1f, integrated grey atmosphere | 9.97 Gyr | step 432, 13.07 Gyr, L 5.61, M_c 0.171 |
+| m2 | 2 M☉, defaults | – | step 185, 0.943 Gyr, X_c = 8×10⁻³ |
+| m5 | 5 M☉, defaults | 83.98 Myr (SSE 104.0) | Hertzsprung gap, M_c 0.229 M☉ |
+| m15 | 15 M☉, evolved-star wind | – | stalled at X_c = 10⁻³ (10.77 Myr, M = 14.749 M☉); see below |
+
+**Base of the red-giant branch, log L = 0.4** (interpolated in log L), against the SSE giant-branch fit:
+
+| Run | age [Gyr] | T_eff [K] | M_c [M☉] | η_c |
+|---|---|---|---|---|
+| m1b (defaults) | 12.875 | 4891 | 0.1350 | 6.65 |
+| m1f (3× coarser steps) | 12.949 | 4891 | 0.1350 | 6.66 |
+| m1h (800 points) | 12.946 | 4891 | 0.1348 | 6.66 |
+| m1c (Coulomb) | 12.556 | 4880 | 0.1338 | 6.94 |
+| m1g (grey atmosphere) | – | 5080 | 0.1316 | – |
+| SSE R_GB fit | – | 4899 | – | – |
+
+* P.3 (mesh): 400 against 800 points: M_c to 2×10⁻⁴ M☉, T_eff identical. P.4 (time steps): default
+  against 3× coarser steps: M_c and T_eff identical, age 0.6% (from the main sequence); at log L = 0.3
+  the coarsest run (m1x) has M_c 0.0608 against 0.0587 (default), 3.6%.
+* P.7 (atmosphere): the Krishna Swamy T(τ) agrees with the SSE giant branch to 8 K at log L = 0.4; the
+  integrated grey atmosphere is 181 K hotter there, 119 K and 105 K at log L = 0.5 and 0.6 (SSE 4885,
+  4868 K). Decision: keep Krishna Swamy for giants (option (b), tabulated model-atmosphere boundary
+  conditions, not needed at this accuracy on the lower branch).
+* P.2 (Coulomb): main sequence 3.1% shorter (9.76 against 10.08 Gyr), at log L = 0.4 M_c −0.9% and
+  T_eff −11 K.
+* P.11 (5 M☉): end of the main sequence at 83.98 Myr, 19% shorter than SSE (104.0 Myr; the SSE grid has
+  overshoot, ours none), the size found in plan 7.9.
+
+**Two more time-step stalls (P.4).** (1) 5 M☉ at X_c = 10⁻³: the whole uniform convective core crosses the
+helium-core threshold at once and the core-mass limit rejected it at every step size; fixed (the limit
+applies only while a core exists in both models), the run passed. (2) 15 M☉ at X_c = 10⁻³ still stalls with
+the fix (step 1.3 → 0.6 yr, 12 Newton iterations). Not diagnosed: three resumed variants (as is, without
+predictive mixing, with the c_P form of ε_grav) had not completed a step after an hour at ~5% of a core.
+Suspects: instant mixing of a receding core with predictive mixing, or the energy form of ε_grav turning
+each mixing jump into a heat term ∝ 1/Δt.
+
+**Mixed modes (P.15).** On the m1f checkpoint at L = 2.79 L☉ (ν_max = 607 μHz, Δν = 37.4 μHz, asymptotic
+ΔΠ₁ = 130 s) the full solver finds 11 dipole modes in ν_max ± 3Δν with 6 orders missing, and the
+Eckart–Scuflaire–Osaki labels are ambiguous for the mixed modes (p₁ twice; Takata's labelling not done),
+so no ΔΠ₁ can be read from the spectrum yet. The RGB/clump comparison needs later models.

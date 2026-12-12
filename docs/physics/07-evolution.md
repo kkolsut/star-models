@@ -556,7 +556,10 @@ The core mass of the limit is interpolated (`he_core_mass_interpolated`): the fi
 point-wise value (the output `he_core_q`, which jumps by a whole cell, here 0.004 M☉, when a point
 crosses the threshold) stalled at 12.30 Gyr on the subgiant branch: every step that contained a jump was
 rejected, every step that ended just before it accepted, and the step shrank geometrically
-(7×10⁶ yr → 10² yr in eight steps) as the crossing approached **[measured]**.
+(7×10⁶ yr → 10² yr in eight steps) as the crossing approached **[measured]**. The limit applies only
+while a helium core exists in both models: at the end of the main sequence of a star with a convective
+core the whole mixed core (uniform X) crosses X = 10⁻³ in one step, and a limit on that event stalled the
+5 M☉ run at X_c = 10⁻³ (step 4×10³ yr → 0.5 yr) **[measured]**.
 $`\Delta Y`$ per cell is limited before the step by the helium burning limit of plan 1.2. The smallest
 step is `min_dt_yr` (1 yr by default, $`10^{-6}`$ yr in the post-MS options). Time-step convergence on the
 red-giant branch: not measured yet.

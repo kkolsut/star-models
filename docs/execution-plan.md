@@ -700,23 +700,23 @@ tests pass unchanged). Measured numbers: `physics/02`, `05`, `07`, `10`, `11` an
 | 6.6 | **done**, differently from the decision above: the Fermi–Dirac *integrals* are tabulated (bicubic Hermite with exact node derivatives in (asinh(η/2), ln ϑ), rows built on demand); everything built on them is unchanged. F_k to 4.8×10⁻⁸, EOS ρ to 8×10⁻⁹, c_P to 3×10⁻⁶; EOS 880 → ~125 µs per call |
 | P.1 | **done** in part: microphysics memo and modified Newton (LU reuse) for the Fermi–Dirac physics; one evolution step with the red-giant physics 34 s → 3.1 s CPU. The coloured Jacobian was not done (no gain: the Jacobian is already local); the 30-minute target for a 1 M☉ run to the tip is not met on the build machine (see 5.V) |
 | P.2 | **done** as the EOS choice *full + Coulomb*; source compared (Potekhin & Chabrier 2000, eq. 16, Table I) |
-| P.3 | **done** in part: criteria on Y and ln ρ, `RemeshOptions::evolved()`; convergence study at the bump, tip, clump, first pulse not run |
-| P.4 | **done** in part: limits on ln L_He, core mass, η_c, smaller minimum step; time-step study on the RGB not run |
+| P.3 | **done** in part: criteria on Y and ln ρ, `RemeshOptions::evolved()`; 400 against 800 points at the base of the RGB: M_c to 2×10⁻⁴ M☉, T_eff identical. Open: tip, clump, first pulse (runs not there) |
+| P.4 | **done** in part: limits on ln L_He, core mass (interpolated, only while a core exists), η_c, smaller minimum step; two step-collapse bugs found by the runs and fixed; at the base of the RGB default and 3× coarser steps agree in M_c and T_eff. A third stall (15 M☉ at X_c = 10⁻³) is open |
 | P.5 | **done** (option; on in the post-MS options): residual 4.4×10⁻⁴ → 1.8×10⁻⁶, first order |
 | P.6 | **done in part** (2026-12-12): the pp chain with ³He out of equilibrium (`physics/pp_network.rs`, `--he3-network`, in `--post-ms`); equilibrium limit exact to 10⁻¹⁰; Sun at 4.57 Gyr: ³He peak 3.3×10⁻³ at m/M = 0.50, L −0.7%. **Open:** CN cycle out of equilibrium, ¹⁴N → ²²Ne, ¹⁶O(α,γ) (rates not yet checked against a source), so no first-dredge-up C/N, no ²²Ne, no hot-bottom burning |
-| P.7 | **not done** (the integrated grey atmosphere with tables, option (a), exists; the comparison was not run) |
+| P.7 | **done**: Krishna Swamy 4891 K against SSE 4899 K at the base of the RGB, integrated grey +181 K; Krishna Swamy kept |
 | P.8 | **done**: C/O-core mass, L_H, L_He; phases helium flash, early AGB, TP-AGB; stops he-end, tp, c-ign; safety stops only for the analytic physics. Red-giant bump not labelled |
 | P.9 | **done** in part: predictive mixing (instant mixing only); boundary interpolation, breathing-pulse suppression and diffusion version not done; not yet measured on a clump |
 | P.10 | **in progress**: the flash is followed when `FlashTreatment::Follow` (post-MS options); see the 5.V run below; the ZAHB fallback and the acceleration check are not done |
-| P.11 | **open**: the analytic helium star fails to converge at Y_c = 6×10⁻³ (measured); full-physics runs below |
+| P.11 | **open**: the analytic helium star fails to converge at Y_c = 6×10⁻³ (measured); 5 M☉ full-physics run past the end of the MS (84.0 Myr, SSE 104.0), not yet at helium ignition |
 | P.12 | **done** in part: Vink et al. (2001) and Nugis & Lamers winds (`Wind::Evolved`, transcribed from MESA); carbon-ignition stop; no 15 M☉ validation run yet |
 | P.13 | **done** with the SSE fits instead of MIST (mist.science unreachable from the build machine); MESA not set up |
 | P.14 | **done** (option `MixingParams::alpha_th`, `--thermohaline`): Kippenhahn form, compared with MESA's code; μ with ³He; test on an imposed inversion. Its effect after the bump needs a run past the bump with the network |
-| P.15 | **tool done** (`examples/mixed_modes.rs` on checkpoints); measurement waits for RGB and clump models from the runs |
+| P.15 | **tool done** (`examples/mixed_modes.rs` on checkpoints); on the lower RGB the ESO labels of mixed modes are ambiguous and orders are missed; the RGB/clump comparison waits for clump models |
 | P.17 | **done** (option `mlt_plus_plus`, `--mlt-pp`): MESA's boost fraction and reduction, from the paper and MESA's code; unit tests. Not exercised on a run (no model here comes near the Eddington limit in its envelope) |
 | P.16 | **done** in part: Blöcker AGB wind and first-pulse detection; no AGB run; Vassiliadis & Wood not coded |
 | P.18 | **done** in part: post-MS options preset (`EvolutionOptions::post_main_sequence`, CLI `--post-ms`, app checkbox); the default stays unchanged, no regression pins for post-MS runs, wording "qualitative" kept until runs pass |
-| 5.V | **running**: see [`docs/measurements/post-ms-validation.md`](measurements/post-ms-validation.md) |
+| 5.V | **not finished**: 1 M☉ runs at three step sizes and two meshes reached the lower RGB (M_c ≈ 0.14–0.17 M☉) when the host gave each process ~5% of a core; checkpointed runs and the remaining steps in [`docs/measurements/post-ms-validation.md`](measurements/post-ms-validation.md) |
 
 ### Group A: cost and numerics (first; nothing later can be validated without them)
 

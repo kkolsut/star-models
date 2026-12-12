@@ -330,8 +330,12 @@ moves by about 100 K between boundary conditions **[check source]**. Options for
   in MIST) interpolated in $`(T_{\mathrm{eff}}, \log g, [\mathrm{Fe/H}])`$ from published model
   atmospheres (ATLAS9, PHOENIX), if data and licence allow (as for the opacity tables, 7.1).
 
-The choice is made on the measured $`T_{\mathrm{eff}}`$ of the 1 M☉ red-giant branch at
-$`\log L = 2`$ against the reference set (plan P.13). The deep fitting point needs the
+The choice is made on the measured $`T_{\mathrm{eff}}`$ of the 1 M☉ red-giant branch against the
+reference set (plan P.13). **Decided 2026-12-13 [measured]:** at the base of the branch (log L = 0.4)
+the Krishna Swamy atmosphere gives 4891 K against 4899 K of the SSE giant-branch fit, the integrated grey
+atmosphere 5080 K (+181 K; +119 K and +105 K at log L = 0.5, 0.6). Krishna Swamy stays the giant
+atmosphere; tabulated model-atmosphere boundary conditions are not needed at this accuracy. Higher on
+the branch (log L = 2) not yet measured ([`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md)). The deep fitting point needs the
 $`\Delta r`$ and atmosphere mass of the paragraph above.
 
 ---

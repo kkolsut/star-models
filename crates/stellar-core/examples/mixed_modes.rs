@@ -39,15 +39,20 @@ fn main() {
     let mut modes = spec.modes;
     modes.sort_by(|a, b| a.period_s.total_cmp(&b.period_s));
     println!("{} dipole modes in {lo:.2}–{hi:.2} μHz (missing orders: {})", modes.len(), spec.missing.len());
-    // Period spacings of consecutive modes; g-dominated modes (inertia above
-    // the median) have spacings close to ΔΠ₁, p-dominated ones smaller.
+    for m in &modes {
+        println!("  {:>5}  ν = {:9.3} μHz  P = {:9.1} s  inertia {:.3e}", m.label(), m.freq_uhz, m.period_s, m.inertia);
+    }
+    // Period spacing of the g-dominated modes (inertia above the median),
+    // per radial order: (P_j − P_i)/(n_i − n_j) for pairs of such modes with
+    // labels n < 0, so that orders the scan missed do not count.
     let mut inertia: Vec<f64> = modes.iter().map(|m| m.inertia).collect();
     inertia.sort_by(f64::total_cmp);
     let median = inertia.get(inertia.len() / 2).copied().unwrap_or(0.0);
-    let mut dps: Vec<f64> = modes
+    let g: Vec<_> = modes.iter().filter(|m| m.inertia > median && m.n < 0).collect();
+    let mut dps: Vec<f64> = g
         .windows(2)
-        .filter(|w| w[0].inertia > median && w[1].inertia > median)
-        .map(|w| w[1].period_s - w[0].period_s)
+        .filter(|w| w[0].n != w[1].n)
+        .map(|w| (w[1].period_s - w[0].period_s) / f64::from(w[0].n - w[1].n))
         .collect();
     dps.sort_by(f64::total_cmp);
     let top = dps.len().div_ceil(4).max(1);

@@ -1292,7 +1292,14 @@ fn phase_change_ratio(old: &StarModel, new: &StarModel, o: &EvolutionOptions) ->
         r = r.max((b.l_he_lsun / a.l_he_lsun).ln().abs() / o.dlog_lhe);
     }
     if o.dm_core_max.is_finite() {
-        r = r.max((he_core_mass_interpolated(new) - he_core_mass_interpolated(old)).abs() / o.dm_core_max);
+        // Only the growth of an existing core: when a convective core runs out
+        // of hydrogen, the whole mixed core (uniform X) crosses the threshold
+        // in one step, an event that no step size can resolve (a limit on it
+        // made the 5 M☉ run's step shrink without end at X_c = 10⁻³).
+        let (ma, mb) = (he_core_mass_interpolated(old), he_core_mass_interpolated(new));
+        if ma > 0.0 && mb > 0.0 {
+            r = r.max((mb - ma).abs() / o.dm_core_max);
+        }
     }
     if o.deta_max.is_finite() && a.eta_c.is_finite() && b.eta_c.is_finite() {
         r = r.max((b.eta_c - a.eta_c).abs() / o.deta_max);

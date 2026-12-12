@@ -16,6 +16,8 @@
 //! * `grey`: integrated grey atmosphere instead of Krishna Swamy (plan P.7);
 //! * `wind`: the evolved-star wind (plans P.12, P.16);
 //! * `mltpp`: MLT++ (plan P.17);
+//! * `nopred`, `cpform`: without predictive mixing, with the c_P form of
+//!   ε_grav (diagnostics); `maxsteps=<n>`: step limit;
 //! * `dx=<ΔX>`, `dlog=<Δ ln>`: time-step targets (defaults 0.01, 0.02);
 //! * `ckpt=<file.json>`: write a checkpoint every 25 steps and resume from it
 //!   if it exists (the solution is rebuilt from the profile).
@@ -87,6 +89,16 @@ fn main() {
     }
     if args.iter().any(|a| a == "mltpp") {
         opts.mlt_plus_plus = true;
+    }
+    // Diagnostics: switch single post-MS options off.
+    if args.iter().any(|a| a == "nopred") {
+        opts.predictive_mixing = false;
+    }
+    if args.iter().any(|a| a == "cpform") {
+        opts.eps_grav_energy = false;
+    }
+    if let Some(n) = kv("maxsteps").and_then(|v| v.parse::<usize>().ok()) {
+        opts.max_steps = n;
     }
     if wind {
         opts.wind = Wind::Evolved { efficiency: 1.0, reimers_eta: REIMERS_ETA_DEFAULT, blocker_eta: 0.05 };
