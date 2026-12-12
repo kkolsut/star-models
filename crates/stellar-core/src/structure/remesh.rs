@@ -216,7 +216,7 @@ fn cell_edges(m: &[f64]) -> Vec<f64> {
 
 /// Conservative remap of the composition from the points `m_old` to `m_new`
 /// (same total mass): each new cell gets the mass-weighted mean of the old
-/// cells it overlaps. X, Y, Z₀, X_C, X_O are remapped; the CNO catalysts are
+/// cells it overlaps. X, Y, Z₀, X_C, X_O and ³He are remapped; the CNO catalysts are
 /// recomputed as f_CNO Z₀ + X_C.
 pub fn remap_composition(m_old: &[f64], comps: &[Composition], m_new: &[f64], f_cno: f64) -> Vec<Composition> {
     let (eo, en) = (cell_edges(m_old), cell_edges(m_new));
@@ -224,7 +224,7 @@ pub fn remap_composition(m_old: &[f64], comps: &[Composition], m_new: &[f64], f_
     let mut i = 0;
     for j in 0..m_new.len() {
         let (lo, hi) = (en[j], en[j + 1]);
-        let mut acc = [0.0; 5];
+        let mut acc = [0.0; 6];
         let mut mass = 0.0;
         while i + 1 < eo.len() && eo[i + 1] <= lo {
             i += 1;
@@ -233,15 +233,15 @@ pub fn remap_composition(m_old: &[f64], comps: &[Composition], m_new: &[f64], f_
         while k < comps.len() && eo[k] < hi {
             let w = (eo[k + 1].min(hi) - eo[k].max(lo)).max(0.0);
             let c = &comps[k];
-            for (a, v) in acc.iter_mut().zip([c.x, c.y, c.z, c.x_c, c.x_o]) {
+            for (a, v) in acc.iter_mut().zip([c.x, c.y, c.z, c.x_c, c.x_o, c.x_he3]) {
                 *a += w * v;
             }
             mass += w;
             k += 1;
         }
         let c = if mass > 0.0 {
-            let [x, y, z, x_c, x_o] = acc.map(|a| a / mass);
-            Composition { x, y, z, x_cno: Composition::cno_catalysts(f_cno, z, x_c), x_c, x_o }
+            let [x, y, z, x_c, x_o, x_he3] = acc.map(|a| a / mass);
+            Composition { x, y, z, x_cno: Composition::cno_catalysts(f_cno, z, x_c), x_c, x_o, x_he3 }
         } else {
             // A cell of zero width (cannot happen for a strictly increasing mesh).
             comps[i.min(comps.len() - 1)]
@@ -279,7 +279,7 @@ mod tests {
 
     fn comp(x: f64, x_c: f64) -> Composition {
         let z = 0.02;
-        Composition { x, y: 1.0 - x - z - x_c, z, x_cno: 0.7 * z + x_c, x_c, x_o: 0.0 }
+        Composition { x, y: 1.0 - x - z - x_c, z, x_cno: 0.7 * z + x_c, x_c, x_o: 0.0, x_he3: 0.0 }
     }
 
     #[test]

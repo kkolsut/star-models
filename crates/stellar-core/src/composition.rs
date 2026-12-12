@@ -35,6 +35,11 @@ pub struct Composition {
     /// Oxygen produced by ¹²C(α,γ)¹⁶O (in addition to the oxygen in Z₀).
     #[serde(default)]
     pub x_o: f64,
+    /// ³He mass fraction, part of Y, tracked out of equilibrium by the pp-chain
+    /// network (plan P.6). 0: not tracked, the pp rate assumes ³He
+    /// equilibrium (the default).
+    #[serde(default)]
+    pub x_he3: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -65,7 +70,7 @@ impl Composition {
         if !(0.0..=1.0).contains(&f_cno) {
             return Err(CompositionError::InvalidCno(f_cno));
         }
-        Ok(Self { x, y: (1.0 - x - z).max(0.0), z, x_cno: f_cno * z, x_c: 0.0, x_o: 0.0 })
+        Ok(Self { x, y: (1.0 - x - z).max(0.0), z, x_cno: f_cno * z, x_c: 0.0, x_o: 0.0, x_he3: 0.0 })
     }
 
     /// CNO catalysts: f_CNO Z₀ plus the produced carbon (`docs/physics/04`).
@@ -122,6 +127,7 @@ impl Composition {
             x_cno: l(self.x_cno, other.x_cno),
             x_c: l(self.x_c, other.x_c),
             x_o: l(self.x_o, other.x_o),
+            x_he3: l(self.x_he3, other.x_he3),
         }
     }
 }
@@ -142,7 +148,7 @@ mod tests {
 
     #[test]
     fn carbon_and_oxygen_count_as_species() {
-        let c = Composition { x: 0.0, y: 0.2, z: 0.02, x_cno: 0.014, x_c: 0.5, x_o: 0.28 };
+        let c = Composition { x: 0.0, y: 0.2, z: 0.02, x_cno: 0.014, x_c: 0.5, x_o: 0.28, x_he3: 0.0 };
         assert!((c.sum() - 1.0).abs() < 1e-15);
         assert!((c.z_all() - 0.8).abs() < 1e-15);
         // Pure carbon: μ = 12/7, μ_e = 2; pure oxygen: μ = 16/9.

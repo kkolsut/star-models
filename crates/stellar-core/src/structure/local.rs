@@ -135,7 +135,7 @@ pub fn evaluate_rotating(
     l: f64,
     f_p: f64,
 ) -> LocalState {
-    evaluate_memo(phys, None, alpha_mlt, comp, m, r, p, t, l, f_p)
+    evaluate_memo(phys, None, 0.0, alpha_mlt, comp, m, r, p, t, l, f_p)
 }
 
 /// [`evaluate_rotating`] with the microphysics memoised in `memo`.
@@ -143,6 +143,7 @@ pub fn evaluate_rotating(
 pub fn evaluate_memo(
     phys: &Physics,
     memo: Option<&MicroMemo>,
+    mltpp_alpha: f64,
     alpha_mlt: f64,
     comp: &Composition,
     m: f64,
@@ -157,7 +158,7 @@ pub fn evaluate_memo(
     let g = G * m / (r * r) * f_p;
     let hp = p / (eos.rho * g);
     let nabla_rad = 3.0 * kappa * l * p / (4.0 * FOUR_PI * A_RAD * C * G * m * t.powi(4) * f_p);
-    let mlt = mlt(&MltInput {
+    let mut mlt = mlt(&MltInput {
         nabla_rad,
         nabla_ad: eos.nabla_ad,
         t,
@@ -171,5 +172,9 @@ pub fn evaluate_memo(
         hopf_a: 1.0,
         thin_elements: phys.atmosphere.thin_elements(),
     });
+    // MLT++ (plan P.17): reduce the superadiabatic excess near the Eddington limit.
+    if mltpp_alpha > 0.0 && mlt.convective {
+        mlt.nabla = crate::physics::mltpp::reduce(mlt.nabla, eos.nabla_ad, mltpp_alpha);
+    }
     LocalState { m, r, p, t, l, eos, kappa, nuc, nu, g, f_p, hp, nabla_rad, mlt }
 }

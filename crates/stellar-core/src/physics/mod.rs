@@ -13,11 +13,13 @@ pub mod fermi_dirac;
 pub mod fermi_dirac_table;
 pub mod interp;
 pub mod mass_loss;
+pub mod mltpp;
 pub mod neutrino;
 pub mod nuclear;
 pub mod opacity;
 pub mod opacity_table;
 pub mod options;
+pub mod pp_network;
 pub mod screening;
 pub mod settling;
 

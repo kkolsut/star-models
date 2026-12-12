@@ -55,6 +55,13 @@ const A_N14: f64 = 14.003_074;
 const E_PP_I: f64 = Q_PP_I * 4.0 * A_H1 * M_U;
 const E_CNO: f64 = Q_CNO * 4.0 * A_H1 * M_U;
 
+/// Screened rate coefficients of the pp-chain network (plan P.6) at (ρ, T, η).
+pub fn pp_lambdas(rho: f64, t: f64, eta: f64, c: &Composition) -> super::pp_network::PpLambdas {
+    let s = screens(rho, t, eta, c);
+    let [l11, l33, l34, _] = ln_sigma_v(t);
+    super::pp_network::PpLambdas { l11: (l11 + s.pp).exp(), l33: (l33 + s.he33).exp(), l34: (l34 + s.he34).exp() }
+}
+
 /// Fraction of helium made through pp II, F_II = 2(φ − 1)/φ.
 pub fn pp2_fraction(phi: f64) -> f64 {
     let phi = phi.max(1.0);
@@ -388,7 +395,17 @@ impl Nuclear for AnalyticNuclear {
             1.0
         };
         let psi = pp_phi * (1.0 - 0.021 * pp2_fraction(pp_phi));
-        let pp = bounded(psi.ln() + ln_pp_1);
+        let pp = if c.x_he3 > 0.0 && c.x > 0.0 {
+            // ³He out of equilibrium (plan P.6): the network's energy rate.
+            let lam = super::pp_network::PpLambdas {
+                l11: (l11 + s.pp).exp(),
+                l33: (l33 + s.he33).exp(),
+                l34: (l34 + s.he34).exp(),
+            };
+            super::pp_network::eps(rho, c.x, c.y, c.x_he3, &lam)
+        } else {
+            bounded(psi.ln() + ln_pp_1)
+        };
 
         // CNO: one cycle per p + ¹⁴N reaction in CN equilibrium.
         let cno = bounded((n_p * n_14 * E_CNO / rho).ln() + l114 + s.cno);
@@ -546,7 +563,7 @@ mod tests {
         let r: Vec<f64> = ts.iter().map(|&t| c12_alpha_na_sigma_v(t)).collect();
         assert!(r.iter().all(|v| *v > 0.0 && v.is_finite()));
         assert!(r.windows(2).all(|w| w[1] > w[0]), "{r:?}");
-        let pure_he = Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0 };
+        let pure_he = Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0, x_he3: 0.0 };
         assert_eq!(AnalyticNuclear::default().eps(1e4, 2e8, &pure_he).c_alpha, 0.0);
         let c = Composition { x_c: 0.4, y: 0.58, ..pure_he };
         let (rho, t) = (1e4, 2e8);

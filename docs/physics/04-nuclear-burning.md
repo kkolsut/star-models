@@ -558,7 +558,34 @@ g_{11} = 1 + 3.82\,T_9 + 1.51\,T_9^2 + 0.144\,T_9^3 - 0.0114\,T_9^4
 g_{14,1} = 1 - 2.00\,T_9 + 3.41\,T_9^2 - 2.43\,T_9^3
 ```
 
-### Reaction network (plan P.6; replaces F4 above)
+### Reaction network (plan P.6): pp chain implemented, CN and α captures open
+
+*Implemented (option `EvolutionOptions::he3_network`, CLI `--he3-network`, part of `--post-ms`; off by
+default): the pp chain with ³He out of equilibrium* (`physics/pp_network.rs`). Species ¹H, ³He, ⁴He
+(³He counted inside Y for the EOS and opacity); reactions r₁₁ = ½n_p²⟨σv⟩₁₁ (with d(p,γ)³He at once),
+r₃₃ = ½n₃²⟨σv⟩₃₃, r₃₄ = n₃n₄⟨σv⟩₃₄ (completed by the pp II chain at once), with the screened Solar
+Fusion III rates of [Rates](#rates):
+
+```math
+\frac{dn_3}{dt} = r_{11} - 2r_{33} - r_{34}, \qquad \frac{dn_p}{dt} = -3r_{11} + 2r_{33} - r_{34}, \qquad \varepsilon_{pp} = \frac{r_{11}Q_{11} + r_{33}Q_{33} + r_{34}Q_{34}}{\rho}
+```
+
+$`Q_{33}`$ = 12.860 MeV; $`2Q_{11} + Q_{33}`$ = 26.20 MeV (the pp I chain energy of the equilibrium
+treatment) and $`Q_{11} + Q_{34}`$ = 0.979 of it (pp II), so in ³He equilibrium the network gives the
+equilibrium $`\varepsilon_{pp}`$ to $`10^{-10}`$ (test `pp_network::equilibrium_limit`). The structure
+equations use $`\varepsilon_{pp}`$ at the current $`X_3`$; the composition step integrates $`n_3`$ by
+backward Euler at the previous model's $`\rho`$, $`T`$ (a quadratic, stable for any step), counts the
+reactions from the end-of-step $`n_3`$ (species conserved exactly), then re-mixes mixed zones. ³He goes
+through mixing, remeshing and the wind maps like the other species. Initial
+$`X_3`$ = 7.6×10⁻⁵ (protosolar ³He plus the deuterium burnt before the ZAMS, quoted from memory
+**[check source]**). Results: see `tests/network.rs` and
+[`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md).
+
+*Not implemented (open):* the CN cycle out of equilibrium (¹²C(p,γ) rate not yet checked against a
+source), the α captures ¹⁴N → ²²Ne and ¹⁶O(α,γ)²⁰Ne, and so the surface C/N after the first dredge-up,
+²²Ne at helium ignition and hot-bottom burning. The plan below stands for them.
+
+#### Plan for the full network
 
 Needed after the main sequence: ³He builds up outside the core and is dredged up, the CN cycle is out
 of equilibrium in the shell and at the base of the envelope (surface C/N after the first dredge-up),

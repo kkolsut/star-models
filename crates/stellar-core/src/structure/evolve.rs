@@ -135,6 +135,29 @@ pub struct EvolutionOptions {
     /// core is extended while the next point would be convective after being
     /// mixed into it. Instant mixing only; off by default.
     pub predictive_mixing: bool,
+    /// MLT++ (plan P.17): reduce the superadiabatic excess in
+    /// radiation-dominated envelopes near the Eddington limit. Off by default
+    /// (also in the post-main-sequence options).
+    pub mlt_plus_plus: bool,
+    /// pp chain with ³He out of equilibrium (plan P.6): the run starts with
+    /// X(³He) = [`HE3_INITIAL`] wherever there is hydrogen. Off by default.
+    pub he3_network: bool,
+}
+
+/// Initial ³He mass fraction of network runs (plan P.6): protosolar ³He plus
+/// the deuterium burnt to ³He before the ZAMS, about 3.4×10⁻⁵ + 4.2×10⁻⁵
+/// (³He/⁴He ≈ 1.66×10⁻⁴ and D/H ≈ 2×10⁻⁵ by number, quoted from memory
+/// **[check source]**). The core reaches its equilibrium value within a few
+/// Myr whatever the start.
+pub const HE3_INITIAL: f64 = 7.6e-5;
+
+/// Set the initial ³He of a network run on a model's profile.
+fn start_he3(model: &mut StarModel, on: bool) {
+    if !on || model.profile.x_he3.iter().any(|v| *v > 0.0) {
+        return;
+    }
+    let p = &mut model.profile;
+    p.x_he3 = (0..p.len()).map(|k| if p.x[k] > 0.0 { HE3_INITIAL.min(p.y[k]) } else { 0.0 }).collect();
 }
 
 impl EvolutionOptions {
@@ -155,6 +178,7 @@ impl EvolutionOptions {
             min_dt_yr: 1e-6,
             helium_flash: FlashTreatment::Follow,
             predictive_mixing: true,
+            he3_network: true,
             max_steps: 20000,
             ..Self::default()
         }
@@ -182,6 +206,8 @@ impl Default for EvolutionOptions {
             min_dt_yr: MIN_DT_YR,
             helium_flash: FlashTreatment::Stop,
             predictive_mixing: false,
+            mlt_plus_plus: false,
+            he3_network: false,
         }
     }
 }
@@ -270,6 +296,7 @@ impl Evolution {
     pub fn new(mut zams: StarModel, opts: EvolutionOptions) -> Self {
         zams.globals.age_yr = 0.0;
         zams.globals.phase = Phase::Zams;
+        start_he3(&mut zams, opts.he3_network);
         let r_zams = zams.globals.radius;
         zams.globals.run = Some(RunTotals::start(&zams.globals));
         zams.globals.mdot_msun_yr = wind_mdot(&opts.wind, &zams);
@@ -297,6 +324,7 @@ impl Evolution {
     pub fn pre_main_sequence(mut start: StarModel, opts: EvolutionOptions) -> Self {
         start.globals.age_yr = 0.0;
         start.globals.phase = Phase::PreMainSequence;
+        start_he3(&mut start, opts.he3_network);
         start.globals.run = Some(RunTotals::start(&start.globals));
         start.globals.mdot_msun_yr = wind_mdot(&opts.wind, &start);
         start_modes(&mut start, &opts);
@@ -326,6 +354,7 @@ impl Evolution {
         if model.globals.run.is_none() {
             model.globals.run = Some(RunTotals::start(&model.globals));
         }
+        start_he3(&mut model, opts.he3_network);
         model.globals.mdot_msun_yr = wind_mdot(&opts.wind, &model);
         let pre_ms = model.globals.phase == Phase::PreMainSequence;
         let pulsing = model.globals.phase == Phase::ThermallyPulsingAgb;
@@ -558,6 +587,9 @@ impl Evolution {
                 prev.ln_t = pt.iter().skip(1).step_by(2).copied().collect();
             }
             prev.comp_old = comp_old;
+            if self.opts.mlt_plus_plus {
+                prev.mltpp_alpha = mltpp_boost(old);
+            }
             let opts = NewtonOptions::new(40, 1e-8);
             match solve_structure_rotating(
                 &old.params,
@@ -639,9 +671,9 @@ fn at_fixed_mass(
     dt_s: f64,
     f_cno: f64,
 ) -> (Vec<Composition>, PrevStep) {
-    let v: Vec<f64> = comps.iter().flat_map(|c| [c.x, c.y, c.z, c.x_c, c.x_o]).collect();
-    let v = remap_fixed_mass(q, &v, 5, mass_old, mass_new);
-    let comps = v.chunks(5).map(|c| normalised(c[0], c[1], c[2], c[3], c[4], f_cno)).collect();
+    let v: Vec<f64> = comps.iter().flat_map(|c| [c.x, c.y, c.z, c.x_c, c.x_o, c.x_he3]).collect();
+    let v = remap_fixed_mass(q, &v, 6, mass_old, mass_new);
+    let comps = v.chunks(6).map(|c| with_he3(normalised(c[0], c[1], c[2], c[3], c[4], f_cno), c[5])).collect();
     let pt: Vec<f64> = ln_p.iter().zip(ln_t).flat_map(|(p, t)| [*p, *t]).collect();
     let pt = remap_fixed_mass(q, &pt, 2, mass_old, mass_new);
     let prev =
@@ -1047,16 +1079,17 @@ pub fn instant_mixing(model: &StarModel) -> Vec<Composition> {
     let n = p.len();
     let (mut x, mut y, mut z) = (p.x.clone(), p.y.clone(), p.z.clone());
     let (mut xc, mut xo): (Vec<f64>, Vec<f64>) = (0..n).map(|k| p.c_o_at(k)).unzip();
+    let mut x3: Vec<f64> = (0..n).map(|k| p.x_he3.get(k).copied().unwrap_or(0.0)).collect();
     let dm = point_masses(&p.m);
     for (a, b) in mixed_runs(model) {
         let mass: f64 = dm[a..=b].iter().sum::<f64>().max(f64::MIN_POSITIVE);
-        for v in [&mut x, &mut y, &mut z, &mut xc, &mut xo] {
+        for v in [&mut x, &mut y, &mut z, &mut xc, &mut xo, &mut x3] {
             let avg = (a..=b).map(|k| v[k] * dm[k]).sum::<f64>() / mass;
             v[a..=b].iter_mut().for_each(|e| *e = avg);
         }
     }
     let f_cno = model.params.f_cno;
-    (0..n).map(|k| normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno)).collect()
+    (0..n).map(|k| with_he3(normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno), x3[k])).collect()
 }
 
 /// Specific angular momentum after the mixing step of Δt [s] (plan 5.2):
@@ -1083,11 +1116,41 @@ fn burn(model: &StarModel, mixed: Vec<Composition>, dt_s: f64) -> Vec<Compositio
     let z: Vec<f64> = mixed.iter().map(|c| c.z).collect();
     let mut xc: Vec<f64> = mixed.iter().map(|c| c.x_c).collect();
     let mut xo: Vec<f64> = mixed.iter().map(|c| c.x_o).collect();
+    let mut x3: Vec<f64> = mixed.iter().map(|c| c.x_he3).collect();
     let r = burning_rates(model);
+    let p = &model.profile;
+    // CNO part of the hydrogen burning rate, zone-averaged like `r.h` (the
+    // network cells burn their pp share themselves).
+    let cno_rate = if x3.iter().any(|v| *v > 0.0) {
+        let mut h: Vec<f64> = p.eps_cno.iter().map(|e| e / Q_CNO).collect();
+        let dm = point_masses(&p.m);
+        for (a, b) in mixed_runs(model) {
+            let mass: f64 = dm[a..=b].iter().sum::<f64>().max(f64::MIN_POSITIVE);
+            let avg = (a..=b).map(|k| h[k] * dm[k]).sum::<f64>() / mass;
+            h[a..=b].iter_mut().for_each(|v| *v = avg);
+        }
+        h
+    } else {
+        Vec::new()
+    };
     for k in 0..n {
-        let burnt_h = (r.h[k] * dt_s).min(x[k]).max(0.0);
-        x[k] -= burnt_h;
-        y[k] += burnt_h;
+        if x3[k] > 0.0 && x[k] > 0.0 {
+            // pp chain with ³He out of equilibrium (plan P.6), at the previous
+            // model's ρ, T, η; then the CNO cycle.
+            let c = mixed[k];
+            let lam = crate::physics::nuclear::pp_lambdas(p.rho[k], p.t[k], p.eta[k], &c);
+            let (dx, dx3, dy) = crate::physics::pp_network::step(p.rho[k], x[k], y[k], x3[k], &lam, dt_s);
+            x[k] += dx;
+            y[k] += dy;
+            x3[k] = (x3[k] + dx3).max(0.0);
+            let burnt = (cno_rate[k] * dt_s).min(x[k]).max(0.0);
+            x[k] -= burnt;
+            y[k] += burnt;
+        } else {
+            let burnt_h = (r.h[k] * dt_s).min(x[k]).max(0.0);
+            x[k] -= burnt_h;
+            y[k] += burnt_h;
+        }
         let burnt_he = (r.he[k] * dt_s).min(y[k]).max(0.0);
         y[k] -= burnt_he;
         xc[k] += burnt_he;
@@ -1097,17 +1160,37 @@ fn burn(model: &StarModel, mixed: Vec<Composition>, dt_s: f64) -> Vec<Compositio
         y[k] -= burnt_c / 3.0;
         xo[k] += 4.0 / 3.0 * burnt_c;
     }
+    // Network cells burn individually: mix the mixed zones again (mass
+    // average, conservative), as the zone-averaged rates do for the rest.
+    if x3.iter().any(|v| *v > 0.0) {
+        let dm = point_masses(&p.m);
+        for (a, b) in mixed_runs(model) {
+            if !(a..=b).any(|k| x3[k] > 0.0) {
+                continue;
+            }
+            let mass: f64 = dm[a..=b].iter().sum::<f64>().max(f64::MIN_POSITIVE);
+            for v in [&mut x, &mut y, &mut x3] {
+                let avg = (a..=b).map(|k| v[k] * dm[k]).sum::<f64>() / mass;
+                v[a..=b].iter_mut().for_each(|e| *e = avg);
+            }
+        }
+    }
     let f_cno = model.params.f_cno;
-    (0..n).map(|k| normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno)).collect()
+    (0..n).map(|k| with_he3(normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno), x3[k])).collect()
 }
 
 /// Composition from (possibly slightly unnormalised) mass fractions, scaled
 /// to sum to 1, with the CNO catalysts f_CNO Z₀ + X_C.
+/// `c` with the ³He mass fraction `x3` (plan P.6), limited to Y.
+pub(crate) fn with_he3(c: Composition, x3: f64) -> Composition {
+    Composition { x_he3: x3.clamp(0.0, c.y), ..c }
+}
+
 pub(crate) fn normalised(x: f64, y: f64, z: f64, x_c: f64, x_o: f64, f_cno: f64) -> Composition {
     let v = [x, y, z, x_c, x_o].map(|v| v.max(0.0));
     let s: f64 = v.iter().sum();
     let [x, y, z, x_c, x_o] = v.map(|v| v / s);
-    Composition { x, y, z, x_cno: Composition::cno_catalysts(f_cno, z, x_c), x_c, x_o }
+    Composition { x, y, z, x_cno: Composition::cno_catalysts(f_cno, z, x_c), x_c, x_o, x_he3: 0.0 }
 }
 
 /// Largest change of ln r, ln P, ln T over the star, and of ln L at the
@@ -1148,6 +1231,32 @@ pub fn acceleration_ratio(m_b: &[f64], r_b: &[f64], age_b: f64, old: &StarModel,
         worst = worst.max(acc.abs() * r2 * r2 / (crate::constants::G * x));
     }
     worst
+}
+
+/// λ_max = max L_rad/L_Edd and β_min = min P_gas/P of a model as MESA forms
+/// them for MLT++ (plan P.17): β_min over all points, times (1 + X_c); λ_max over
+/// the points outside the β minimum, with L_rad = L ∇/∇_rad and
+/// L_Edd = 4πcGm/κ.
+pub fn eddington_measures(model: &StarModel) -> (f64, f64) {
+    use crate::constants::{C, FOUR_PI, G};
+    let p = &model.profile;
+    let n = p.len();
+    let (k_beta, beta) = (0..n).map(|k| (k, p.beta[k])).fold((0, 1.0), |a, b| if b.1 < a.1 { b } else { a });
+    let beta = beta * (1.0 + p.x[0]);
+    let lambda = (k_beta.max(1)..n)
+        .map(|k| {
+            let l_rad = p.l[k] * (p.nabla[k] / p.nabla_rad[k]).min(1.0);
+            l_rad * p.kappa[k] / (FOUR_PI * C * G * p.m[k])
+        })
+        .fold(0.0, f64::max)
+        .min(1.0);
+    (lambda, beta)
+}
+
+/// MLT++ boost fraction of a model (plan P.17).
+pub fn mltpp_boost(model: &StarModel) -> f64 {
+    let (lambda, beta) = eddington_measures(model);
+    crate::physics::mltpp::boost_fraction(lambda, beta)
 }
 
 /// Helium-core mass [M☉] with the edge X = 10⁻³ interpolated linearly in q

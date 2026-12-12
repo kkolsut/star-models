@@ -82,3 +82,30 @@ cargo run --release -p stellar-core --example post_ms_validation -- 1.0 400 he-e
 
 (about 1500–3000 steps to the end of core helium burning; at 3–5 s CPU per step on a desktop core
 that is 2–4 hours).
+
+## pp chain with ³He out of equilibrium (plan P.6) and thermohaline mixing (plan P.14)
+
+`tests/network.rs`, analytic physics, 400 points, Sun to 4.57 Gyr, network against the equilibrium
+treatment: ³He peak X₃ = 3.34×10⁻³ at m/M = 0.502 (r/R = 0.243); central X₃ = 3.65×10⁻⁵ against its
+equilibrium value 3.56×10⁻⁵ (+2.3%); L 0.51279 → 0.50933 L☉ (−0.7%), R 1.16159 → 1.16351 R☉ (+0.17%),
+T_c −0.4%; energy residual −4.46×10⁻⁴ (the c_P form of ε_grav, whose composition term is the same as
+without the network). Standard solar models have their ³He peak of a few 10⁻³ near r ≈ 0.25–0.3 R☉
+(quoted from memory **[check source]**). Thermohaline D_th: zero without a μ inversion, positive only at
+an imposed ³He step, linear in α_th.
+
+## Giant-branch T_eff reference (plan P.7)
+
+SSE radius fit R_GB(M, L) (`tools/sse_reference/rgb.f`), T_eff = 5772 K (L/R²)^¼:
+
+```
+#  M  log L   R_GB   T_eff
+ 1.00  1.50    9.097   4538.1
+ 1.00  2.00   18.536   4239.6
+ 1.00  2.50   39.217   3886.8
+ 1.50  1.50    8.200   4780.0
+ 1.50  2.00   16.708   4465.5
+ 1.50  2.50   35.349   4093.9
+ 2.00  1.50    7.617   4959.4
+ 2.00  2.00   15.521   4633.1
+ 2.00  2.50   32.838   4247.5
+```

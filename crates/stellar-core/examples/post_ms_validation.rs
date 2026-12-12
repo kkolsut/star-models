@@ -6,17 +6,26 @@
 //! fits (Hurley, Pols & Tout 2000; `tools/sse_reference`).
 //!
 //! `cargo run --release -p stellar-core --example post_ms_validation -- \
-//!     <mass> <n_points> <stop: tip|he-end|tp|c-ign|max> [coulomb] [out.csv]`
+//!     <mass> <n_points> <stop: tip|he-end|tp|c-ign|max> [options] [out.csv]`
 //!
 //! `tip` stops at helium ignition in a degenerate core (the flash is not
 //! followed); the other stops follow it. Composition X = 0.70, Z = 0.02,
-//! α_MLT = 2.02 (the validation set of plan 7.9).
+//! α_MLT = 2.02 (the validation set of plan 7.9). Options:
+//!
+//! * `coulomb`: EOS with the Coulomb corrections (plan P.2);
+//! * `grey`: integrated grey atmosphere instead of Krishna Swamy (plan P.7);
+//! * `wind`: the evolved-star wind (plans P.12, P.16);
+//! * `mltpp`: MLT++ (plan P.17);
+//! * `dx=<ΔX>`, `dlog=<Δ ln>`: time-step targets (defaults 0.01, 0.02);
+//! * `ckpt=<file.json>`: write a checkpoint every 25 steps and resume from it
+//!   if it exists (the solution is rebuilt from the profile).
 
 use std::io::Write;
 use std::time::Instant;
 
 use stellar_core::physics::eos::FermiDiracEos;
-use stellar_core::physics::options::PhysicsOptions;
+use stellar_core::physics::mass_loss::{REIMERS_ETA_DEFAULT, Wind};
+use stellar_core::physics::options::{AtmosphereChoice, PhysicsOptions};
 use stellar_core::structure::evolve::FlashTreatment;
 use stellar_core::{
     Evolution, EvolutionOptions, EvolutionStep, NoControl, Phase, Physics, StarModel, StarParams, StopCondition,
@@ -51,6 +60,12 @@ fn main() {
     let n_points: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(400);
     let stop_key = args.get(3).map(String::as_str).unwrap_or("tip");
     let coulomb = args.iter().any(|a| a == "coulomb");
+    let grey = args.iter().any(|a| a == "grey");
+    let wind = args.iter().any(|a| a == "wind");
+    let kv = |key: &str| args.iter().find_map(|a| a.strip_prefix(&format!("{key}=")).map(str::to_string));
+    let dx: Option<f64> = kv("dx").and_then(|v| v.parse().ok());
+    let dlog: Option<f64> = kv("dlog").and_then(|v| v.parse().ok());
+    let ckpt = kv("ckpt");
     let out = args.iter().skip(4).find(|a| a.ends_with(".csv")).cloned().unwrap_or_else(|| "post_ms.csv".into());
 
     let stop = match stop_key {
@@ -64,7 +79,23 @@ fn main() {
     if stop_key == "tip" {
         opts.helium_flash = FlashTreatment::Stop;
     }
-    let mut physics = Physics::from_options(&PhysicsOptions::red_giant());
+    if let Some(v) = dx {
+        opts.dx_max = v;
+    }
+    if let Some(v) = dlog {
+        opts.dlog_target = v;
+    }
+    if args.iter().any(|a| a == "mltpp") {
+        opts.mlt_plus_plus = true;
+    }
+    if wind {
+        opts.wind = Wind::Evolved { efficiency: 1.0, reimers_eta: REIMERS_ETA_DEFAULT, blocker_eta: 0.05 };
+    }
+    let mut po = PhysicsOptions::red_giant();
+    if grey {
+        po.atmosphere = AtmosphereChoice::IntegratedGrey;
+    }
+    let mut physics = Physics::from_options(&po);
     if coulomb {
         physics.eos = Box::new(FermiDiracEos::ionising(true, true).with_coulomb());
     }
@@ -72,16 +103,25 @@ fn main() {
     println!("# {mass} M☉, {n_points} points, stop {stop_key}; {}", physics.describe());
 
     let t0 = Instant::now();
-    let analytic = solve_model(&params, &Physics::analytic(), None, &mut NoControl).expect("analytic ZAMS");
-    let zams = solve_model(&params, &physics, Some(&analytic), &mut NoControl).expect("ZAMS");
-    let mut evo = Evolution::new(zams.clone(), opts);
-    let mut track: Vec<StarModel> = vec![zams];
-    let mut csv = std::fs::File::create(&out).expect("csv");
-    writeln!(
-        csv,
-        "step,age_yr,dt_yr,phase,L,Teff,R,M,Mc_He,Mc_CO,L_H,L_He,Tc,rho_c,eta_c,X_c,Y_c,C_c,O_c,points,iterations,cpu_s,accel_ratio"
-    )
-    .unwrap();
+    let resumed = ckpt.as_deref().and_then(load_checkpoint);
+    let (mut evo, mut track, mut csv) = if let Some((model, dt, r_zams, steps)) = resumed {
+        println!("# resumed from checkpoint at step {steps}, age {:.6e} yr", model.globals.age_yr);
+        let mut evo = Evolution::resume(model.clone(), dt, r_zams, opts);
+        evo.steps = steps;
+        let csv = std::fs::OpenOptions::new().append(true).open(&out).expect("csv");
+        (evo, vec![model], csv)
+    } else {
+        let analytic = solve_model(&params, &Physics::analytic(), None, &mut NoControl).expect("analytic ZAMS");
+        let zams = solve_model(&params, &physics, Some(&analytic), &mut NoControl).expect("ZAMS");
+        let evo = Evolution::new(zams.clone(), opts);
+        let mut csv = std::fs::File::create(&out).expect("csv");
+        writeln!(
+            csv,
+            "step,age_yr,dt_yr,phase,L,Teff,R,M,Mc_He,Mc_CO,L_H,L_He,Tc,rho_c,eta_c,X_c,Y_c,C_c,O_c,points,iterations,cpu_s,accel_ratio,dPi1_s"
+        )
+        .unwrap();
+        (evo, vec![zams], csv)
+    };
     let reason = loop {
         let c = cpu_s();
         match evo.step(&physics, &mut NoControl) {
@@ -89,7 +129,7 @@ fn main() {
                 let m = evo.model.clone();
                 let g = &m.globals;
                 let line = format!(
-                    "{},{:.6e},{:.3e},{:?},{:.5e},{:.1},{:.5e},{:.5},{:.5},{:.5},{:.4e},{:.4e},{:.4e},{:.4e},{:.3},{:.4e},{:.4e},{:.4e},{:.4e},{},{},{:.2},{:.2e}",
+                    "{},{:.6e},{:.3e},{:?},{:.5e},{:.1},{:.5e},{:.5},{:.5},{:.5},{:.4e},{:.4e},{:.4e},{:.4e},{:.3},{:.4e},{:.4e},{:.4e},{:.4e},{},{},{:.2},{:.2e},{:.1}",
                     evo.steps,
                     g.age_yr,
                     dt_yr,
@@ -112,11 +152,17 @@ fn main() {
                     m.profile.len(),
                     g.newton_iterations,
                     cpu_s() - c,
-                    g.accel_ratio
+                    g.accel_ratio,
+                    g.g_cavities.first().map(|c| c.delta_pi1_s).unwrap_or(0.0)
                 );
                 writeln!(csv, "{line}").unwrap();
                 if evo.steps.is_multiple_of(10) || g.phase != track.last().unwrap().globals.phase {
                     println!("{line}");
+                }
+                if let Some(path) = ckpt.as_deref()
+                    && evo.steps.is_multiple_of(25)
+                {
+                    save_checkpoint(path, &m, evo.dt_yr, evo.r_zams(), evo.steps);
                 }
                 track.push(m);
             }
@@ -127,6 +173,34 @@ fn main() {
     let elapsed = t0.elapsed().as_secs_f64();
     println!("# stop after {} steps ({:.0} s wall, {:.0} s CPU): {reason}", evo.steps, elapsed, cpu_s());
     summary(mass, &track);
+}
+
+/// Checkpoint: the model with its solution and L scale (not serialised with
+/// the model), the next time step, the ZAMS radius and the step count.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Checkpoint {
+    model: StarModel,
+    solution: Vec<f64>,
+    l_scale: f64,
+    dt_yr: f64,
+    r_zams: f64,
+    steps: usize,
+}
+
+fn save_checkpoint(path: &str, m: &StarModel, dt_yr: f64, r_zams: f64, steps: usize) {
+    let c = Checkpoint { model: m.clone(), solution: m.solution.clone(), l_scale: m.l_scale, dt_yr, r_zams, steps };
+    let tmp = format!("{path}.tmp");
+    if std::fs::write(&tmp, serde_json::to_vec(&c).unwrap()).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
+fn load_checkpoint(path: &str) -> Option<(StarModel, f64, f64, usize)> {
+    let c: Checkpoint = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let mut m = c.model;
+    m.solution = c.solution;
+    m.l_scale = c.l_scale;
+    Some((m, c.dt_yr, c.r_zams, c.steps))
 }
 
 fn summary(mass: f64, track: &[StarModel]) {

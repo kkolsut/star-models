@@ -60,12 +60,14 @@ pub struct PrevStep {
     /// (plan P.5): ε_grav = −Δu/Δt − P Δ(1/ρ)/Δt, which contains the
     /// composition term that the c_P form drops (D17). Empty: the c_P form.
     pub comp_old: Vec<Composition>,
+    /// MLT++ boost fraction of this step (plan P.17; 0 = plain MLT).
+    pub mltpp_alpha: f64,
 }
 
 impl PrevStep {
     /// Previous step for the c_P form of ε_grav.
     pub fn new(ln_p: Vec<f64>, ln_t: Vec<f64>, dt: f64) -> Self {
-        Self { ln_p, ln_t, dt, comp_old: Vec::new() }
+        Self { ln_p, ln_t, dt, comp_old: Vec::new(), mltpp_alpha: 0.0 }
     }
 
     /// Whether ε_grav takes the energy form (plan P.5).
@@ -141,6 +143,11 @@ impl<'a> StructureProblem<'a> {
         }
     }
 
+    /// MLT++ boost fraction of the step (0 without a previous step).
+    fn mltpp_alpha(&self) -> f64 {
+        self.prev.as_ref().map_or(0.0, |p| p.mltpp_alpha)
+    }
+
     /// Specific angular momentum at mesh point `k` (0 without rotation).
     pub fn j_at(&self, k: usize) -> f64 {
         self.j.get(k).copied().unwrap_or(0.0)
@@ -157,6 +164,7 @@ impl<'a> StructureProblem<'a> {
         evaluate_memo(
             self.physics,
             Some(&self.micro),
+            self.mltpp_alpha(),
             self.alpha_mlt,
             &self.comp[k],
             self.m[k],
@@ -248,6 +256,7 @@ impl<'a> StructureProblem<'a> {
         let s = evaluate_memo(
             self.physics,
             Some(&self.micro),
+            self.mltpp_alpha(),
             self.alpha_mlt,
             &comp,
             m,

@@ -70,6 +70,10 @@ pub struct MixingParams {
     pub f_mu: f64,
     /// Gravitational settling of helium and metals (Thoul et al. 1994) (8.5).
     pub settling: bool,
+    /// Thermohaline mixing efficiency α_th (plan P.14, Kippenhahn et al.
+    /// 1980); 0 = off. Acts where μ increases outwards in radiative layers,
+    /// as after the red-giant bump with the ³He network (plan P.6).
+    pub alpha_th: f64,
 }
 
 impl Default for MixingParams {
@@ -85,6 +89,7 @@ impl Default for MixingParams {
             f_c: 0.01,
             f_mu: 0.0,
             settling: false,
+            alpha_th: 0.0,
         }
     }
 }
@@ -95,10 +100,11 @@ impl MixingParams {
     pub const ALPHA_SC_RANGE: (f64, f64) = (0.0, 1.0);
     pub const F_C_RANGE: (f64, f64) = (0.0, 1.0);
     pub const F_MU_RANGE: (f64, f64) = (0.0, 1.0);
+    pub const ALPHA_TH_RANGE: (f64, f64) = (0.0, 2000.0);
 
     /// Whether the evolution uses the diffusion step (any option on).
     pub fn diffusive(&self) -> bool {
-        self.diffusion || self.f_ov > 0.0 || self.ledoux || self.rotational || self.settling
+        self.diffusion || self.f_ov > 0.0 || self.ledoux || self.rotational || self.settling || self.alpha_th > 0.0
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -110,6 +116,7 @@ impl MixingParams {
         check("α_sc", self.alpha_sc, Self::ALPHA_SC_RANGE)?;
         check("f_c", self.f_c, Self::F_C_RANGE)?;
         check("f_μ", self.f_mu, Self::F_MU_RANGE)?;
+        check("α_th", self.alpha_th, Self::ALPHA_TH_RANGE)?;
         if !(self.d_ov_min >= 0.0 && self.d_ov_min.is_finite()) {
             return Err("the overshoot cut-off D_min must be ≥ 0".into());
         }
@@ -125,6 +132,7 @@ impl MixingParams {
             alpha_sc: l(self.alpha_sc, other.alpha_sc),
             f_c: l(self.f_c, other.f_c),
             f_mu: l(self.f_mu, other.f_mu),
+            alpha_th: l(self.alpha_th, other.alpha_th),
             ..*other
         }
     }
@@ -291,6 +299,10 @@ pub struct Profile {
     pub x_c: Vec<f64>,
     #[serde(default)]
     pub x_o: Vec<f64>,
+    /// ³He mass fraction tracked by the pp-chain network (plan P.6); empty or
+    /// 0 where ³He is in equilibrium.
+    #[serde(default)]
+    pub x_he3: Vec<f64>,
     /// pp branching factor φ (helium nuclei per pp I chain, 1 to 2); empty in
     /// models saved before it existed (read as 1).
     #[serde(default)]
@@ -421,6 +433,7 @@ impl Profile {
             x_cno: Composition::cno_catalysts(f_cno, self.z[k], x_c),
             x_c,
             x_o,
+            x_he3: self.x_he3.get(k).copied().unwrap_or(0.0),
         }
     }
 }
@@ -928,6 +941,7 @@ pub(crate) fn build_model(
         pr.z.push(c.z);
         pr.x_c.push(c.x_c);
         pr.x_o.push(c.x_o);
+        pr.x_he3.push(c.x_he3);
         pr.pp_phi.push(s.nuc.pp_phi);
         u.push(s.eos.u);
         pr.cs.push(seismic::sound_speed(s.eos.gamma1, s.p, s.rho()));

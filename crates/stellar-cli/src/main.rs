@@ -85,6 +85,9 @@ struct Args {
     /// Gravitational settling of helium and metals (Thoul et al. 1994; implies --diffusion)
     #[arg(long)]
     settling: bool,
+    /// Thermohaline mixing efficiency α_th (plan P.14; 0 = off; ~667 in the convention of Charbonnel & Zahn 2007)
+    #[arg(long, default_value_t = 0.0)]
+    thermohaline: f64,
     /// Write the radial profile to this CSV file
     #[arg(short, long)]
     output: Option<String>,
@@ -126,6 +129,13 @@ struct Args {
     /// ε_grav, time-step limits on L_He, core mass and η_c, the helium flash followed instead of stopping there
     #[arg(long)]
     post_ms: bool,
+    /// MLT++ for --evolve (plan P.17): reduce the superadiabatic excess in radiation-dominated envelopes near the
+    /// Eddington limit (Paxton et al. 2013, as in MESA); a numerical device, off by default
+    #[arg(long)]
+    mlt_pp: bool,
+    /// pp chain with ³He out of equilibrium for --evolve (plan P.6; also part of --post-ms)
+    #[arg(long)]
+    he3_network: bool,
     /// Energy form of ε_grav for --evolve (−du/dt − P d(1/ρ)/dt, includes the composition term; plan P.5)
     #[arg(long)]
     eps_grav_energy: bool,
@@ -457,6 +467,9 @@ fn print_summary(m: &StarModel) {
         if mx.settling {
             parts.push("settling".into());
         }
+        if mx.alpha_th > 0.0 {
+            parts.push(format!("thermohaline α_th = {}", mx.alpha_th));
+        }
         println!("  mixing: {}", parts.join(", "));
     }
 }
@@ -525,6 +538,7 @@ fn main() -> Result<()> {
             f_c: args.f_c,
             f_mu: args.f_mu,
             settling: args.settling,
+            alpha_th: args.thermohaline,
         },
     };
     base.validate().map_err(anyhow::Error::msg)?;
@@ -668,6 +682,8 @@ fn evolve(args: &Args, base: &StarParams, physics: &Physics, ctl: &mut Printer) 
         opts.remesh = None;
     }
     opts.eps_grav_energy |= args.eps_grav_energy;
+    opts.mlt_plus_plus |= args.mlt_pp;
+    opts.he3_network |= args.he3_network;
     if let (Some(a), false) = (args.max_age, matches!(stop, StopCondition::Age(_))) {
         opts.max_age_yr = a * 1e9;
     }

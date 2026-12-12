@@ -404,25 +404,32 @@ interpolation of the sign change (the mesh points are the boundary candidates), 
 core breathing pulses, and the diffusion-step version. The clump lifetime and C/O have not been
 measured with it yet.
 
-*Thermohaline mixing (plan P.14).* Where the mean molecular weight increases outwards
-($`\nabla_\mu < 0`$), as above the hydrogen shell once it reaches the composition discontinuity left
-by the first dredge-up (³He burning lowers $`\mu`$; Charbonnel & Zahn 2007, A&A 467, L15
-**[check source]**), a diffusion coefficient (Kippenhahn, Ruschenplatt & Thomas 1980
-**[check source]**)
+*Thermohaline mixing (plan P.14, implemented as an option).* `MixingParams::alpha_th` (CLI
+`--thermohaline <α>`; 0 = off, the default; any value > 0 switches to the diffusion step). Where the mean
+molecular weight increases outwards in a radiative layer ($`\nabla_\mu < 0`$), as above the hydrogen
+shell after the red-giant bump once ³He burning lowers μ (Charbonnel & Zahn 2007, A&A 467, L15
+**[check source]**; it needs the ³He network of plan P.6), the composition diffuses with
 
 ```math
 D_{\mathrm{th}} = \alpha_{\mathrm{th}}\,\frac{3K}{2\rho c_P}\,\frac{-\nabla_\mu}{\nabla_{\mathrm{ad}} - \nabla}, \qquad K = \frac{4acT^3}{3\kappa\rho}
 ```
 
-enters the existing diffusion step. $`\alpha_{\mathrm{th}}`$ is a free efficiency (about 2 in the
-original form; Charbonnel & Zahn need about 10³ for the surface abundances; a parameter, off by
-default).
+(Kippenhahn, Ruschenplatt & Thomas 1980; compared with MESA's `thermohaline_option = 'Kippenhahn'`,
+`turb/private/thermohaline.f90`, read 2026-12-12: the same expression with the composition term B = ∇_μ
+of an ideal gas and ∇ = ∇_rad in radiative layers). μ counts ³He as its own species (one particle per
+mass unit against ¾ for ⁴He; `mixing::mu_with_he3`); ∇_μ from central differences in ln P. α_th is a
+calibration: about 2 in the original form, about 667 (MESA's $`C_t = 1000`$ convention of Charbonnel &
+Zahn) to reproduce red-giant surface abundances **[check source]**. Test `tests/network.rs`.
 
-*Radiation-dominated envelopes (plan P.17, optional).* In massive supergiants near the Eddington
-limit MLT gives large superadiabatic gradients and density inversions. MLT++ (Paxton et al. 2013,
-ApJS 208, 4, §7.2 **[check source]**) lowers $`\nabla - \nabla_{\mathrm{ad}}`$ where
-$`L_{\mathrm{rad}}/L_{\mathrm{Edd}}`$ approaches 1. A numerical device rather than physics; coded only as
-an option, and the inversions it removes are reported first.
+*Radiation-dominated envelopes (plan P.17, MLT++ implemented as an option).* `EvolutionOptions::mlt_plus_plus`
+(CLI `--mlt-pp`; off by default, also with `--post-ms`). Paxton et al. (2013, ApJS 208, 4, §7.2, read
+2026-12-12 from arXiv:1301.0319) as implemented in MESA (`star/private/turb_info.f90`,
+`set_gradT_excess_alpha`, `adjust_gradT_excess`; defaults from `star/defaults/controls.defaults`):
+per step a boost fraction α ∈ [0, 1] from λ_max = max L_rad/L_Edd (outside the β minimum) and
+β_min = min P_gas/P × (1 + X_c) of the previous model, 1 for λ ≥ 1 and β ≤ 0.35, 0 for λ ≤ 0.4 or
+β ≥ 0.45 with MESA's linear ramps (λ₁ = 1, β₁ = 0.35, λ₂ = 0.5, β₂ = 0.25, Δλ = Δβ = 0.1); where
+∇ − ∇_ad > f₁ = 10⁻⁴ the gradient becomes $`a\nabla + (1 - a)\nabla_{\mathrm{ad}}`$, $`a = f_2 + (1 - f_2)(1 - \alpha)`$,
+f₂ = 10⁻³. MESA's time smoothing of α is not reproduced. A numerical device, not physics.
 
 ### Not planned
 
