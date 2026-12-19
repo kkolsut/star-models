@@ -301,6 +301,9 @@ pub fn show(ui: &mut egui::Ui, v: &ViewCtx<'_>, state: &mut HistoryState) -> Opt
                 Phase::MainSequence => "main sequence",
                 Phase::Zams => "ZAMS",
                 Phase::PreMainSequence => "",
+                Phase::HeliumFlash => "helium flash",
+                Phase::EarlyAgb => "end of core He burning",
+                Phase::ThermallyPulsingAgb => "first thermal pulse",
             };
             phase_marks.push((xs[w], label));
         }

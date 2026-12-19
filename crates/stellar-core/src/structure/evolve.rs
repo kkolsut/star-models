@@ -67,7 +67,28 @@ pub enum StopCondition {
     Zams,
     /// Continue until the solver can no longer follow the star, or a safety limit is reached.
     AsFarAsPossible,
+    /// Stop when core helium burning is over (Y_c < 10⁻³ after helium
+    /// burning in the core; plan P.8).
+    EndOfCoreHelium,
+    /// Stop at the first thermal pulse on the AGB (plan P.8).
+    FirstThermalPulse,
+    /// Stop at carbon ignition, T_c ≥ [`CARBON_IGNITION_TC`] (plan P.8).
+    CarbonIgnition,
 }
+
+/// What a run does at helium ignition in a degenerate core (plan P.10).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FlashTreatment {
+    /// Stop there (stage 5; the default).
+    #[default]
+    Stop,
+    /// Follow the flash hydrostatically with small time steps (plan P.10).
+    Follow,
+}
+
+/// Central temperature taken as carbon ignition [K] (plan P.8; no carbon
+/// burning is modelled, so the run stops there).
+pub const CARBON_IGNITION_TC: f64 = 6e8;
 
 #[derive(Clone, Copy, Debug)]
 pub struct EvolutionOptions {
@@ -94,6 +115,74 @@ pub struct EvolutionOptions {
     pub dm_max: f64,
     /// Remeshing before every step (plan 5.R); `None` keeps the base mesh.
     pub remesh: Option<RemeshOptions>,
+    /// Energy form of ε_grav, −du/dt − P d(1/ρ)/dt, which includes the
+    /// composition term (plan P.5, D17); false: the c_P form −T ds/dt at fixed
+    /// composition (the default).
+    pub eps_grav_energy: bool,
+    /// Time-step limits after the main sequence (plan P.4); ∞ = off (the
+    /// default). Largest |Δ ln L_He| per step (where L_He > 10⁻³ L).
+    pub dlog_lhe: f64,
+    /// Largest change of the helium-core mass per step [M☉].
+    pub dm_core_max: f64,
+    /// Largest change of the central degeneracy parameter η_c per step.
+    pub deta_max: f64,
+    /// Smallest time step before the run gives up [yr] (1 yr by default;
+    /// flashes need seconds to hours).
+    pub min_dt_yr: f64,
+    /// Helium ignition in a degenerate core: stop or follow (plan P.10).
+    pub helium_flash: FlashTreatment,
+    /// Predictive mixing at the edge of a convective core (plan P.9): the
+    /// core is extended while the next point would be convective after being
+    /// mixed into it. Instant mixing only; off by default.
+    pub predictive_mixing: bool,
+    /// MLT++ (plan P.17): reduce the superadiabatic excess in
+    /// radiation-dominated envelopes near the Eddington limit. Off by default
+    /// (also in the post-main-sequence options).
+    pub mlt_plus_plus: bool,
+    /// pp chain with ³He out of equilibrium (plan P.6): the run starts with
+    /// X(³He) = [`HE3_INITIAL`] wherever there is hydrogen. Off by default.
+    pub he3_network: bool,
+}
+
+/// Initial ³He mass fraction of network runs (plan P.6): protosolar ³He plus
+/// the deuterium burnt to ³He before the ZAMS, about 3.4×10⁻⁵ + 4.2×10⁻⁵
+/// (³He/⁴He ≈ 1.66×10⁻⁴ and D/H ≈ 2×10⁻⁵ by number, quoted from memory
+/// **[check source]**). The core reaches its equilibrium value within a few
+/// Myr whatever the start.
+pub const HE3_INITIAL: f64 = 7.6e-5;
+
+/// Set the initial ³He of a network run on a model's profile.
+fn start_he3(model: &mut StarModel, on: bool) {
+    if !on || model.profile.x_he3.iter().any(|v| *v > 0.0) {
+        return;
+    }
+    let p = &mut model.profile;
+    p.x_he3 = (0..p.len()).map(|k| if p.x[k] > 0.0 { HE3_INITIAL.min(p.y[k]) } else { 0.0 }).collect();
+}
+
+impl EvolutionOptions {
+    /// Options for runs past the main sequence (plans P.3, P.4, P.5, P.10):
+    /// remeshing for evolved stars, the energy form of ε_grav, the
+    /// time-step limits on L_He (0.1 in ln), the helium-core mass
+    /// (10⁻³ M☉) and η_c (0.5), steps down to 10⁻⁶ yr, predictive mixing at
+    /// the edge of convective cores (plan P.9), and the helium flash followed
+    /// instead of stopping there.
+    pub fn post_main_sequence(stop: StopCondition) -> Self {
+        Self {
+            stop,
+            remesh: Some(RemeshOptions::evolved()),
+            eps_grav_energy: true,
+            dlog_lhe: 0.1,
+            dm_core_max: 1e-3,
+            deta_max: 0.5,
+            min_dt_yr: 1e-6,
+            helium_flash: FlashTreatment::Follow,
+            predictive_mixing: true,
+            he3_network: true,
+            max_steps: 20000,
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for EvolutionOptions {
@@ -110,6 +199,15 @@ impl Default for EvolutionOptions {
             wind: Wind::Off,
             dm_max: 1e-3,
             remesh: Some(RemeshOptions::default()),
+            eps_grav_energy: false,
+            dlog_lhe: f64::INFINITY,
+            dm_core_max: f64::INFINITY,
+            deta_max: f64::INFINITY,
+            min_dt_yr: MIN_DT_YR,
+            helium_flash: FlashTreatment::Stop,
+            predictive_mixing: false,
+            mlt_plus_plus: false,
+            he3_network: false,
         }
     }
 }
@@ -152,8 +250,19 @@ const MIN_DT_YR: f64 = 1.0;
 /// metallicity factor).
 pub fn wind_mdot(wind: &Wind, model: &StarModel) -> f64 {
     let g = &model.globals;
-    let z = model.profile.z.last().copied().unwrap_or(model.params.z);
-    wind.mdot(g.luminosity, g.radius, g.mass, g.teff, z)
+    let p = &model.profile;
+    let z = p.z.last().copied().unwrap_or(model.params.z);
+    let state = crate::physics::mass_loss::WindState {
+        l_lsun: g.luminosity,
+        r_rsun: g.radius,
+        m_msun: g.mass,
+        teff: g.teff,
+        z,
+        x_surf: p.x.last().copied().unwrap_or(model.params.x),
+        y_surf: p.y.last().copied().unwrap_or(1.0 - model.params.x - z),
+        agb: g.x_c < X_EXHAUSTED && g.y_c < X_EXHAUSTED,
+    };
+    wind.mdot_state(&state)
 }
 
 /// Largest time step [yr] keeping |ΔM|/M ≤ `dm_max` at the rate `mdot` [M☉ yr⁻¹].
@@ -172,6 +281,14 @@ pub struct Evolution {
     /// Still on the pre-main sequence (plan 9.4).
     pre_ms: bool,
     finished: Option<String>,
+    /// Smallest L_He [L☉] since the start of the early AGB, for the
+    /// detection of the first thermal pulse (plan P.8).
+    agb_lhe_min: f64,
+    /// A thermal pulse has occurred.
+    pulsing: bool,
+    /// (m, r) [g, cm] and age [yr] of the model before the current one, for
+    /// the acceleration check (plan P.10).
+    before: Option<(Vec<f64>, Vec<f64>, f64)>,
 }
 
 impl Evolution {
@@ -179,12 +296,24 @@ impl Evolution {
     pub fn new(mut zams: StarModel, opts: EvolutionOptions) -> Self {
         zams.globals.age_yr = 0.0;
         zams.globals.phase = Phase::Zams;
+        start_he3(&mut zams, opts.he3_network);
         let r_zams = zams.globals.radius;
         zams.globals.run = Some(RunTotals::start(&zams.globals));
         zams.globals.mdot_msun_yr = wind_mdot(&opts.wind, &zams);
         start_modes(&mut zams, &opts);
         let dt = (0.1 * burn_limit_s(&zams, opts.dx_max) / YEAR).clamp(MIN_DT_YR, 1e6);
-        Self { model: zams, dt_yr: dt, steps: 0, opts, r_zams, pre_ms: false, finished: None }
+        Self {
+            model: zams,
+            dt_yr: dt,
+            steps: 0,
+            opts,
+            r_zams,
+            pre_ms: false,
+            finished: None,
+            agb_lhe_min: f64::INFINITY,
+            pulsing: false,
+            before: None,
+        }
     }
 
     /// Start evolving from a pre-main-sequence model (plan 9.4; see
@@ -195,12 +324,24 @@ impl Evolution {
     pub fn pre_main_sequence(mut start: StarModel, opts: EvolutionOptions) -> Self {
         start.globals.age_yr = 0.0;
         start.globals.phase = Phase::PreMainSequence;
+        start_he3(&mut start, opts.he3_network);
         start.globals.run = Some(RunTotals::start(&start.globals));
         start.globals.mdot_msun_yr = wind_mdot(&opts.wind, &start);
         start_modes(&mut start, &opts);
         let dt = (PRE_MS_FIRST_STEP * kelvin_helmholtz_yr(&start)).max(MIN_DT_YR);
         let r = start.globals.radius;
-        Self { model: start, dt_yr: dt, steps: 0, opts, r_zams: r, pre_ms: true, finished: None }
+        Self {
+            model: start,
+            dt_yr: dt,
+            steps: 0,
+            opts,
+            r_zams: r,
+            pre_ms: true,
+            finished: None,
+            agb_lhe_min: f64::INFINITY,
+            pulsing: false,
+            before: None,
+        }
     }
 
     /// Whether the run is still on the pre-main sequence.
@@ -213,16 +354,29 @@ impl Evolution {
         if model.globals.run.is_none() {
             model.globals.run = Some(RunTotals::start(&model.globals));
         }
+        start_he3(&mut model, opts.he3_network);
         model.globals.mdot_msun_yr = wind_mdot(&opts.wind, &model);
         let pre_ms = model.globals.phase == Phase::PreMainSequence;
-        Self { model, dt_yr: dt_yr.max(MIN_DT_YR), steps: 0, opts, r_zams, pre_ms, finished: None }
+        let pulsing = model.globals.phase == Phase::ThermallyPulsingAgb;
+        Self {
+            dt_yr: dt_yr.max(opts.min_dt_yr),
+            model,
+            steps: 0,
+            opts,
+            r_zams,
+            pre_ms,
+            finished: None,
+            agb_lhe_min: f64::INFINITY,
+            pulsing,
+            before: None,
+        }
     }
 
     pub fn r_zams(&self) -> f64 {
         self.r_zams
     }
 
-    fn stop_reason(&self) -> Option<String> {
+    fn stop_reason(&self, physics: &Physics) -> Option<String> {
         let g = &self.model.globals;
         if self.steps >= self.opts.max_steps {
             return Some(format!("reached the limit of {} steps", self.opts.max_steps));
@@ -234,6 +388,14 @@ impl Evolution {
         if g.mass < m_min * (1.0 + 1e-9) && g.mdot_msun_yr < 0.0 {
             return Some(format!("the wind reduced the mass to {m_min} M☉, the lower limit of the model"));
         }
+        // Runs whose stop lies past the main sequence get the safety stops.
+        let open_ended = matches!(
+            self.opts.stop,
+            StopCondition::AsFarAsPossible
+                | StopCondition::EndOfCoreHelium
+                | StopCondition::FirstThermalPulse
+                | StopCondition::CarbonIgnition
+        );
         match self.opts.stop {
             StopCondition::EndOfMainSequence if g.x_c < X_EXHAUSTED => {
                 Some("central hydrogen exhausted: end of the main sequence".into())
@@ -242,10 +404,27 @@ impl Evolution {
             StopCondition::Age(a) if g.age_yr >= a * (1.0 - 1e-9) => {
                 Some(format!("reached the target age of {}", fmt_age(a)))
             }
-            StopCondition::AsFarAsPossible if g.teff < 2600.0 => {
+            StopCondition::EndOfCoreHelium if g.y_c < X_EXHAUSTED && g.x_c < X_EXHAUSTED && g.co_core_q > 0.0 => {
+                Some("central helium exhausted: end of core helium burning".into())
+            }
+            StopCondition::FirstThermalPulse if self.pulsing => Some("first thermal pulse on the AGB".into()),
+            _ if g.tc >= CARBON_IGNITION_TC
+                && matches!(self.opts.stop, StopCondition::CarbonIgnition | StopCondition::AsFarAsPossible)
+                && physics.red_giant_core() =>
+            {
+                Some(format!(
+                    "carbon ignition (T_c = {:.2e} K ≥ {CARBON_IGNITION_TC:.0e} K): carbon burning is not modelled",
+                    g.tc
+                ))
+            }
+            // Safety stops of the analytic physics (plan P.8: the full set has
+            // tables down to 500 K and reaches carbon ignition instead).
+            _ if open_ended && !physics.red_giant_core() && g.teff < 2600.0 => {
                 Some("T_eff dropped below 2600 K, outside the range of the analytic opacities".into())
             }
-            StopCondition::AsFarAsPossible if g.tc > 3e8 => Some("central temperature above 3 × 10⁸ K".into()),
+            _ if open_ended && !physics.red_giant_core() && g.tc > 3e8 => {
+                Some("central temperature above 3 × 10⁸ K".into())
+            }
             _ => None,
         }
     }
@@ -258,10 +437,14 @@ impl Evolution {
     /// as the core is degenerate.
     fn degenerate_core_stop(&self, physics: &Physics) -> Option<String> {
         let g = &self.model.globals;
-        if self.opts.stop != StopCondition::AsFarAsPossible
-            || !physics.eos.degenerate_electrons()
-            || !(g.eta_c > DEGENERATE_CORE_ETA)
-        {
+        let open_ended = matches!(
+            self.opts.stop,
+            StopCondition::AsFarAsPossible
+                | StopCondition::EndOfCoreHelium
+                | StopCondition::FirstThermalPulse
+                | StopCondition::CarbonIgnition
+        );
+        if !open_ended || !physics.eos.degenerate_electrons() || !(g.eta_c > DEGENERATE_CORE_ETA) {
             return None;
         }
         if !physics.red_giant_core() {
@@ -272,6 +455,9 @@ impl Evolution {
             ));
         }
         let l_he = helium_luminosity_lsun(&self.model);
+        if self.opts.helium_flash == FlashTreatment::Follow {
+            return None;
+        }
         (l_he >= HELIUM_IGNITION_LSUN).then(|| {
             format!(
                 "helium ignited in the degenerate core (L_He = {l_he:.0} L☉, η_c = {:.1}, M_He-core = {:.3} M☉): \
@@ -282,12 +468,34 @@ impl Evolution {
         })
     }
 
+    /// The phase after the first-thermal-pulse detection (plan P.8): on the
+    /// early AGB the smallest L_He is tracked; a helium-shell flash, L_He above
+    /// 10× that minimum and above the hydrogen-burning luminosity, marks the
+    /// first thermal pulse, and every later model is on the thermally pulsing
+    /// AGB.
+    fn thermal_pulse_check(lhe_min: &mut f64, pulsing: &mut bool, phase: Phase, m: &StarModel) -> Phase {
+        if *pulsing {
+            return Phase::ThermallyPulsingAgb;
+        }
+        if phase != Phase::EarlyAgb {
+            return phase;
+        }
+        let g = &m.globals;
+        *lhe_min = lhe_min.min(g.l_he_lsun);
+        if g.l_he_lsun > 10.0 * *lhe_min && g.l_he_lsun > g.l_h_lsun {
+            *pulsing = true;
+            Phase::ThermallyPulsingAgb
+        } else {
+            phase
+        }
+    }
+
     /// Advance by one time step (with retries at smaller Δt if needed).
     pub fn step(&mut self, physics: &Physics, ctl: &mut dyn SolveControl) -> Result<EvolutionStep, SolveError> {
         if let Some(r) = &self.finished {
             return Ok(EvolutionStep::Finished(r.clone()));
         }
-        if let Some(r) = self.stop_reason() {
+        if let Some(r) = self.stop_reason(physics) {
             self.finished = Some(r.clone());
             return Ok(EvolutionStep::Finished(r));
         }
@@ -295,6 +503,11 @@ impl Evolution {
             self.finished = Some(r.clone());
             return Ok(EvolutionStep::Finished(r));
         }
+        self.model.mix_core_end = if self.opts.predictive_mixing && !self.model.params.mixing.diffusive() {
+            predictive_core_end(&self.model, physics)
+        } else {
+            None
+        };
         let old = &self.model;
         let age = old.globals.age_yr;
         let mass_old = old.globals.mass;
@@ -303,7 +516,7 @@ impl Evolution {
             .dt_yr
             .min(burn_limit_s(old, self.opts.dx_max) / YEAR)
             .min(wind_limit_yr(mass_old, mdot, self.opts.dm_max))
-            .max(MIN_DT_YR);
+            .max(self.opts.min_dt_yr);
         let target_age = match self.opts.stop {
             StopCondition::Age(a) => a.min(self.opts.max_age_yr),
             _ => self.opts.max_age_yr,
@@ -333,6 +546,9 @@ impl Evolution {
             (old.solution.clone(), y0)
         };
 
+        // The previous model's own composition, for the energy form of ε_grav.
+        let comps_old = if self.opts.eps_grav_energy { model_compositions(old) } else { Vec::new() };
+
         let mut attempts = 0;
         loop {
             attempts += 1;
@@ -347,12 +563,21 @@ impl Evolution {
                 }
                 at_fixed_mass(q_old, &comps_burnt, &ln_p, &ln_t, mass_old, mass_new, dt * YEAR, old.params.f_cno)
             } else {
-                (comps_burnt.clone(), PrevStep { ln_p: ln_p.clone(), ln_t: ln_t.clone(), dt: dt * YEAR })
+                (comps_burnt.clone(), PrevStep::new(ln_p.clone(), ln_t.clone(), dt * YEAR))
+            };
+            // The old composition goes through the same maps as the new one.
+            let mut comp_old = if comps_old.is_empty() || mass_new == mass_old {
+                comps_old.clone()
+            } else {
+                at_fixed_mass(q_old, &comps_old, &ln_p, &ln_t, mass_old, mass_new, dt * YEAR, old.params.f_cno).0
             };
             if remeshed {
                 let m_old: Vec<f64> = q_old.iter().map(|q| q * mass_new).collect();
                 let m_new: Vec<f64> = q_new.iter().map(|q| q * mass_new).collect();
                 comps = remap_composition(&m_old, &comps, &m_new, old.params.f_cno);
+                if !comp_old.is_empty() {
+                    comp_old = remap_composition(&m_old, &comp_old, &m_new, old.params.f_cno);
+                }
                 if !j.is_empty() {
                     j = remap_conservative(&m_old, &j, &m_new);
                 }
@@ -361,7 +586,11 @@ impl Evolution {
                 prev.ln_p = pt.iter().step_by(2).copied().collect();
                 prev.ln_t = pt.iter().skip(1).step_by(2).copied().collect();
             }
-            let opts = NewtonOptions { max_iter: 40, tol: 1e-8 };
+            prev.comp_old = comp_old;
+            if self.opts.mlt_plus_plus {
+                prev.mltpp_alpha = mltpp_boost(old);
+            }
+            let opts = NewtonOptions::new(40, 1e-8);
             match solve_structure_rotating(
                 &old.params,
                 mass_new,
@@ -376,8 +605,11 @@ impl Evolution {
                 ctl,
             ) {
                 Ok(mut m) => {
+                    // Largest change relative to its target: the structure
+                    // (dlog_target) and the post-main-sequence limits (plan P.4).
                     let change = max_change(&y_old, old.globals.luminosity, &m);
-                    if change > self.opts.reject_factor * self.opts.dlog_target && dt > MIN_DT_YR && attempts < 12 {
+                    let ratio = (change / self.opts.dlog_target).max(phase_change_ratio(old, &m, &self.opts));
+                    if ratio > self.opts.reject_factor && dt > self.opts.min_dt_yr && attempts < 12 {
                         dt *= 0.5;
                         continue;
                     }
@@ -391,24 +623,30 @@ impl Evolution {
                             Phase::PreMainSequence
                         }
                     } else {
-                        classify(&m, self.r_zams)
+                        let p = classify(&m, self.r_zams);
+                        Self::thermal_pulse_check(&mut self.agb_lhe_min, &mut self.pulsing, p, &m)
                     };
-                    m.globals.run = Some(accumulate_run(old, &m, &comps_burnt, physics, dt * YEAR));
+                    if let Some((mb, rb, age_b)) = &self.before {
+                        m.globals.accel_ratio = acceleration_ratio(mb, rb, *age_b, old, &m);
+                    }
+                    m.globals.run =
+                        Some(accumulate_run(old, &m, &comps_burnt, physics, dt * YEAR, self.opts.eps_grav_energy));
                     m.globals.mdot_msun_yr = wind_mdot(&self.opts.wind, &m);
                     if self.opts.pulsation {
                         m.pulsation = pulsation::fundamental_mode(&m, old.pulsation.as_ref()).ok();
                         m.overtones = overtone_modes(&m, self.opts.overtones, &old.overtones);
                     }
-                    let grow = (self.opts.dlog_target / change.max(1e-9)).clamp(0.5, 2.0);
+                    let grow = (1.0 / ratio.max(1e-9)).clamp(0.5, 2.0);
                     self.dt_yr = dt * grow;
                     self.steps += 1;
+                    self.before = Some((old.profile.m.clone(), old.profile.r.clone(), old.globals.age_yr));
                     self.model = m;
                     return Ok(EvolutionStep::Advanced { dt_yr: dt, attempts });
                 }
                 Err(SolveError::Cancelled) => return Err(SolveError::Cancelled),
                 Err(e) => {
                     dt /= 3.0;
-                    if dt < MIN_DT_YR || attempts >= 12 {
+                    if dt < self.opts.min_dt_yr || attempts >= 12 {
                         let reason = format!("the solver could not continue ({e})");
                         self.finished = Some(reason.clone());
                         return Ok(EvolutionStep::Finished(reason));
@@ -433,16 +671,13 @@ fn at_fixed_mass(
     dt_s: f64,
     f_cno: f64,
 ) -> (Vec<Composition>, PrevStep) {
-    let v: Vec<f64> = comps.iter().flat_map(|c| [c.x, c.y, c.z, c.x_c, c.x_o]).collect();
-    let v = remap_fixed_mass(q, &v, 5, mass_old, mass_new);
-    let comps = v.chunks(5).map(|c| normalised(c[0], c[1], c[2], c[3], c[4], f_cno)).collect();
+    let v: Vec<f64> = comps.iter().flat_map(|c| [c.x, c.y, c.z, c.x_c, c.x_o, c.x_he3]).collect();
+    let v = remap_fixed_mass(q, &v, 6, mass_old, mass_new);
+    let comps = v.chunks(6).map(|c| with_he3(normalised(c[0], c[1], c[2], c[3], c[4], f_cno), c[5])).collect();
     let pt: Vec<f64> = ln_p.iter().zip(ln_t).flat_map(|(p, t)| [*p, *t]).collect();
     let pt = remap_fixed_mass(q, &pt, 2, mass_old, mass_new);
-    let prev = PrevStep {
-        ln_p: pt.iter().step_by(2).copied().collect(),
-        ln_t: pt.iter().skip(1).step_by(2).copied().collect(),
-        dt: dt_s,
-    };
+    let prev =
+        PrevStep::new(pt.iter().step_by(2).copied().collect(), pt.iter().skip(1).step_by(2).copied().collect(), dt_s);
     (comps, prev)
 }
 
@@ -597,7 +832,14 @@ pub fn q_h_eff(model: &StarModel) -> f64 {
 
 /// Totals of the run after the step from `old` to `new` (time step `dt_s`,
 /// composition `comps` after the composition step, on the old model's mesh).
-fn accumulate_run(old: &StarModel, new: &StarModel, comps: &[Composition], physics: &Physics, dt_s: f64) -> RunTotals {
+fn accumulate_run(
+    old: &StarModel,
+    new: &StarModel,
+    comps: &[Composition],
+    physics: &Physics,
+    dt_s: f64,
+    energy_form: bool,
+) -> RunTotals {
     let mut run = old.globals.run.unwrap_or_else(|| RunTotals::start(&old.globals));
     run.l_dt += new.globals.luminosity * L_SUN * dt_s;
     run.nuc_dt += new.globals.e_nuc * dt_s;
@@ -644,6 +886,11 @@ fn accumulate_run(old: &StarModel, new: &StarModel, comps: &[Composition], physi
     run.nuc_dt_ca += g_old.e_nuc * g_old.frac_ca * dt_s;
     // Composition term of ε_grav, −(∂h/∂X_i)_{P,T} dX_i/dt, evaluated at the
     // previous (P, T): Σ Δm [h(P, T, X_new) − h(P, T, X_old)], h = u + P/ρ.
+    // The energy form of ε_grav (plan P.5) contains it: nothing to add.
+    if energy_form {
+        run.max_screening = run.max_screening.max(new.globals.screening.max_exponent);
+        return run;
+    }
     let dm = point_masses(&p.m);
     let h = |k: usize, c: &Composition| {
         let s = physics.eos.eval(p.p[k], p.t[k], c);
@@ -717,15 +964,85 @@ pub fn core_overshoot(p: &Profile, zones: &[ConvectiveZone], alpha_ov: f64) -> O
     Some(CoreOvershoot { r_cc, r_ov, q_ov: at(&p.q, r_ov), k_ov })
 }
 
+/// Last point of the convective core extended by predictive mixing (plan P.9,
+/// after Paxton et al. 2018, ApJS 234, 34, §2): the next point outside the core
+/// is mixed into it tentatively (mass average of X, Y, Z₀, C, O); if it is then
+/// convective (∇_rad > ∇_ad, or ∇_L with the Ledoux option, evaluated with the
+/// EOS and opacity at its P, T, L, m and the mixed composition), the core
+/// grows by that point and the test is repeated. Growing helium-burning cores,
+/// whose edge becomes convective only once carbon and oxygen raise the
+/// opacity, then grow continuously instead of splitting. `None` without a
+/// convective core or when nothing is added.
+pub fn predictive_core_end(model: &StarModel, physics: &Physics) -> Option<usize> {
+    use crate::constants::{A_RAD, C as C_LIGHT, FOUR_PI as PI4, G as G_N};
+    let p = &model.profile;
+    let n = p.len();
+    if n < 3 || !p.convective[0] {
+        return None;
+    }
+    let mut b = p.convective.iter().take_while(|&&c| c).count() - 1;
+    let start = b;
+    let dm = point_masses(&p.m);
+    let comp_k = |k: usize| p.composition_at(k, model.params.f_cno);
+    let mut mass: f64 = dm[..=b].iter().sum();
+    let mut acc = [0.0; 5];
+    for (k, &dmk) in dm.iter().enumerate().take(b + 1) {
+        let c = comp_k(k);
+        for (a, v) in acc.iter_mut().zip([c.x, c.y, c.z, c.x_c, c.x_o]) {
+            *a += dmk * v;
+        }
+    }
+    // At most half of the remaining points: a guard, not a physical limit.
+    let limit = b + (n - b) / 2;
+    while b + 1 < limit {
+        let k = b + 1;
+        let c = comp_k(k);
+        let mut trial = acc;
+        for (a, v) in trial.iter_mut().zip([c.x, c.y, c.z, c.x_c, c.x_o]) {
+            *a += dm[k] * v;
+        }
+        let m_tot = mass + dm[k];
+        let mixed = normalised(
+            trial[0] / m_tot,
+            trial[1] / m_tot,
+            trial[2] / m_tot,
+            trial[3] / m_tot,
+            trial[4] / m_tot,
+            model.params.f_cno,
+        );
+        let eos = physics.eos.eval(p.p[k], p.t[k], &mixed);
+        let kappa = physics.opacity.kappa(eos.rho, p.t[k], &mixed);
+        let nabla_rad = 3.0 * kappa * p.l[k] * p.p[k] / (4.0 * PI4 * A_RAD * C_LIGHT * G_N * p.m[k] * p.t[k].powi(4));
+        let nabla_crit = if model.params.mixing.ledoux && p.nabla_l.len() == n {
+            eos.nabla_ad + (p.nabla_l[k] - p.nabla_ad[k])
+        } else {
+            eos.nabla_ad
+        };
+        if !(nabla_rad > nabla_crit) {
+            break;
+        }
+        acc = trial;
+        mass = m_tot;
+        b = k;
+    }
+    (b > start).then_some(b)
+}
+
 /// Index ranges [a, b] mixed as one unit: the convective runs, with a
-/// convective core extended by step overshoot (runs it reaches are merged).
+/// convective core extended by step overshoot and predictive mixing (runs it
+/// reaches are merged).
 pub(crate) fn mixed_runs(model: &StarModel) -> Vec<(usize, usize)> {
     let p = &model.profile;
     let mut runs = convective_runs(&super::mixing::mixing_flags(p, &model.params));
-    if let Some(ov) = core_overshoot(p, &model.zones, model.params.alpha_ov)
+    let k_ov = core_overshoot(p, &model.zones, model.params.alpha_ov).map(|ov| ov.k_ov);
+    let k_end = match (k_ov, model.mix_core_end) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+    if let Some(k_end) = k_end
         && runs.first().is_some_and(|r| r.0 == 0)
     {
-        let mut b = runs[0].1.max(ov.k_ov);
+        let mut b = runs[0].1.max(k_end);
         let mut i = 1;
         while i < runs.len() && runs[i].0 <= b + 1 {
             b = b.max(runs[i].1);
@@ -751,22 +1068,28 @@ pub fn advance_composition(model: &StarModel, dt_s: f64) -> Vec<Composition> {
     }
 }
 
+/// The composition of every point of `model`, as stored in its profile.
+pub fn model_compositions(model: &StarModel) -> Vec<Composition> {
+    (0..model.profile.len()).map(|k| model.profile.composition_at(k, model.params.f_cno)).collect()
+}
+
 /// Every mixed zone of `model` mixed to its mass average (no burning).
 pub fn instant_mixing(model: &StarModel) -> Vec<Composition> {
     let p = &model.profile;
     let n = p.len();
     let (mut x, mut y, mut z) = (p.x.clone(), p.y.clone(), p.z.clone());
     let (mut xc, mut xo): (Vec<f64>, Vec<f64>) = (0..n).map(|k| p.c_o_at(k)).unzip();
+    let mut x3: Vec<f64> = (0..n).map(|k| p.x_he3.get(k).copied().unwrap_or(0.0)).collect();
     let dm = point_masses(&p.m);
     for (a, b) in mixed_runs(model) {
         let mass: f64 = dm[a..=b].iter().sum::<f64>().max(f64::MIN_POSITIVE);
-        for v in [&mut x, &mut y, &mut z, &mut xc, &mut xo] {
+        for v in [&mut x, &mut y, &mut z, &mut xc, &mut xo, &mut x3] {
             let avg = (a..=b).map(|k| v[k] * dm[k]).sum::<f64>() / mass;
             v[a..=b].iter_mut().for_each(|e| *e = avg);
         }
     }
     let f_cno = model.params.f_cno;
-    (0..n).map(|k| normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno)).collect()
+    (0..n).map(|k| with_he3(normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno), x3[k])).collect()
 }
 
 /// Specific angular momentum after the mixing step of Δt [s] (plan 5.2):
@@ -793,11 +1116,41 @@ fn burn(model: &StarModel, mixed: Vec<Composition>, dt_s: f64) -> Vec<Compositio
     let z: Vec<f64> = mixed.iter().map(|c| c.z).collect();
     let mut xc: Vec<f64> = mixed.iter().map(|c| c.x_c).collect();
     let mut xo: Vec<f64> = mixed.iter().map(|c| c.x_o).collect();
+    let mut x3: Vec<f64> = mixed.iter().map(|c| c.x_he3).collect();
     let r = burning_rates(model);
+    let p = &model.profile;
+    // CNO part of the hydrogen burning rate, zone-averaged like `r.h` (the
+    // network cells burn their pp share themselves).
+    let cno_rate = if x3.iter().any(|v| *v > 0.0) {
+        let mut h: Vec<f64> = p.eps_cno.iter().map(|e| e / Q_CNO).collect();
+        let dm = point_masses(&p.m);
+        for (a, b) in mixed_runs(model) {
+            let mass: f64 = dm[a..=b].iter().sum::<f64>().max(f64::MIN_POSITIVE);
+            let avg = (a..=b).map(|k| h[k] * dm[k]).sum::<f64>() / mass;
+            h[a..=b].iter_mut().for_each(|v| *v = avg);
+        }
+        h
+    } else {
+        Vec::new()
+    };
     for k in 0..n {
-        let burnt_h = (r.h[k] * dt_s).min(x[k]).max(0.0);
-        x[k] -= burnt_h;
-        y[k] += burnt_h;
+        if x3[k] > 0.0 && x[k] > 0.0 {
+            // pp chain with ³He out of equilibrium (plan P.6), at the previous
+            // model's ρ, T, η; then the CNO cycle.
+            let c = mixed[k];
+            let lam = crate::physics::nuclear::pp_lambdas(p.rho[k], p.t[k], p.eta[k], &c);
+            let (dx, dx3, dy) = crate::physics::pp_network::step(p.rho[k], x[k], y[k], x3[k], &lam, dt_s);
+            x[k] += dx;
+            y[k] += dy;
+            x3[k] = (x3[k] + dx3).max(0.0);
+            let burnt = (cno_rate[k] * dt_s).min(x[k]).max(0.0);
+            x[k] -= burnt;
+            y[k] += burnt;
+        } else {
+            let burnt_h = (r.h[k] * dt_s).min(x[k]).max(0.0);
+            x[k] -= burnt_h;
+            y[k] += burnt_h;
+        }
         let burnt_he = (r.he[k] * dt_s).min(y[k]).max(0.0);
         y[k] -= burnt_he;
         xc[k] += burnt_he;
@@ -807,17 +1160,37 @@ fn burn(model: &StarModel, mixed: Vec<Composition>, dt_s: f64) -> Vec<Compositio
         y[k] -= burnt_c / 3.0;
         xo[k] += 4.0 / 3.0 * burnt_c;
     }
+    // Network cells burn individually: mix the mixed zones again (mass
+    // average, conservative), as the zone-averaged rates do for the rest.
+    if x3.iter().any(|v| *v > 0.0) {
+        let dm = point_masses(&p.m);
+        for (a, b) in mixed_runs(model) {
+            if !(a..=b).any(|k| x3[k] > 0.0) {
+                continue;
+            }
+            let mass: f64 = dm[a..=b].iter().sum::<f64>().max(f64::MIN_POSITIVE);
+            for v in [&mut x, &mut y, &mut x3] {
+                let avg = (a..=b).map(|k| v[k] * dm[k]).sum::<f64>() / mass;
+                v[a..=b].iter_mut().for_each(|e| *e = avg);
+            }
+        }
+    }
     let f_cno = model.params.f_cno;
-    (0..n).map(|k| normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno)).collect()
+    (0..n).map(|k| with_he3(normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno), x3[k])).collect()
 }
 
 /// Composition from (possibly slightly unnormalised) mass fractions, scaled
 /// to sum to 1, with the CNO catalysts f_CNO Z₀ + X_C.
+/// `c` with the ³He mass fraction `x3` (plan P.6), limited to Y.
+pub(crate) fn with_he3(c: Composition, x3: f64) -> Composition {
+    Composition { x_he3: x3.clamp(0.0, c.y), ..c }
+}
+
 pub(crate) fn normalised(x: f64, y: f64, z: f64, x_c: f64, x_o: f64, f_cno: f64) -> Composition {
     let v = [x, y, z, x_c, x_o].map(|v| v.max(0.0));
     let s: f64 = v.iter().sum();
     let [x, y, z, x_c, x_o] = v.map(|v| v / s);
-    Composition { x, y, z, x_cno: Composition::cno_catalysts(f_cno, z, x_c), x_c, x_o }
+    Composition { x, y, z, x_cno: Composition::cno_catalysts(f_cno, z, x_c), x_c, x_o, x_he3: 0.0 }
 }
 
 /// Largest change of ln r, ln P, ln T over the star, and of ln L at the
@@ -833,10 +1206,117 @@ fn max_change(y_old: &[f64], l_old: f64, b: &StarModel) -> f64 {
     d.max((b.globals.luminosity / l_old).ln().abs())
 }
 
-/// Evolutionary phase from the model's state.
+/// Largest |r̈| r²/(G m) at fixed m from three models (plan P.10): the
+/// model before the previous one (`m_b`, `r_b` at `age_b`), the previous and
+/// the new one, r̈ ≈ 2 (v₂ − v₁)/(Δt₁ + Δt₂) with the velocities over the two
+/// steps; r interpolated linearly in m. The central point is skipped.
+pub fn acceleration_ratio(m_b: &[f64], r_b: &[f64], age_b: f64, old: &StarModel, new: &StarModel) -> f64 {
+    let at = |m: &[f64], r: &[f64], x: f64| -> f64 {
+        let n = m.len();
+        let i = m.partition_point(|&v| v < x).clamp(1, n - 1);
+        let w = ((x - m[i - 1]) / (m[i] - m[i - 1])).clamp(0.0, 1.0);
+        r[i - 1] + w * (r[i] - r[i - 1])
+    };
+    let dt1 = (old.globals.age_yr - age_b) * YEAR;
+    let dt2 = (new.globals.age_yr - old.globals.age_yr) * YEAR;
+    if !(dt1 > 0.0 && dt2 > 0.0) {
+        return 0.0;
+    }
+    let p = &new.profile;
+    let mut worst: f64 = 0.0;
+    for k in 1..p.len() {
+        let x = p.m[k];
+        let (r0, r1, r2) = (at(m_b, r_b, x), at(&old.profile.m, &old.profile.r, x), p.r[k]);
+        let acc = 2.0 * ((r2 - r1) / dt2 - (r1 - r0) / dt1) / (dt1 + dt2);
+        worst = worst.max(acc.abs() * r2 * r2 / (crate::constants::G * x));
+    }
+    worst
+}
+
+/// λ_max = max L_rad/L_Edd and β_min = min P_gas/P of a model as MESA forms
+/// them for MLT++ (plan P.17): β_min over all points, times (1 + X_c); λ_max over
+/// the points outside the β minimum, with L_rad = L ∇/∇_rad and
+/// L_Edd = 4πcGm/κ.
+pub fn eddington_measures(model: &StarModel) -> (f64, f64) {
+    use crate::constants::{C, FOUR_PI, G};
+    let p = &model.profile;
+    let n = p.len();
+    let (k_beta, beta) = (0..n).map(|k| (k, p.beta[k])).fold((0, 1.0), |a, b| if b.1 < a.1 { b } else { a });
+    let beta = beta * (1.0 + p.x[0]);
+    let lambda = (k_beta.max(1)..n)
+        .map(|k| {
+            let l_rad = p.l[k] * (p.nabla[k] / p.nabla_rad[k]).min(1.0);
+            l_rad * p.kappa[k] / (FOUR_PI * C * G * p.m[k])
+        })
+        .fold(0.0, f64::max)
+        .min(1.0);
+    (lambda, beta)
+}
+
+/// MLT++ boost fraction of a model (plan P.17).
+pub fn mltpp_boost(model: &StarModel) -> f64 {
+    let (lambda, beta) = eddington_measures(model);
+    crate::physics::mltpp::boost_fraction(lambda, beta)
+}
+
+/// Helium-core mass [M☉] with the edge X = 10⁻³ interpolated linearly in q
+/// between the last point below and the first point above it (plan P.4).
+/// Unlike [`crate::structure::model::Globals::he_core_q`], which jumps by a whole
+/// cell when a point crosses the threshold, it changes continuously in time;
+/// a time-step limit on the point-wise value can never be met when one cell
+/// holds more than the limit (the step then shrinks without end as the
+/// crossing approaches).
+pub fn he_core_mass_interpolated(model: &StarModel) -> f64 {
+    let p = &model.profile;
+    let lim = X_EXHAUSTED;
+    let k = p.x.iter().take_while(|&&x| x < lim).count();
+    let q = if k == 0 {
+        0.0
+    } else if k >= p.len() {
+        1.0
+    } else {
+        let (x0, x1) = (p.x[k - 1], p.x[k]);
+        let w = ((lim - x0) / (x1 - x0)).clamp(0.0, 1.0);
+        p.q[k - 1] + w * (p.q[k] - p.q[k - 1])
+    };
+    q * model.globals.mass
+}
+
+/// Largest change of the post-main-sequence quantities relative to their
+/// limits (plan P.4): ln L_He (where L_He > 10⁻³ L in both models), the
+/// helium-core mass and η_c. 0 when the limits are off.
+fn phase_change_ratio(old: &StarModel, new: &StarModel, o: &EvolutionOptions) -> f64 {
+    let (a, b) = (&old.globals, &new.globals);
+    let mut r: f64 = 0.0;
+    if o.dlog_lhe.is_finite() && a.l_he_lsun > 1e-3 * a.luminosity && b.l_he_lsun > 1e-3 * b.luminosity {
+        r = r.max((b.l_he_lsun / a.l_he_lsun).ln().abs() / o.dlog_lhe);
+    }
+    if o.dm_core_max.is_finite() {
+        // Only the growth of an existing core: when a convective core runs out
+        // of hydrogen, the whole mixed core (uniform X) crosses the threshold
+        // in one step, an event that no step size can resolve (a limit on it
+        // made the 5 M☉ run's step shrink without end at X_c = 10⁻³).
+        let (ma, mb) = (he_core_mass_interpolated(old), he_core_mass_interpolated(new));
+        if ma > 0.0 && mb > 0.0 {
+            r = r.max((mb - ma).abs() / o.dm_core_max);
+        }
+    }
+    if o.deta_max.is_finite() && a.eta_c.is_finite() && b.eta_c.is_finite() {
+        r = r.max((b.eta_c - a.eta_c).abs() / o.deta_max);
+    }
+    r
+}
+
+/// Evolutionary phase from the model's state (plan P.8 for the phases past
+/// the red-giant branch; the first thermal pulse needs the run's history, see
+/// [`Evolution`]).
 pub fn classify(m: &StarModel, r_zams: f64) -> Phase {
     let g = &m.globals;
-    if g.frac_3a > 0.1 {
+    if g.x_c < X_EXHAUSTED && g.y_c < X_EXHAUSTED && g.co_core_q > 0.0 {
+        Phase::EarlyAgb
+    } else if g.eta_c > DEGENERATE_CORE_ETA && g.l_he_lsun >= HELIUM_IGNITION_LSUN {
+        Phase::HeliumFlash
+    } else if g.frac_3a > 0.1 {
         Phase::CoreHelium
     } else if g.x_c >= X_EXHAUSTED {
         if g.age_yr > 0.0 { Phase::MainSequence } else { Phase::Zams }
@@ -855,6 +1335,101 @@ mod tests {
     fn sun() -> StarModel {
         solve_model(&StarParams { n_points: 300, ..StarParams::sun() }, &Physics::analytic(), None, &mut NoControl)
             .unwrap()
+    }
+
+    /// Plan P.8: phases past core helium burning and the new stops, on a
+    /// solar model whose globals are set to the states in question (the
+    /// classification and the stops look at the globals only).
+    #[test]
+    fn phases_and_stops_after_core_helium_burning() {
+        let base = sun();
+        let r_zams = base.globals.radius;
+        let with = |f: &dyn Fn(&mut crate::structure::model::Globals)| {
+            let mut m = base.clone();
+            f(&mut m.globals);
+            m
+        };
+        let core_he = with(&|g| {
+            g.x_c = 0.0;
+            g.y_c = 0.5;
+            g.frac_3a = 0.9;
+        });
+        assert_eq!(classify(&core_he, r_zams), Phase::CoreHelium);
+        let flash = with(&|g| {
+            g.x_c = 0.0;
+            g.eta_c = 5.0;
+            g.l_he_lsun = 1e4;
+            g.frac_3a = 0.9;
+        });
+        assert_eq!(classify(&flash, r_zams), Phase::HeliumFlash);
+        let agb = with(&|g| {
+            g.x_c = 0.0;
+            g.y_c = 1e-4;
+            g.co_core_q = 0.1;
+            g.he_core_q = 0.3;
+        });
+        assert_eq!(classify(&agb, r_zams), Phase::EarlyAgb);
+        // The end of core helium burning stops a run that asks for it.
+        let opts = EvolutionOptions { stop: StopCondition::EndOfCoreHelium, ..Default::default() };
+        let mut e = Evolution::resume(agb.clone(), 1e3, r_zams, opts);
+        match e.step(&Physics::analytic(), &mut NoControl).unwrap() {
+            EvolutionStep::Finished(r) => assert!(r.contains("end of core helium burning"), "{r}"),
+            other => panic!("{other:?}"),
+        }
+        // A thermal pulse: L_He ten times its early-AGB minimum and above L_H.
+        let (mut lmin, mut pulsing) = (f64::INFINITY, false);
+        let quiet = with(&|g| {
+            g.l_he_lsun = 10.0;
+            g.l_h_lsun = 100.0;
+        });
+        let pulse = with(&|g| {
+            g.l_he_lsun = 1e5;
+            g.l_h_lsun = 100.0;
+        });
+        assert_eq!(Evolution::thermal_pulse_check(&mut lmin, &mut pulsing, Phase::EarlyAgb, &quiet), Phase::EarlyAgb);
+        assert_eq!(
+            Evolution::thermal_pulse_check(&mut lmin, &mut pulsing, Phase::EarlyAgb, &pulse),
+            Phase::ThermallyPulsingAgb
+        );
+        assert_eq!(
+            Evolution::thermal_pulse_check(&mut lmin, &mut pulsing, Phase::EarlyAgb, &quiet),
+            Phase::ThermallyPulsingAgb
+        );
+        // Carbon ignition ends runs with the red-giant core physics only.
+        let hot = with(&|g| g.tc = 7e8);
+        let opts = EvolutionOptions { stop: StopCondition::CarbonIgnition, ..Default::default() };
+        let e = Evolution::resume(hot, 1e3, r_zams, opts);
+        assert!(e.stop_reason(&Physics::analytic()).is_some_and(|r| r.contains("3 × 10⁸")));
+        let rg = Physics::from_options(&crate::physics::options::PhysicsOptions::red_giant());
+        assert!(e.stop_reason(&rg).is_some_and(|r| r.contains("carbon ignition")));
+    }
+
+    /// Plan P.4: the interpolated helium-core mass is continuous when a point
+    /// crosses X = 10⁻³ (the point-wise one jumps by a whole cell; a limit on
+    /// it made the time step shrink without end, found in the 1 M☉ run).
+    #[test]
+    fn interpolated_core_mass_is_continuous() {
+        let mut m = sun();
+        let n = m.profile.len();
+        let k = n / 4;
+        let set = |m: &mut StarModel, xk: f64| {
+            for (j, x) in m.profile.x.iter_mut().enumerate() {
+                *x = if j < k {
+                    0.0
+                } else if j == k {
+                    xk
+                } else {
+                    0.7
+                };
+            }
+        };
+        set(&mut m, X_EXHAUSTED * (1.0 + 1e-9));
+        let above = he_core_mass_interpolated(&m);
+        set(&mut m, X_EXHAUSTED * (1.0 - 1e-9));
+        let below = he_core_mass_interpolated(&m);
+        let cell = (m.profile.q[k + 1] - m.profile.q[k]) * m.globals.mass;
+        assert!((above - below).abs() < 1e-6 * cell, "{above} vs {below}");
+        assert!((above - m.profile.q[k] * m.globals.mass).abs() < 1e-6 * cell);
     }
 
     /// Plan 1.2: wherever ε_3α > 0 the helium consumption limits the step.

@@ -75,6 +75,98 @@ pub fn loss_rate(l_lsun: f64, r_rsun: f64, m_msun: f64, teff: f64, z: f64, eta: 
     }
 }
 
+/// Vink, de Koter & Lamers (2001) rate −Ṁ [M☉ yr⁻¹] for L [L☉], M [M☉],
+/// T_eff [K] and metallicity Z (plan P.12): their eq. 24 on the hot side and
+/// eq. 25 on the cool side of the bi-stability jump, with v∞/v_esc = 2.6 and
+/// 1.3 scaled by (Z/Z☉)^0.13, the jump temperature from their eqs. 14–15 and a
+/// linear blend over ±100 K; Z☉ = 0.019. Transcribed as implemented in MESA
+/// (`star/private/winds.f90`, `eval_Vink_wind`, read 2026-12-12); the paper
+/// itself was not read **[check source]**.
+pub fn vink(l_lsun: f64, m_msun: f64, teff: f64, z: f64) -> f64 {
+    let zr = (z.max(1e-10) / Z_REF).log10();
+    let alfa = if teff > 27500.0 {
+        1.0
+    } else if teff < 22500.0 {
+        0.0
+    } else {
+        let t_jump = 1e3 * (61.2 + 2.59 * (-13.636 + 0.889 * zr));
+        let dt = 100.0;
+        ((teff - (t_jump - dt)) / (2.0 * dt)).clamp(0.0, 1.0)
+    };
+    let hot = || {
+        let v = 2.6 * 10f64.powf(0.13 * zr);
+        10f64.powf(
+            -6.697 + 2.194 * (l_lsun / 1e5).log10() - 1.313 * (m_msun / 30.0).log10() - 1.226 * (v / 2.0).log10()
+                + 0.933 * (teff / 4e4).log10()
+                - 10.92 * (teff / 4e4).log10().powi(2)
+                + 0.85 * zr,
+        )
+    };
+    let cool = || {
+        let v = 1.3 * 10f64.powf(0.13 * zr);
+        10f64.powf(
+            -6.688 + 2.210 * (l_lsun / 1e5).log10() - 1.339 * (m_msun / 30.0).log10() - 1.601 * (v / 2.0).log10()
+                + 1.07 * (teff / 2e4).log10()
+                + 0.85 * zr,
+        )
+    };
+    let w1 = if alfa > 0.0 { hot() } else { 0.0 };
+    let w2 = if alfa < 1.0 { cool() } else { 0.0 };
+    alfa * w1 + (1.0 - alfa) * w2
+}
+
+/// Nugis & Lamers (2000) rate for helium-rich (Wolf–Rayet) surfaces,
+/// −Ṁ = 10⁻¹¹ L^1.29 Y^1.7 Z^0.5 [M☉ yr⁻¹] (plan P.12; as in MESA's
+/// `eval_highT_Dutch`, read 2026-12-12; paper not read **[check source]**).
+pub fn nugis_lamers(l_lsun: f64, y_surf: f64, z: f64) -> f64 {
+    1e-11 * l_lsun.powf(1.29) * y_surf.max(0.0).powf(1.7) * z.max(0.0).sqrt()
+}
+
+/// Blöcker (1995) AGB rate, −Ṁ = η_B · 4.83×10⁻⁹ M^−2.1 L^2.7 · 4×10⁻¹³ L R / M
+/// [M☉ yr⁻¹, solar units] (plan P.16; as in MESA's `eval_blocker_wind`, read
+/// 2026-12-12; paper not read **[check source]**).
+pub fn blocker(l_lsun: f64, r_rsun: f64, m_msun: f64, eta_b: f64) -> f64 {
+    eta_b * 4.83e-9 * m_msun.powf(-2.1) * l_lsun.powf(2.7) * reimers(l_lsun, r_rsun, m_msun, 1.0)
+}
+
+/// Surface and evolutionary state needed by the evolved-star wind.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindState {
+    pub l_lsun: f64,
+    pub r_rsun: f64,
+    pub m_msun: f64,
+    pub teff: f64,
+    /// Initial (iron-group proxy) metallicity Z₀ of the surface.
+    pub z: f64,
+    pub x_surf: f64,
+    pub y_surf: f64,
+    /// Core helium exhausted (on the AGB).
+    pub agb: bool,
+}
+
+/// The evolved-star scheme (plans P.12, P.16), the "Dutch" combination of
+/// MESA with an AGB branch: above 11 000 K Vink et al. (2001), or Nugis &
+/// Lamers (2000) where the surface X < 0.4; below 10 000 K the larger of
+/// Reimers and, on the AGB, Blöcker (1995); linear in T_eff between.
+pub fn evolved_rate(s: &WindState, reimers_eta: f64, blocker_eta: f64) -> f64 {
+    let hot = || {
+        if s.x_surf < 0.4 { nugis_lamers(s.l_lsun, s.y_surf, s.z) } else { vink(s.l_lsun, s.m_msun, s.teff, s.z) }
+    };
+    let cool = || {
+        let r = reimers(s.l_lsun, s.r_rsun, s.m_msun, reimers_eta);
+        if s.agb { r.max(blocker(s.l_lsun, s.r_rsun, s.m_msun, blocker_eta)) } else { r }
+    };
+    let (t_low, t_high) = (10000.0, 11000.0);
+    if s.teff >= t_high {
+        hot()
+    } else if s.teff <= t_low {
+        cool()
+    } else {
+        let a = (s.teff - t_low) / (t_high - t_low);
+        (1.0 - a) * cool() + a * hot()
+    }
+}
+
 /// Mass loss of an evolution run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Wind {
@@ -90,6 +182,14 @@ pub enum Wind {
     },
     /// A fixed loss rate −Ṁ [M☉ yr⁻¹], for tests and experiments.
     Constant { loss_msun_yr: f64 },
+    /// Evolved-star scheme (plans P.12, P.16, [`evolved_rate`]), multiplied
+    /// by `efficiency`.
+    Evolved {
+        efficiency: f64,
+        reimers_eta: f64,
+        /// Blöcker η_B (MESA's test suite uses 0.02–0.1; a choice).
+        blocker_eta: f64,
+    },
 }
 
 impl Wind {
@@ -103,6 +203,20 @@ impl Wind {
             Wind::Off => true,
             Wind::Standard { efficiency, .. } => !(efficiency > 0.0),
             Wind::Constant { loss_msun_yr } => !(loss_msun_yr > 0.0),
+            Wind::Evolved { efficiency, .. } => !(efficiency > 0.0),
+        }
+    }
+
+    /// Signed rate Ṁ ≤ 0 [M☉ yr⁻¹] from the full surface state (the
+    /// evolved-star scheme needs X, Y and whether the star is on the AGB; the
+    /// other winds use [`Wind::mdot`]).
+    pub fn mdot_state(&self, s: &WindState) -> f64 {
+        match *self {
+            Wind::Evolved { efficiency, reimers_eta, blocker_eta } => {
+                let loss = efficiency.max(0.0) * evolved_rate(s, reimers_eta, blocker_eta);
+                if loss.is_finite() { -loss } else { 0.0 }
+            }
+            _ => self.mdot(s.l_lsun, s.r_rsun, s.m_msun, s.teff, s.z),
         }
     }
 
@@ -115,6 +229,10 @@ impl Wind {
                 efficiency.max(0.0) * loss_rate(l_lsun, r_rsun, m_msun, teff, z, reimers_eta)
             }
             Wind::Constant { loss_msun_yr } => loss_msun_yr.max(0.0),
+            Wind::Evolved { efficiency, reimers_eta, blocker_eta } => {
+                let s = WindState { l_lsun, r_rsun, m_msun, teff, z, x_surf: 0.7, y_surf: 1.0 - 0.7 - z, agb: false };
+                efficiency.max(0.0) * evolved_rate(&s, reimers_eta, blocker_eta)
+            }
         };
         if loss.is_finite() { -loss } else { 0.0 }
     }
@@ -132,6 +250,13 @@ impl Wind {
                 }
                 Ok(())
             }
+            Wind::Evolved { efficiency, reimers_eta, blocker_eta } => {
+                Wind::Standard { efficiency, reimers_eta }.validate()?;
+                if !(0.0..=1.0).contains(&blocker_eta) {
+                    return Err("Blöcker η must be in [0, 1]".into());
+                }
+                Ok(())
+            }
             Wind::Constant { loss_msun_yr } => {
                 if !(loss_msun_yr >= 0.0 && loss_msun_yr.is_finite()) {
                     return Err("constant mass-loss rate must be ≥ 0".into());
@@ -145,6 +270,48 @@ impl Wind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Plans P.12, P.16: the evolved-star rates at points worked out by hand
+    /// from the formulas (as transcribed from MESA).
+    #[test]
+    fn evolved_star_rates() {
+        // Vink hot side at its reference point (L = 10⁵, M = 30, T = 40 kK, Z☉):
+        // log Ṁ = −6.697 − 1.226 log(2.6/2).
+        let v = vink(1e5, 30.0, 4e4, Z_REF);
+        assert!((v.log10() - (-6.697 - 1.226 * 1.3f64.log10())).abs() < 1e-12, "{}", v.log10());
+        // Cool side at 20 kK: −6.688 − 1.601 log(1.3/2).
+        let c = vink(1e5, 30.0, 2e4, Z_REF);
+        assert!((c.log10() - (-6.688 - 1.601 * 0.65f64.log10())).abs() < 1e-12);
+        // The jump at solar Z sits near 25 kK; the rate rises across it to the cool side.
+        assert!(vink(1e5, 30.0, 24000.0, Z_REF) > vink(1e5, 30.0, 26000.0, Z_REF));
+        // Nugis & Lamers: 10⁻¹¹ (10⁵)^1.29 0.98^1.7 0.02^0.5.
+        let n = nugis_lamers(1e5, 0.98, 0.02);
+        assert!((n / (1e-11 * 1e5f64.powf(1.29) * 0.98f64.powf(1.7) * 0.02f64.sqrt()) - 1.0).abs() < 1e-12);
+        // Blöcker at L = 10⁴, R = 300, M = 1, η_B = 0.05.
+        let b = blocker(1e4, 300.0, 1.0, 0.05);
+        assert!((b / (0.05 * 4.83e-9 * 1e4f64.powf(2.7) * 4e-13 * 1e4 * 300.0) - 1.0).abs() < 1e-12);
+        // The scheme: Blöcker only on the AGB, Nugis & Lamers for X_s < 0.4,
+        // continuous through 10–11 kK.
+        let mut s = WindState {
+            l_lsun: 1e4,
+            r_rsun: 300.0,
+            m_msun: 1.0,
+            teff: 3000.0,
+            z: 0.02,
+            x_surf: 0.7,
+            y_surf: 0.28,
+            agb: false,
+        };
+        assert_eq!(evolved_rate(&s, 0.5, 0.05), reimers(1e4, 300.0, 1.0, 0.5));
+        s.agb = true;
+        assert_eq!(evolved_rate(&s, 0.5, 0.05), b);
+        let hot = WindState { l_lsun: 1e5, m_msun: 20.0, r_rsun: 20.0, teff: 3e4, x_surf: 0.2, y_surf: 0.78, ..s };
+        assert_eq!(evolved_rate(&hot, 0.5, 0.05), nugis_lamers(1e5, 0.78, 0.02));
+        let e = 1e-6;
+        let at = |t: f64| evolved_rate(&WindState { teff: t, ..hot }, 0.5, 0.05);
+        assert!((at(10000.0 + e) / at(10000.0 - e) - 1.0).abs() < 1e-6);
+        assert!((at(11000.0 + e) / at(11000.0 - e) - 1.0).abs() < 1e-6);
+    }
 
     #[test]
     fn de_jager_central_point_of_the_paper() {

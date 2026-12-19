@@ -59,6 +59,44 @@ pub struct MixingCoefficients {
     pub d_ov: Vec<f64>,
     pub d_sc: Vec<f64>,
     pub d_rot: Vec<f64>,
+    /// Thermohaline mixing (plan P.14).
+    pub d_th: Vec<f64>,
+}
+
+/// Mean molecular weight of a fully ionised gas with ³He counted on its own
+/// (one particle per mass unit, against ¾ for ⁴He; plan P.14): 1/μ = 2X +
+/// ¾(Y − X₃) + X₃ + ½Z₀ + 7/12 X_C + 9/16 X_O.
+pub fn mu_with_he3(p: &Profile, k: usize) -> f64 {
+    let x3 = p.x_he3.get(k).copied().unwrap_or(0.0);
+    let (xc, xo) = p.c_o_at(k);
+    1.0 / (2.0 * p.x[k] + 0.75 * (p.y[k] - x3) + x3 + 0.5 * p.z[k] + 7.0 / 12.0 * xc + 9.0 / 16.0 * xo)
+}
+
+/// Thermohaline diffusion coefficient (plan P.14; Kippenhahn, Ruschenplatt &
+/// Thomas 1980 in the form of MESA's `thermohaline_option = 'Kippenhahn'`),
+/// D_th = α_th (3K/(2ρc_P)) (−∇_μ)/(∇_ad − ∇), K = 4acT³/(3κρ), in radiative
+/// points where ∇_μ = d ln μ/d ln P < 0 (central differences); 0 elsewhere.
+pub fn thermohaline(p: &Profile, conv: &[bool], alpha_th: f64) -> Vec<f64> {
+    let n = p.len();
+    let mut d = vec![0.0; n];
+    if !(alpha_th > 0.0) || p.cp.len() != n || n < 3 {
+        return d;
+    }
+    let mu: Vec<f64> = (0..n).map(|k| mu_with_he3(p, k)).collect();
+    for k in 1..n - 1 {
+        if conv[k] {
+            continue;
+        }
+        let dlnp = p.p[k + 1].ln() - p.p[k - 1].ln();
+        let grad_mu = (mu[k + 1].ln() - mu[k - 1].ln()) / dlnp;
+        if !(grad_mu < 0.0) {
+            continue;
+        }
+        let kcond = 4.0 * A_RAD * C * p.t[k].powi(3) / (3.0 * p.kappa[k] * p.rho[k]);
+        let margin = (p.nabla_ad[k] - p.nabla[k]).max(1e-6);
+        d[k] = alpha_th * 3.0 * kcond / (2.0 * p.rho[k] * p.cp[k]) * (-grad_mu) / margin;
+    }
+    d
 }
 
 /// Convective flags of the mixing step: Schwarzschild (the model's flags) or,
@@ -163,9 +201,10 @@ pub fn coefficients(p: &Profile, zones: &[ConvectiveZone], params: &StarParams) 
     }
 
     let d_rot = if mix.rotational && p.rotating() { rotational(p, &conv, mix.f_mu) } else { vec![0.0; n] };
-    let d = (0..n).map(|k| d_conv[k] + d_ov[k] + d_sc[k] + mix.f_c * d_rot[k]).collect();
+    let d_th = thermohaline(p, &conv, mix.alpha_th);
+    let d = (0..n).map(|k| d_conv[k] + d_ov[k] + d_sc[k] + mix.f_c * d_rot[k] + d_th[k]).collect();
     let nu = (0..n).map(|k| d_conv[k] + d_ov[k] + d_sc[k] + d_rot[k]).collect();
-    MixingCoefficients { d, nu, d_conv, d_ov, d_sc, d_rot }
+    MixingCoefficients { d, nu, d_conv, d_ov, d_sc, d_rot, d_th }
 }
 
 /// Radial extent of each contiguous run of points with `on` set, per point
@@ -368,6 +407,8 @@ pub fn diffuse(p: &Profile, params: &StarParams, d: &[f64], dt_s: f64) -> Vec<Co
         solve_conservative(&faces.dm, &sub, &sup, &rhs)
     };
     let (xc, xo) = (step(&x_c), step(&x_o));
+    let x3_old: Vec<f64> = (0..n).map(|k| p.x_he3.get(k).copied().unwrap_or(0.0)).collect();
+    let x3 = if x3_old.iter().any(|v| *v > 0.0) { step(&x3_old) } else { x3_old };
     let (x, y, z) = if params.mixing.settling {
         let (y, z) = settle(p, &faces, &s, dt_s);
         let x = (0..n).map(|k| 1.0 - y[k] - z[k] - xc[k] - xo[k]).collect();
@@ -376,7 +417,9 @@ pub fn diffuse(p: &Profile, params: &StarParams, d: &[f64], dt_s: f64) -> Vec<Co
         (step(&p.x), step(&p.y), step(&p.z))
     };
     let f_cno = params.f_cno;
-    (0..n).map(|k| super::evolve::normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno)).collect()
+    (0..n)
+        .map(|k| super::evolve::with_he3(super::evolve::normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno), x3[k]))
+        .collect()
 }
 
 /// Settling and mixing of helium and the metals (hydrogen takes the

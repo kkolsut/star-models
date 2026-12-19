@@ -34,10 +34,14 @@ cargo run --release -p stellar-cli -- [options]
 | `--sweep <M1,M2,…>` | solve a ZAMS sequence by continuation and print a table |
 | `--evolve` | evolve the star from the ZAMS and print the track |
 | `--pre-ms` | start `--evolve` on the pre-main sequence: a contracting n = 1.5 polytrope with $`T_c = 10^6`$ K; the age counts from there (deuterium burning neglected) |
-| `--until <tams\|age\|max\|zams>` | stop condition: end of main sequence (default), age, as far as possible, or arrival on the ZAMS (with `--pre-ms`) |
+| `--until <tams\|age\|max\|zams\|he-end\|tp\|c-ign>` | stop condition: end of main sequence (default), age, as far as possible, arrival on the ZAMS (with `--pre-ms`), end of core helium burning, first thermal pulse, or carbon ignition ($`T_c \ge 6\times10^8`$ K) |
+| `--post-ms` | options for runs past the main sequence (stage 9): remeshing also on $`Y`$ and $`\ln\rho`$ with a larger point budget, energy form of $`\varepsilon_{\mathrm{grav}}`$, time-step limits on $`L_{\mathrm{He}}`$, the helium-core mass and $`\eta_c`$, predictive mixing at the edge of convective cores, and the helium flash followed instead of stopping at helium ignition. Use with `--red-giant` |
+| `--eps-grav-energy` | energy form of $`\varepsilon_{\mathrm{grav}}`$, $`-du/dt - P\,d(1/\rho)/dt`$, which includes the composition term (also part of `--post-ms`) |
 | `--max-age <Gyr>` | target age with `--until age`; otherwise a safety limit |
 | `--wind` | mass loss during `--evolve`: de Jager et al. (1988) for $`T_{\mathrm{eff}} \ge 8000`$ K, Reimers below (off by default) |
 | `--wind-efficiency <f>` | factor applied to both wind rates (default 1) |
+| `--wind-evolved` | evolved-star wind instead of `--wind`: Vink et al. (2001), or Nugis & Lamers (2000) for surface $`X < 0.4`$, above 11 000 K; Reimers, or Blöcker (1995) on the AGB, below 10 000 K |
+| `--blocker-eta <η>` | Blöcker $`\eta_B`$ for `--wind-evolved` (default 0.05; a calibration) |
 | `--reimers-eta <η>` | Reimers $`\eta`$ (default 0.477, McDonald & Zijlstra 2015) |
 | `--track <file>` | write the evolutionary track (one row per model) as CSV |
 | `--eos <ideal\|degenerate\|ionisation\|full\|paczynski>` | equation of state (default ideal); `degenerate`, `ionisation` and `full` use Fermi–Dirac electrons and are **slow** (see below) |
@@ -126,6 +130,7 @@ stellar-cli --mass 3 --evolve --f-ov 0.016
 stellar-cli --mass 5 --omega 0.5 --evolve --rotational-mixing
 stellar-cli --mass 1 --evolve --until age --max-age 4.57 --settling
 stellar-cli --mass 60 --evolve --wind --track m60.csv
+stellar-cli --mass 1 --red-giant --evolve --post-ms --until he-end --track m1.csv   # through the helium flash
 stellar-cli --mass 1 --z 0.0142 --helium-from-z
 stellar-cli --mass 1 --eos full --opacity tables --atmosphere krishna-swamy --f-cno 0.709
 stellar-cli --mass 1.8 --overtones 1 --light-curve lc.csv --lc-modes 0,1 --lc-amp 0.2,0.1

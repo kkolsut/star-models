@@ -512,8 +512,96 @@ pressure is already a first derivative.
 ### Molecular hydrogen and non-ideal terms (F2)
 
 H₂ is a further species treated the same way (dissociation equilibrium in place of ionisation). It
-matters for 0.1–0.5 M☉. Coulomb corrections are about 1% in the Sun and are not planned separately;
-a tabulated EOS would include them.
+matters for 0.1–0.5 M☉. Coulomb corrections are about 1% in the Sun; they are planned for red-giant cores (plan P.2, below).
+
+## After the main sequence (stage 9)
+
+### Tabulated Fermi–Dirac integrals (plan 6.6, implemented)
+
+Source: `crates/stellar-core/src/physics/fermi_dirac_table.rs`; used by `eos_fd::electron_gas` for
+every Fermi–Dirac EOS (always on; `eos_fd::with_exact_integrals` switches back to the quadrature for
+comparisons).
+
+*What is tabulated (a departure from the decision of the plan).* The plan chose a Helmholtz-type
+table of the electron free energy $`F_e(\rho Y_e, T)`$ used only where ionisation is complete. The
+code instead tabulates the three generalised Fermi–Dirac integrals themselves, which are functions
+of $`(\eta, \vartheta)`$ only, and leaves everything built on them (ionisation, pressure ionisation,
+H₂, the $`\eta`$ root, the central differences for the derivatives) as it was. Reasons: the
+integrals are the cost (25 µs per quadrature, about 35 per EOS state, measured), one table then
+serves the envelope and the interior with no blend, and the EOS stays one code path.
+
+```math
+g_k(\xi, s) = \ln F_k(\eta, \vartheta), \qquad \eta = 2\sinh\xi, \quad s = \ln\vartheta, \qquad k = \tfrac12, \tfrac32, \tfrac52
+```
+
+on uniform grids $`\Delta\xi = 0.02`$ ($`\Delta\eta \approx 0.04`$ near 0, 2% of $`|\eta|`$ far from
+it), $`\Delta s = 0.1`$, for $`-100 \le \eta \le 500`$ and $`10^{-8} \le \vartheta \le 1`$ inside the
+quadrature domain ($`\vartheta x_b \le 10`$). Bicubic Hermite interpolation with exact node
+derivatives: $`g`$, $`\partial g/\partial\xi`$ and $`\partial g/\partial s`$ from the quadrature's
+own $`\eta`$ and $`\vartheta`$ derivatives, the cross derivative by a central difference of
+$`\partial g/\partial\xi`$ in $`s`$ (step $`10^{-3}`$). The interpolant is C¹ (rule 3). Below
+$`\eta = -100`$ the classical limit is taken from the $`\eta = -100`$ column; outside the table the
+quadrature is used. Rows of constant $`\vartheta`$ are built at first use (three quadratures per
+node, 541 nodes per row), so a run pays only for the temperatures it visits.
+
+**[measured]** (tests `fermi_dirac_table::table_matches_quadrature`,
+`eos_fd::tabulated_integrals_match_the_quadrature`, 2026-12-12):
+
+* $`F_k`$ against the quadrature at 3786 random points: largest relative error $`4.8\times10^{-8}`$
+  (at $`\vartheta \approx 0.6`$, $`T \approx 4\times10^9`$ K, beyond any model here); derivatives
+  $`7.7\times10^{-5}`$;
+* full EOS (ionisation, pressure ionisation, H₂) at 518 states from $`\log T = 3.5`$ to 8.3 including
+  a degenerate helium core: largest relative difference $`\rho`$ $`7.7\times10^{-9}`$, $`\nabla_{\mathrm{ad}}`$
+  $`5.5\times10^{-8}`$, $`\Gamma_1`$ $`4.2\times10^{-8}`$, $`c_P`$ $`3.3\times10^{-6}`$ (the plan's
+  tolerance: $`10^{-5}`$); the consistency scans of plan 6.1 pass unchanged;
+* cost (`examples/evolve_cost.rs`, calibrated Sun, red-giant physics, 400 points, CPU time on the
+  shared build machine): one evolution step 34 s with the quadrature, 6.8 s with the table, 3.1 s
+  with the table and the Jacobian reuse of plan P.1 ([Numerical method](10-numerics-and-checks.md));
+  the ZAMS solve 139 s → 31 s.
+
+### Coulomb corrections (plan P.2, implemented as an option)
+
+Source: `crates/stellar-core/src/physics/coulomb.rs`; EOS choice *Full + Coulomb* (CLI
+`--eos full-coulomb`, `EosChoice::FullCoulomb`, `FermiDiracEos::with_coulomb`); off by default.
+Previously "not planned" (about 1% in the Sun). In red-giant cores at the tip,
+$`\rho \approx 10^6`$ g cm⁻³ and $`T \approx 8\times10^7`$ K give for helium
+
+```math
+\Gamma_i = \frac{Z_i^{5/3} e^2}{a_e k T} \approx 0.7, \qquad a_e = \left(\frac{3}{4\pi n_e}\right)^{1/3}
+```
+
+Free energy per ion of the liquid one-component plasma, Potekhin & Chabrier (2000, PRE 62, 8554,
+eq. 16; **compared** with the arXiv version astro-ph/0009261 on 2026-12-12), and its reduced energy
+$`u = \Gamma\,df/d\Gamma`$ (their eq. 15):
+
+```math
+f(\Gamma) = A_1\!\left[\sqrt{\Gamma(A_2 + \Gamma)} - A_2 \ln\!\left(\sqrt{\Gamma/A_2} + \sqrt{1 + \Gamma/A_2}\right)\right] + 2A_3\left[\sqrt{\Gamma} - \arctan\sqrt{\Gamma}\right] + B_1\!\left[\Gamma - B_2 \ln\!\left(1 + \frac{\Gamma}{B_2}\right)\right] + \frac{B_3}{2}\ln\!\left(1 + \frac{\Gamma^2}{B_4}\right)
+```
+
+with the parameters fitted to the Monte Carlo data of DeWitt & Slattery (their Table I, first row):
+$`A_1 = -0.9070`$, $`A_2 = 0.62954`$, $`A_3 = -\sqrt3/2 - A_1/\sqrt{A_2}`$, $`B_1 = 4.56\times10^{-3}`$,
+$`B_2 = 211.6`$, $`B_3 = -10^{-4}`$, $`B_4 = 4.62\times10^{-3}`$. Mixtures by the linear mixing rule,
+$`F = kT\sum_j N_j f(\Gamma_j)`$, $`\Gamma_j = Z_j^{5/3}\Gamma_e`$, every ion at its nuclear charge (the
+metals as one species with the GN93 mean charge). Electron polarisation and the solid phase
+($`\Gamma > 175`$) are not included.
+
+*Where it applies.* The ionisation equilibrium of the EOS does not contain the Coulomb term, so the
+term is multiplied by $`w(T)`$, rising C¹ (smoothstep in $`\log T`$) from 0 at $`\log T = 5.5`$ to 1 at
+6.5, where H and He are ionised. $`F = w(T)F_{\mathrm{OCP}}(\rho, T)`$ is still a free energy, and
+its pressure and energy
+
+```math
+P_C = \frac{w\,kT}{3}\sum_j n_j u_j, \qquad E_C = w\,kT\sum_j n_j u_j - T\frac{dw}{dT}\,kT\sum_j n_j f_j
+```
+
+keep the EOS consistent (the scan of plan 6.1 passes with them).
+
+Tests (`coulomb::tests`, `eos_fd::tests::coulomb_corrections`): Debye–Hückel limits
+($`f \to -\Gamma^{3/2}/\sqrt3`$), $`u \to -0.9\Gamma`$ at large $`\Gamma`$, the paper's
+$`f(\Gamma = 1) = -0.4368`$, eq. 15 = $`\Gamma\,df/d\Gamma`$ of eq. 16 to $`10^{-6}`$; the size of the term at
+the solar centre and in a degenerate helium core is printed by the test (see the measured values in
+[`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md)).
+
 
 ---
 Previous: [Structure equations](01-structure-equations.md) · [Contents](README.md) · Next: [Opacity](03-opacity.md)

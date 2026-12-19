@@ -88,7 +88,7 @@ the implementation, not the physics.
 | Mixing-length theory | deep, efficient convection, where $`\nabla \to \nabla_{\mathrm{ad}}`$ whatever the theory | superadiabatic surface layers (result depends on the free parameter $`\alpha_{\mathrm{MLT}}`$); boundaries (local theory; core overshoot only as an optional step in the mixing); anything time-dependent |
 | Convective boundaries | Sun-like stars | stars with convective cores (overshoot only as an optional, uncalibrated step, off by default); layers with composition gradients (no Ledoux criterion; $`N^2`$ shows them as a diagnostic) |
 | Atmosphere (grey, default) | hot stars | cool stars (one $`\kappa`$, grey); the integrated Krishna Swamy atmosphere (selectable) is a solar fit, an extrapolation for other stars |
-| Evolution | main sequence | after the main sequence (qualitative) |
+| Evolution | main sequence | after the main sequence (qualitative; stage 9 of the plan, below) |
 | Radial pulsation period | fundamental mode and low overtones of a model in hydrostatic equilibrium, adiabatic, reflecting surface; as accurate as the model's $`R`$ and envelope | modes near the acoustic cut-off ($`\omega/\omega_{\mathrm{ac}}`$ reported, flagged above 0.5); says nothing about driving |
 
 The mass ranges are rough guides. Whether a part of the physics holds is a local question, and the
@@ -125,9 +125,13 @@ The degeneracy coefficient is where $`P_{\mathrm{nd}} = P_{\mathrm{nr}}`$ in the
 | General relativity (E2) | $`10^{-6}`$ to $`10^{-5}`$ | not planned; redshift output done (phase 1) |
 | Magnetic fields, spots (F6) | radii of active M dwarfs several % larger | note only |
 | Turbulent pressure | shifts mode frequencies | not planned |
-| Thermal neutrinos (F7) | red-giant helium cores from about $`10^8`$ K (plasma neutrinos); all later stages | with the red-giant work, phases 6–7 |
+| Thermal neutrinos (F7) | red-giant helium cores from about $`10^8`$ K (plasma neutrinos); all later stages | done, stage 5 (selectable) |
+| Composition term in $`\varepsilon_{\mathrm{grav}}`$ (D17) | measured by the energy check: $`4.5\times10^{-4}`$ (Sun) to $`1.1\times10^{-3}`$ (5 M☉) of the radiated energy on the main sequence; larger at shells | planned, stage 9 (P.5) |
+| Coulomb corrections (EOS) | ≈1% in the Sun; $`\Gamma \approx 0.7`$ in red-giant cores at the tip | planned, stage 9 (P.2) |
+| Out-of-equilibrium ³He, CNO; α captures beyond ¹²C (F4) | first dredge-up abundances, ²²Ne at helium ignition | planned, stage 9 (P.6, network) |
+| Fermi–Dirac EOS cost | ≈10⁴ ideal-gas calls; red-giant runs take days | planned (6.6, P.1) |
 | Total energy conservation check | separates numerical error from physics in evolution runs; measured: Sun to 4.57 Gyr residual $`-4.5\times10^{-4}`$, of which $`10^{-6}`$ numerical | done, phase 1 |
-| Helium flash, thermal pulses (F9) | beyond helium ignition | not planned |
+| Helium flash, thermal pulses (F9) | beyond helium ignition | planned, stage 9: flash followed hydrostatically (P.10), first thermal pulses (P.16) |
 | Binary interaction (F11) | most massive stars | out of scope |
 
 Sizes in the "detailed models" column and in this table, other than the measured ones, are
@@ -295,6 +299,45 @@ envelope base to 0.02 R (no settling). These replace the "qualitative" label for
 main sequence; the analytic default stays qualitative.
 
 Details, files and tests are in [`../implementation-plan.md`](../implementation-plan.md).
+
+## After the main sequence (stage 9)
+
+*Where it stands (2026-12-11).* With the analytic default, results after the main sequence are
+qualitative and stay so. With *Physics › Red giants*, runs climb the red-giant branch and stop at
+helium ignition, unvalidated, and a 1 M☉ run takes days (5.V). Nothing past helium ignition is
+modelled. Stage 9 of the [execution plan](../execution-plan.md#stage-9-physics-after-the-zams) makes
+the full set fast enough (6.6, P.1), adds what giants need (P.2–P.9: Coulomb EOS, mesh, time steps,
+composition term of $`\varepsilon_{\mathrm{grav}}`$, network, giant atmospheres, convective
+boundaries), follows the helium flash and later phases (P.10–P.12, P.16), and validates each phase
+against a reference set (P.13) before the wording here changes (P.18).
+
+*Reference set (P.13).* MIST tracks were the first choice, but the MIST server (mist.science) does not
+accept connections from the build machine (2026-12-12), and MESA was not set up. The reference used
+is therefore the SSE fitting formulae of Hurley, Pols & Tout (2000) to the Eggleton-code tracks of
+Pols et al. (1998) (X = 0.70, Z = 0.02, overshooting δ_ov = 0.12), the same grid as the ZAMS and
+main-sequence validation of plan 7.9, evaluated with the authors' own Fortran routines
+(`tools/sse_reference`; values read from the code, not from memory). At Z = 0.02:
+
+| M [M☉] | t_MS [Myr] | t_He [Myr] | L at He ignition [L☉] | L_ZAHB (≤ 2 M☉) / L at start of CHeB [L☉] | M_c at He ignition [M☉] | M_c at base of AGB [M☉] |
+|---|---|---|---|---|---|---|
+| 0.8 | 26518 | 132.0 | 2775 | 52.3 | 0.4774 | 0.512 |
+| 1.0 | 11003 | 131.5 | 2752 | 58.0 | 0.4767 | 0.512 |
+| 1.5 | 2729 | 131.6 | 2693 | 65.0 | 0.4750 | 0.518 |
+| 2.0 | 1164 | 292.9 | 244 | 40.0 | 0.3185 | 0.539 |
+| 2.5 | 619 | 166.2 | 388 | 70.0 | 0.3732 | 0.589 |
+| 3.0 | 378 | 91.2 | 631 | 129.9 | 0.4506 | 0.671 |
+| 5.0 | 104 | 15.43 | 3131 | 1145 | 0.8636 | 1.189 |
+| 10 | 24.3 | 2.757 | 25126 | 14488 | 2.196 | 2.912 |
+| 15 | 12.6 | 1.382 | 69862 | 81305 | 3.797 | 4.940 |
+
+The fits include overshooting, which this code has off by default; for 2–5 M☉ the comparison is
+therefore with the overshoot options of stage 6 or reported with that caveat. The SSE helium-flash
+mass is 1.995 M☉ at Z = 0.02. Values still quoted from memory: the duration and sub-flash structure
+of the flash (Bildsten et al. 2012) and the red-giant-bump luminosity (not in the SSE fits)
+**[check source]**.
+
+*Order:* P.13 in parallel from the start; 6.6 → P.1 → {P.3, P.4, P.5} → 5.V → P.2 → P.6 → P.7 →
+P.8 → P.9 → P.10 → P.11 → {P.12, P.14, P.15} → P.16 → P.17 → P.18.
 
 ---
 Previous: [Numerical method and checks](10-numerics-and-checks.md) · [Contents](README.md) · Next: [Constants, symbols and references](12-constants-and-references.md)

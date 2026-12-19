@@ -135,3 +135,34 @@ fn solar_fundamental_radial_mode_is_about_an_hour() {
     // ξ grows outward (the surface moves most).
     assert!(mode.xi[0].abs() < mode.xi.last().unwrap().abs());
 }
+
+/// Plan P.5: the energy form of ε_grav, −Δu/Δt − P Δ(1/ρ)/Δt, contains the
+/// composition term that the c_P form drops (D17). The total-energy residual
+/// then shrinks to the time-discretisation part (first order in Δt) instead of
+/// converging to the composition term, and the main-sequence structure changes
+/// by about that term only.
+#[test]
+fn energy_form_of_eps_grav_closes_the_energy_budget() {
+    let stop = StopCondition::Age(2e9);
+    let base = EvolutionOptions { stop, ..Default::default() };
+    let energy = EvolutionOptions { eps_grav_energy: true, ..base };
+    let half = EvolutionOptions { dlog_target: 0.01, dx_max: 0.005, ..energy };
+    let (c_p, _) = run_with(1.0, base);
+    let (e1, _) = run_with(1.0, energy);
+    let (e2, _) = run_with(1.0, half);
+    let ck = |m: &[StarModel]| m.last().unwrap().globals.energy_check().unwrap();
+    let (a, b, c) = (ck(&c_p), ck(&e1), ck(&e2));
+    eprintln!(
+        "1 M☉ to 2 Gyr: c_P form residual {:.3e} (composition {:.3e}); energy form {:.3e} → {:.3e} (halved steps)",
+        a.residual, a.composition, b.residual, c.residual
+    );
+    assert!(a.composition.abs() > 1e-4, "{}", a.composition);
+    assert_eq!(b.composition, 0.0);
+    // Much smaller than the composition term, and shrinking with the step.
+    assert!(b.residual.abs() < 0.1 * a.composition.abs(), "{} vs {}", b.residual, a.composition);
+    assert!(c.residual.abs() < 0.7 * b.residual.abs(), "{} → {}", b.residual, c.residual);
+    let (la, lb) = (c_p.last().unwrap().globals.luminosity, e1.last().unwrap().globals.luminosity);
+    let (ra, rb) = (c_p.last().unwrap().globals.radius, e1.last().unwrap().globals.radius);
+    eprintln!("L {la:.6} → {lb:.6}, R {ra:.6} → {rb:.6}");
+    assert!((lb / la - 1.0).abs() < 1e-3 && (rb / ra - 1.0).abs() < 1e-3);
+}

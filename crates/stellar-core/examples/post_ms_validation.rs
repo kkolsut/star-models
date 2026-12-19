@@ -1,0 +1,290 @@
+//! Post-main-sequence validation run (plans 5.V, P.13, P.10, P.11): one track
+//! with the red-giant physics and the post-main-sequence options, from the ZAMS
+//! to the given stop, with one line per model on stdout and the track in a CSV
+//! file. At the end a summary of the quantities of the acceptance table of
+//! stage 9 (`docs/execution-plan.md`) against the reference values of the SSE
+//! fits (Hurley, Pols & Tout 2000; `tools/sse_reference`).
+//!
+//! `cargo run --release -p stellar-core --example post_ms_validation -- \
+//!     <mass> <n_points> <stop: tip|he-end|tp|c-ign|max> [options] [out.csv]`
+//!
+//! `tip` stops at helium ignition in a degenerate core (the flash is not
+//! followed); the other stops follow it. Composition X = 0.70, Z = 0.02,
+//! α_MLT = 2.02 (the validation set of plan 7.9). Options:
+//!
+//! * `coulomb`: EOS with the Coulomb corrections (plan P.2);
+//! * `grey`: integrated grey atmosphere instead of Krishna Swamy (plan P.7);
+//! * `wind`: the evolved-star wind (plans P.12, P.16);
+//! * `mltpp`: MLT++ (plan P.17);
+//! * `nopred`, `cpform`: without predictive mixing, with the c_P form of
+//!   ε_grav (diagnostics); `maxsteps=<n>`: step limit;
+//! * `dx=<ΔX>`, `dlog=<Δ ln>`: time-step targets (defaults 0.01, 0.02);
+//! * `ckpt=<file.json>`: write a checkpoint every 25 steps and resume from it
+//!   if it exists (the solution is rebuilt from the profile).
+
+use std::io::Write;
+use std::time::Instant;
+
+use stellar_core::physics::eos::FermiDiracEos;
+use stellar_core::physics::mass_loss::{REIMERS_ETA_DEFAULT, Wind};
+use stellar_core::physics::options::{AtmosphereChoice, PhysicsOptions};
+use stellar_core::structure::evolve::FlashTreatment;
+use stellar_core::{
+    Evolution, EvolutionOptions, EvolutionStep, NoControl, Phase, Physics, StarModel, StarParams, StopCondition,
+    solve_model,
+};
+
+/// SSE reference values at Z = 0.02 (tools/sse_reference, driver output of
+/// 2026-12-12): M, t_MS [Myr], L_HeI [L☉], L_ZAHB/L_HeB [L☉], t_He [Myr],
+/// M_c,HeI [M☉].
+const SSE: [(f64, f64, f64, f64, f64, f64); 9] = [
+    (0.8, 26518.0, 2775.2, 52.283, 132.02, 0.4774),
+    (1.0, 11003.0, 2751.6, 57.991, 131.51, 0.4767),
+    (1.5, 2729.2, 2693.2, 65.009, 131.59, 0.4750),
+    (2.0, 1164.2, 244.08, 40.036, 292.85, 0.3185),
+    (2.5, 619.37, 387.81, 70.007, 166.20, 0.3732),
+    (3.0, 377.54, 630.56, 129.94, 91.150, 0.4506),
+    (5.0, 104.02, 3130.8, 1145.1, 15.429, 0.8636),
+    (10.0, 24.288, 25126.0, 14488.0, 2.7565, 2.1960),
+    (15.0, 12.600, 69862.0, 81305.0, 1.3823, 3.7969),
+];
+
+fn cpu_s() -> f64 {
+    let s = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let f: Vec<&str> = s.rsplit(')').next().unwrap_or("").split_whitespace().collect();
+    let v = |i: usize| f.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+    (v(11) + v(12)) / 100.0
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let mass: f64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1.0);
+    let n_points: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(400);
+    let stop_key = args.get(3).map(String::as_str).unwrap_or("tip");
+    let coulomb = args.iter().any(|a| a == "coulomb");
+    let grey = args.iter().any(|a| a == "grey");
+    let wind = args.iter().any(|a| a == "wind");
+    let kv = |key: &str| args.iter().find_map(|a| a.strip_prefix(&format!("{key}=")).map(str::to_string));
+    let dx: Option<f64> = kv("dx").and_then(|v| v.parse().ok());
+    let dlog: Option<f64> = kv("dlog").and_then(|v| v.parse().ok());
+    let ckpt = kv("ckpt");
+    let out = args.iter().skip(4).find(|a| a.ends_with(".csv")).cloned().unwrap_or_else(|| "post_ms.csv".into());
+
+    let stop = match stop_key {
+        "tip" | "max" => StopCondition::AsFarAsPossible,
+        "he-end" => StopCondition::EndOfCoreHelium,
+        "tp" => StopCondition::FirstThermalPulse,
+        "c-ign" => StopCondition::CarbonIgnition,
+        other => panic!("unknown stop {other}"),
+    };
+    let mut opts = EvolutionOptions { pulsation: false, ..EvolutionOptions::post_main_sequence(stop) };
+    if stop_key == "tip" {
+        opts.helium_flash = FlashTreatment::Stop;
+    }
+    if let Some(v) = dx {
+        opts.dx_max = v;
+    }
+    if let Some(v) = dlog {
+        opts.dlog_target = v;
+    }
+    if args.iter().any(|a| a == "mltpp") {
+        opts.mlt_plus_plus = true;
+    }
+    // Diagnostics: switch single post-MS options off.
+    if args.iter().any(|a| a == "nopred") {
+        opts.predictive_mixing = false;
+    }
+    if args.iter().any(|a| a == "cpform") {
+        opts.eps_grav_energy = false;
+    }
+    if let Some(n) = kv("maxsteps").and_then(|v| v.parse::<usize>().ok()) {
+        opts.max_steps = n;
+    }
+    if wind {
+        opts.wind = Wind::Evolved { efficiency: 1.0, reimers_eta: REIMERS_ETA_DEFAULT, blocker_eta: 0.05 };
+    }
+    let mut po = PhysicsOptions::red_giant();
+    if grey {
+        po.atmosphere = AtmosphereChoice::IntegratedGrey;
+    }
+    let mut physics = Physics::from_options(&po);
+    if coulomb {
+        physics.eos = Box::new(FermiDiracEos::ionising(true, true).with_coulomb());
+    }
+    let params = StarParams { mass, x: 0.70, z: 0.02, alpha_mlt: 2.02, n_points, ..StarParams::sun() };
+    println!("# {mass} M☉, {n_points} points, stop {stop_key}; {}", physics.describe());
+
+    let t0 = Instant::now();
+    let resumed = ckpt.as_deref().and_then(load_checkpoint);
+    let (mut evo, mut track, mut csv) = if let Some((model, dt, r_zams, steps)) = resumed {
+        println!("# resumed from checkpoint at step {steps}, age {:.6e} yr", model.globals.age_yr);
+        let mut evo = Evolution::resume(model.clone(), dt, r_zams, opts);
+        evo.steps = steps;
+        let csv = std::fs::OpenOptions::new().append(true).open(&out).expect("csv");
+        (evo, vec![model], csv)
+    } else {
+        let analytic = solve_model(&params, &Physics::analytic(), None, &mut NoControl).expect("analytic ZAMS");
+        let zams = solve_model(&params, &physics, Some(&analytic), &mut NoControl).expect("ZAMS");
+        let evo = Evolution::new(zams.clone(), opts);
+        let mut csv = std::fs::File::create(&out).expect("csv");
+        writeln!(
+            csv,
+            "step,age_yr,dt_yr,phase,L,Teff,R,M,Mc_He,Mc_CO,L_H,L_He,Tc,rho_c,eta_c,X_c,Y_c,C_c,O_c,points,iterations,cpu_s,accel_ratio,dPi1_s"
+        )
+        .unwrap();
+        (evo, vec![zams], csv)
+    };
+    let reason = loop {
+        let c = cpu_s();
+        match evo.step(&physics, &mut NoControl) {
+            Ok(EvolutionStep::Advanced { dt_yr, .. }) => {
+                let m = evo.model.clone();
+                let g = &m.globals;
+                let line = format!(
+                    "{},{:.6e},{:.3e},{:?},{:.5e},{:.1},{:.5e},{:.5},{:.5},{:.5},{:.4e},{:.4e},{:.4e},{:.4e},{:.3},{:.4e},{:.4e},{:.4e},{:.4e},{},{},{:.2},{:.2e},{:.1}",
+                    evo.steps,
+                    g.age_yr,
+                    dt_yr,
+                    g.phase,
+                    g.luminosity,
+                    g.teff,
+                    g.radius,
+                    g.mass,
+                    g.he_core_q * g.mass,
+                    g.co_core_q * g.mass,
+                    g.l_h_lsun,
+                    g.l_he_lsun,
+                    g.tc,
+                    g.rhoc,
+                    g.eta_c,
+                    g.x_c,
+                    g.y_c,
+                    g.c_c,
+                    g.o_c,
+                    m.profile.len(),
+                    g.newton_iterations,
+                    cpu_s() - c,
+                    g.accel_ratio,
+                    g.g_cavities.first().map(|c| c.delta_pi1_s).unwrap_or(0.0)
+                );
+                writeln!(csv, "{line}").unwrap();
+                if evo.steps.is_multiple_of(10) || g.phase != track.last().unwrap().globals.phase {
+                    println!("{line}");
+                }
+                if let Some(path) = ckpt.as_deref()
+                    && evo.steps.is_multiple_of(25)
+                {
+                    save_checkpoint(path, &m, evo.dt_yr, evo.r_zams(), evo.steps);
+                }
+                track.push(m);
+            }
+            Ok(EvolutionStep::Finished(r)) => break r,
+            Err(e) => break format!("error: {e}"),
+        }
+    };
+    let elapsed = t0.elapsed().as_secs_f64();
+    println!("# stop after {} steps ({:.0} s wall, {:.0} s CPU): {reason}", evo.steps, elapsed, cpu_s());
+    summary(mass, &track);
+}
+
+/// Checkpoint: the model with its solution and L scale (not serialised with
+/// the model), the next time step, the ZAMS radius and the step count.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Checkpoint {
+    model: StarModel,
+    solution: Vec<f64>,
+    l_scale: f64,
+    dt_yr: f64,
+    r_zams: f64,
+    steps: usize,
+}
+
+fn save_checkpoint(path: &str, m: &StarModel, dt_yr: f64, r_zams: f64, steps: usize) {
+    let c = Checkpoint { model: m.clone(), solution: m.solution.clone(), l_scale: m.l_scale, dt_yr, r_zams, steps };
+    let tmp = format!("{path}.tmp");
+    if std::fs::write(&tmp, serde_json::to_vec(&c).unwrap()).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
+fn load_checkpoint(path: &str) -> Option<(StarModel, f64, f64, usize)> {
+    let c: Checkpoint = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let mut m = c.model;
+    m.solution = c.solution;
+    m.l_scale = c.l_scale;
+    Some((m, c.dt_yr, c.r_zams, c.steps))
+}
+
+fn summary(mass: f64, track: &[StarModel]) {
+    let reference = SSE.iter().find(|r| (r.0 - mass).abs() < 1e-9);
+    let g = |m: &StarModel| m.globals.clone();
+    let lsun = |m: &StarModel| m.globals.luminosity;
+    // End of the main sequence.
+    if let Some(m) = track.iter().find(|m| m.globals.x_c < 1e-3) {
+        let r = reference.map(|r| format!(" (SSE {:.1} Myr)", r.1)).unwrap_or_default();
+        println!("end of main sequence: {:.1} Myr{r}", m.globals.age_yr / 1e6);
+    }
+    // Helium ignition: first model with L_He ≥ 10 L☉.
+    if let Some((i, m)) = track.iter().enumerate().find(|(_, m)| m.globals.l_he_lsun >= 10.0) {
+        let r = reference
+            .map(|r| format!(" (SSE: L {:.0} L☉, log L {:.3}, M_c {:.4} M☉)", r.2, r.2.log10(), r.5))
+            .unwrap_or_default();
+        let gm = g(m);
+        println!(
+            "helium ignition at {:.4} Gyr (model {i}): L {:.1} L☉, log L {:.3}, M_c {:.4} M☉, η_c {:.2}, T_eff {:.0} K{r}",
+            gm.age_yr / 1e9,
+            lsun(m),
+            lsun(m).log10(),
+            gm.he_core_q * gm.mass,
+            gm.eta_c,
+            gm.teff
+        );
+        // Largest luminosity before ignition (the tip).
+        let tip = track[..=i].iter().map(lsun).fold(0.0, f64::max);
+        println!("tip of the red-giant branch: L {:.1} L☉ (log {:.3})", tip, tip.log10());
+    }
+    // Flash and quiescent core helium burning.
+    let flash: Vec<&StarModel> = track.iter().filter(|m| m.globals.phase == Phase::HeliumFlash).collect();
+    if let (Some(a), Some(b)) = (flash.first(), flash.last()) {
+        let peak = flash.iter().map(|m| m.globals.l_he_lsun).fold(0.0, f64::max);
+        let accel = flash.iter().map(|m| m.globals.accel_ratio).fold(0.0, f64::max);
+        println!(
+            "helium flash: {} models over {:.3} Myr, peak L_He {:.3e} L☉, largest r̈/(Gm/r²) {:.1e} (P.10 check: < 10⁻³)",
+            flash.len(),
+            (b.globals.age_yr - a.globals.age_yr) / 1e6,
+            peak,
+            accel
+        );
+    }
+    let core_he: Vec<&StarModel> = track.iter().filter(|m| m.globals.phase == Phase::CoreHelium).collect();
+    if let (Some(a), Some(b)) = (core_he.first(), core_he.last()) {
+        let r =
+            reference.map(|r| format!(" (SSE: L_ZAHB/L_HeB {:.1} L☉, t_He {:.2} Myr)", r.3, r.4)).unwrap_or_default();
+        println!(
+            "core helium burning: start L {:.1} L☉, T_eff {:.0} K, M_c {:.4}; duration {:.2} Myr; end X_C {:.3}, X_O {:.3}{r}",
+            lsun(a),
+            a.globals.teff,
+            a.globals.he_core_q * a.globals.mass,
+            (b.globals.age_yr - a.globals.age_yr) / 1e6,
+            b.globals.c_c,
+            b.globals.o_c
+        );
+    }
+    if let Some(m) = track.iter().find(|m| m.globals.phase == Phase::ThermallyPulsingAgb) {
+        println!(
+            "first thermal pulse at {:.4} Gyr: M_He-core {:.4} M☉, M_CO-core {:.4} M☉, L {:.0} L☉",
+            m.globals.age_yr / 1e9,
+            m.globals.he_core_q * m.globals.mass,
+            m.globals.co_core_q * m.globals.mass,
+            lsun(m)
+        );
+    }
+    if let Some(last) = track.last()
+        && let Some(e) = last.globals.energy_check()
+    {
+        println!(
+            "energy check: residual {:.3e} (composition {:.3e}, numerical {:.3e})",
+            e.residual, e.composition, e.numerical
+        );
+    }
+}

@@ -412,7 +412,7 @@ mod tests {
     use super::*;
 
     fn helium() -> Composition {
-        Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0 }
+        Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0, x_he3: 0.0 }
     }
 
     /// The port agrees with the reference implementation (MESA `neu`, see
@@ -474,7 +474,7 @@ mod tests {
     /// The bremsstrahlung blend is continuous at both edges.
     #[test]
     fn bremsstrahlung_blend_is_continuous() {
-        let c = Composition { x: 0.0, y: 0.0, z: 0.0, x_cno: 0.0, x_c: 0.5, x_o: 0.5 };
+        let c = Composition { x: 0.0, y: 0.0, z: 0.0, x_cno: 0.0, x_c: 0.5, x_o: 0.5, x_he3: 0.0 };
         let rho = 1e9;
         let ye = c.electrons_per_mu();
         let tf = 5.9302e9 * ((1.018 * (rho * 1e-6 * ye).powf(2.0 / 3.0) + 1.0).sqrt() - 1.0);

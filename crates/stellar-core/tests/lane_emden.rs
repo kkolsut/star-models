@@ -71,7 +71,7 @@ fn solve_xi1(n: f64, lambda_guess: f64, guess: Guess) -> f64 {
         })
         .collect();
     let problem = LaneEmdenBvp { n, x };
-    let mut nr = HenyeyNewton::new(&problem, y0, NewtonOptions { max_iter: 100, tol: 1e-11 });
+    let mut nr = HenyeyNewton::new(&problem, y0, NewtonOptions::new(100, 1e-11));
     nr.run().expect("Lane–Emden BVP should converge");
     nr.solution()[2].sqrt()
 }

@@ -390,6 +390,8 @@ pub enum StopChoice {
     EndOfMainSequence,
     Age,
     AsFarAsPossible,
+    /// End of core helium burning (plan P.8).
+    EndOfCoreHelium,
 }
 
 pub struct EvolutionSettings {
@@ -407,6 +409,8 @@ pub struct EvolutionSettings {
     pub pre_ms: bool,
     /// Radial overtones stored for every model (plan O.3; 0 by default).
     pub overtones: usize,
+    /// Options for runs past the main sequence (plans P.3–P.5, P.10; off by default).
+    pub post_ms: bool,
 }
 
 impl Default for EvolutionSettings {
@@ -420,6 +424,7 @@ impl Default for EvolutionSettings {
             remesh: true,
             pre_ms: false,
             overtones: 0,
+            post_ms: false,
         }
     }
 }
@@ -431,13 +436,15 @@ impl EvolutionSettings {
             StopChoice::EndOfMainSequence => StopCondition::EndOfMainSequence,
             StopChoice::Age => StopCondition::Age(self.target_age_gyr * 1e9),
             StopChoice::AsFarAsPossible => StopCondition::AsFarAsPossible,
+            StopChoice::EndOfCoreHelium => StopCondition::EndOfCoreHelium,
         };
         let wind = if self.wind {
             Wind::Standard { efficiency: self.wind_efficiency, reimers_eta: self.reimers_eta }
         } else {
             Wind::Off
         };
-        let defaults = EvolutionOptions::default();
+        let defaults =
+            if self.post_ms { EvolutionOptions::post_main_sequence(stop) } else { EvolutionOptions::default() };
         let remesh = if self.remesh { defaults.remesh } else { None };
         EvolutionOptions { stop, wind, remesh, overtones: self.overtones, ..defaults }
     }
@@ -551,6 +558,10 @@ pub fn controls(
             "continue after the main sequence until the analytic physics or the solver gives out. \
              Results after the main sequence are qualitative only.",
         );
+        ui.radio_value(&mut settings.stop, StopChoice::EndOfCoreHelium, "End of core helium burning").on_hover_text(
+            "stop when the central helium is exhausted (Y_c < 0.001). Needs the full physics (Physics › Red giants) \
+             and, for low-mass stars, the post-main-sequence options, which follow the helium flash.",
+        );
         ui.horizontal(|ui| {
             ui.radio_value(&mut settings.stop, StopChoice::Age, "Age");
             ui.add(
@@ -592,6 +603,12 @@ pub fn controls(
                 ui.end_row();
             });
         }
+        ui.checkbox(&mut settings.post_ms, "Post-main-sequence options").on_hover_text(
+            "plans P.3–P.5 and P.10: remeshing also on Y and ln ρ with a larger point budget, the energy form of \
+             ε_grav (includes the composition term), time-step limits on L_He, the helium-core mass and η_c, and the \
+             helium flash followed with small steps instead of stopping at helium ignition. Use with Physics › Red \
+             giants. Off by default. Applies to the next run or Continue.",
+        );
         ui.checkbox(&mut settings.remesh, "Remesh during evolution").on_hover_text(
             "before every step, intervals of the base mesh are bisected where ln P, ln T, X or the nuclear \
              luminosity change too much across them, so that a burning shell or a composition step is resolved; \

@@ -235,5 +235,38 @@ The implicit diffusion step is in flux form with zero-flux boundaries, and its t
 terms. **[measured]** Species masses are kept to $`10^{-15}`$ of $`M`$ per step (couplings up to
 $`10^{20}`$ times the cell masses), the angular momentum to $`10^{-14}`$ over a whole main sequence.
 
+## Solver cost (plan P.1)
+
+A red-giant step with the full physics took about a minute at 400 points (plan 5.V). Measured on the
+build machine (`examples/physics_cost.rs`, `perf`): with the red-giant physics the EOS cost
+880 µs per call, the opacity tables 41 µs, the rates 32 µs (the analytic EOS 0.2 µs). After the
+tabulated Fermi–Dirac integrals ([Equation of state](02-equation-of-state.md), plan 6.6) the time is
+spread over the table lookups (19%), the opacity interpolation (about 20%), building table rows
+(11%) and libm. Two changes that keep the converged model:
+
+* *Microphysics memo* (`structure/local.rs`, `MicroMemo`, owned by the structure problem): the
+  finite-difference Jacobian perturbs $`\ln r`$ and $`L`$ as often as $`\ln P`$ and $`\ln T`$, and the
+  former leave the midpoint $`(\rho, T)`$ unchanged; the opacity, rates and neutrino losses of the
+  last 8 states are reused (the EOS had such a memo already). Results are bit-identical.
+* *Modified Newton* (`solver/henyey.rs`, `NewtonOptions::reuse_jacobian`; `solver/banded.rs`,
+  `BandedMatrix::factor`): the LU factors of the last Jacobian are kept and reused while the largest
+  residual falls by more than ×10 per iteration with full steps; otherwise a new Jacobian is built.
+  On for physics with Fermi–Dirac electrons, off for the analytic physics (whose results stay
+  bit-identical). The factors reproduce the one-shot elimination exactly (test
+  `stored_factors_reproduce_the_elimination`); the converged model satisfies the same equations to
+  the same tolerance.
+
+**[measured]** CPU time per evolution step, calibrated Sun from the ZAMS, red-giant physics, 400
+points (`examples/evolve_cost.rs`; the machine was shared, load ~17 on 3 cores):
+
+| | quadrature | table | table + reuse |
+|---|---|---|---|
+| ZAMS solve (from the analytic model) | 139 s | 31 s | 29 s |
+| one evolution step (3 Newton iterations) | 34 s | 6.8 s | 3.1 s |
+
+The coloured finite differences proposed in the plan would not reduce the work: the Jacobian is
+already built from local evaluations of one interval at a time (17 per interval and iteration with
+central differences). Not done.
+
 ---
 Previous: [Pulsations](09-pulsations.md) · [Contents](README.md) · Next: [Validity, limits and order of work](11-validity-and-roadmap.md)

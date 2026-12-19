@@ -423,6 +423,16 @@ interpolation).
 
 ## Planned
 
+### Mixed modes of red giants (plan P.15)
+
+In red giants the dipole modes couple the envelope p-mode cavity with the core g-mode cavity. The
+period spacing $`\Delta\Pi_1 = 2\pi^2/\sqrt{2}\,\left(\int N\,dr/r\right)^{-1}`$ over the core cavity
+(exists as an asymptotic value) separates hydrogen-shell-burning giants from core-helium-burning
+ones of the same $`\Delta\nu`$ (Bedding et al. 2011, Nature 471, 608: about 50–100 s against
+250–350 s **[check source]**). Plan: compute the dipole spectrum with the full solver (9.2) on the
+red-giant branch and in the clump, measure $`\Delta\Pi_1`$ from consecutive g-dominated modes, and
+check the separation. Needs the core resolution of plan P.3; the coupling factor $`q`$ is reported.
+
 ### Not planned yet: excitation
 
 A non-adiabatic analysis would say which modes grow. It also needs an opacity with the iron peak

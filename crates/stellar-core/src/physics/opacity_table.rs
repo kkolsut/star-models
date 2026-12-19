@@ -969,7 +969,7 @@ mod tests {
         }
         assert!(TabulatedOpacity::composition_note(&comp(0.7, 0.02)).is_none());
         assert!(TabulatedOpacity::composition_note(&comp(0.0, 0.02)).is_none());
-        let co_rich = Composition { x: 0.0, y: 0.5, z: 0.5, x_cno: 0.5, x_c: 0.0, x_o: 0.0 };
+        let co_rich = Composition { x: 0.0, y: 0.5, z: 0.5, x_cno: 0.5, x_c: 0.0, x_o: 0.0, x_he3: 0.0 };
         assert!(TabulatedOpacity::composition_note(&co_rich).is_some());
         // Clamped: Z = 0.5 gives the Z = 0.1 value.
         let (a, _) = d.opal.eval(0.0, 0.5, 7.0, -3.0);
@@ -1027,7 +1027,7 @@ mod tests {
         }
         assert!(worst < 0.01, "{worst}");
         // The blend weight: 0 without C/O, 1 at X = 0 with C/O, 0 above X = 0.01.
-        let he = Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0 };
+        let he = Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0, x_he3: 0.0 };
         assert_eq!(type2_weight(&he), 0.0);
         let burnt = Composition { y: 0.48, x_c: 0.3, x_o: 0.2, ..he };
         assert_eq!(type2_weight(&burnt), 1.0);
@@ -1047,7 +1047,7 @@ mod tests {
     #[test]
     fn helium_burning_core_with_type2() {
         let d = data();
-        let c = Composition { x: 0.0, y: 0.18, z: 0.02, x_cno: 0.314, x_c: 0.3, x_o: 0.5 };
+        let c = Composition { x: 0.0, y: 0.18, z: 0.02, x_cno: 0.314, x_c: 0.3, x_o: 0.5, x_he3: 0.0 };
         let (lt, lr) = (1.5e8f64.log10(), 4.0 - 3.0 * (1.5e8f64.log10() - 6.0));
         let (k2, w2) = d.opal_type2.eval(c.z, c.x_c, c.x_o, lt, lr);
         let (k1, _) = d.opal.eval(0.0, c.z_all(), lt, lr);

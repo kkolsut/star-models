@@ -17,7 +17,7 @@
 //! callers loop over it on a worker thread; a future WASM build can run a few
 //! steps per frame.
 
-use super::banded::BandedMatrix;
+use super::banded::{BandedLu, BandedMatrix};
 
 /// A discretised two-point boundary-value problem.
 pub trait BvpProblem {
@@ -49,11 +49,25 @@ pub struct NewtonOptions {
     pub max_iter: usize,
     /// Convergence threshold on the largest (undamped) correction.
     pub tol: f64,
+    /// Modified Newton (plan P.1): keep the factorised Jacobian for the next
+    /// iteration while the residual falls by more than [`REUSE_FACTOR`] per
+    /// iteration with full steps. The converged solution satisfies the same
+    /// equations to the same tolerance; only the path changes.
+    pub reuse_jacobian: bool,
 }
+
+/// Required drop of the largest residual per iteration to keep a Jacobian.
+pub const REUSE_FACTOR: f64 = 0.1;
 
 impl Default for NewtonOptions {
     fn default() -> Self {
-        Self { max_iter: 100, tol: 1e-9 }
+        Self { max_iter: 100, tol: 1e-9, reuse_jacobian: false }
+    }
+}
+
+impl NewtonOptions {
+    pub const fn new(max_iter: usize, tol: f64) -> Self {
+        Self { max_iter, tol, reuse_jacobian: false }
     }
 }
 
@@ -96,6 +110,13 @@ pub struct HenyeyNewton<'a, P: BvpProblem + ?Sized> {
     opts: NewtonOptions,
     iter: usize,
     jac: BandedMatrix,
+    /// Factors of the last Jacobian and the residual of the iteration that
+    /// last used them (modified Newton).
+    lu: Option<BandedLu>,
+    last_residual: f64,
+    last_damping: f64,
+    /// Jacobians assembled so far.
+    jacobians: usize,
     res: Vec<f64>,
     nv: usize,
     ni: usize,
@@ -113,7 +134,34 @@ impl<'a, P: BvpProblem + ?Sized> HenyeyNewton<'a, P> {
         let n = nv * np;
         let kl = ni + nv - 1;
         let ku = 2 * nv - 1 - ni;
-        Self { problem, y: y0, opts, iter: 0, jac: BandedMatrix::new(n, kl, ku), res: vec![0.0; n], nv, ni, np }
+        Self {
+            problem,
+            y: y0,
+            opts,
+            iter: 0,
+            jac: BandedMatrix::new(n, kl, ku),
+            lu: None,
+            last_residual: f64::INFINITY,
+            last_damping: 0.0,
+            jacobians: 0,
+            res: vec![0.0; n],
+            nv,
+            ni,
+            np,
+        }
+    }
+
+    fn jac_kl(&self) -> usize {
+        self.ni + self.nv - 1
+    }
+
+    fn jac_ku(&self) -> usize {
+        2 * self.nv - 1 - self.ni
+    }
+
+    /// Number of Jacobians assembled so far.
+    pub fn jacobians(&self) -> usize {
+        self.jacobians
     }
 
     pub fn solution(&self) -> &[f64] {
@@ -242,12 +290,34 @@ impl<'a, P: BvpProblem + ?Sized> HenyeyNewton<'a, P> {
         }
         let residual = res.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
 
-        self.assemble_jacobian();
         let mut dy: Vec<f64> = res.iter().map(|v| -v).collect();
         self.res = res;
-        if let Err(e) = self.jac.solve_in_place(&mut dy) {
-            return StepOutcome::Failed(format!("linear solve failed: {e}"));
+        let reuse = self.opts.reuse_jacobian
+            && self.lu.is_some()
+            && self.last_damping == 1.0
+            && residual < REUSE_FACTOR * self.last_residual;
+        if !reuse {
+            self.assemble_jacobian();
+            self.jacobians += 1;
+            if self.opts.reuse_jacobian {
+                let n = self.jac.n();
+                let (kl, ku) = (self.jac_kl(), self.jac_ku());
+                let jac = std::mem::replace(&mut self.jac, BandedMatrix::new(n, kl, ku));
+                match jac.factor() {
+                    Ok(lu) => self.lu = Some(lu),
+                    Err(e) => {
+                        self.lu = None;
+                        return StepOutcome::Failed(format!("linear solve failed: {e}"));
+                    }
+                }
+            } else if let Err(e) = self.jac.solve_in_place(&mut dy) {
+                return StepOutcome::Failed(format!("linear solve failed: {e}"));
+            }
         }
+        if self.opts.reuse_jacobian {
+            self.lu.as_ref().expect("factorised Jacobian").solve(&mut dy);
+        }
+        self.last_residual = residual;
         if dy.iter().any(|v| !v.is_finite()) {
             return StepOutcome::Failed("non-finite Newton correction".into());
         }
@@ -264,6 +334,7 @@ impl<'a, P: BvpProblem + ?Sized> HenyeyNewton<'a, P> {
             }
         }
         let max_correction = dy.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
+        self.last_damping = damping;
         for (y, d) in self.y.iter_mut().zip(&dy) {
             *y += damping * d;
         }

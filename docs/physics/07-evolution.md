@@ -492,7 +492,8 @@ continues as a main-sequence run. The stop condition "ZAMS" (`StopCondition::Zam
 
 ### Limits
 
-* Results after the main sequence are qualitative. Without degeneracy and with the analytic opacity,
+* Results after the main sequence are qualitative (stage 9 of the plan, below, is to change that for the full
+  physics set). Without degeneracy and with the analytic opacity,
   low-mass stars do not climb the red giant branch.
 * The base mesh is fixed in $`q`$; thin shells and composition steps are resolved by remeshing
   ([Remeshing](#remeshing-plan-5r)) up to its limits (8 bisections of a base interval, as many added
@@ -500,10 +501,125 @@ continues as a main-sequence run. The stop condition "ZAMS" (`StopCondition::Zam
 
 ## Planned
 
-### Composition term in $`\varepsilon_{\mathrm{grav}}`$ (D17)
+### Composition term in $`\varepsilon_{\mathrm{grav}}`$ (D17, plan P.5, implemented as an option)
 
-Listed as neglected; small on the main sequence. No equation is planned yet. Its size is now measured
-by the composition part of the total-energy check (plan 1.10, above).
+Source: `structure/equations.rs` (`PrevStep::comp_old`, `StructureProblem::eps_grav`), switched on by
+`EvolutionOptions::eps_grav_energy` (CLI `--eps-grav-energy`); off by default. The energy form, at fixed
+$`m`$, with $`u`$ and $`\rho`$ from the EOS at the new composition and $`u_{\mathrm{old}}`$, $`\rho_{\mathrm{old}}`$
+from the EOS at the previous model's $`P`$, $`T`$ and **its own** composition (before mixing and
+burning), both at the same points and interval midpoints as the difference equations:
+
+```math
+\varepsilon_{\mathrm{grav}} = -\frac{u(P, T, X) - u_{\mathrm{old}}}{\Delta t} - P\,\frac{1/\rho(P, T, X) - 1/\rho_{\mathrm{old}}}{\Delta t}
+```
+
+with $`P`$ at the end of the step (backward Euler, as the rest of the step). It equals
+$`-T\,ds/dt`$ including the composition terms (MESA's "dedt" form, Paxton et al. 2018, ApJS 234, 34,
+and 2019, ApJS 243, 10 **[check source]**). The old composition goes through the same wind and
+remeshing maps as the new one. With the energy form the run reports $`\mathcal{R}_{\mathrm{comp}} = 0`$
+(the term is in the equations).
+
+**[measured]** (`tests/evolution.rs::energy_form_of_eps_grav_closes_the_energy_budget`, 1 M☉,
+analytic physics, to 2 Gyr): c_P form residual $`-4.38\times10^{-4}`$ (composition part
+$`-4.37\times10^{-4}`$); energy form $`1.80\times10^{-6}`$, $`9.4\times10^{-7}`$ with halved steps
+(first order). $`L`$ changes by $`-1.2\times10^{-4}`$, $`R`$ by $`+5\times10^{-5}`$.
+
+### After the main sequence (stage 9, plans P.3, P.4, P.8, P.10–P.12, P.16)
+
+*Post-main-sequence options* (`EvolutionOptions::post_main_sequence`, CLI `--post-ms`, app *Evolution ›
+Post-main-sequence options*; off by default): the remeshing, time-step and $`\varepsilon_{\mathrm{grav}}`$
+settings below, steps down to $`10^{-6}`$ yr, at most 20000 steps, and the helium flash followed instead
+of stopping at helium ignition.
+
+*Mesh (P.3, implemented).* A red giant at the tip has a degenerate helium core of $`0.47\,M_\odot`$ with
+radius $`\sim 0.03\,R_\odot`$ under an envelope of $`\sim 100\,R_\odot`$, and a hydrogen shell of
+$`\sim 10^{-3}\,M_\odot`$. The remeshing of plan 5.R already starts from the base mesh every step, so
+refinement that is no longer needed disappears (the "merging" of the plan). `RemeshOptions` gained two
+criteria, off by default: $`|\Delta Y| \le`$ `dy` (helium-burning shell, edge of the C/O core) and
+$`|\Delta\ln\rho| \le`$ `dlnrho` (core–envelope transition). `RemeshOptions::evolved()` sets
+$`\Delta Y \le 0.05`$, $`\Delta\ln\rho \le 0.2`$, up to 12 bisections of a base interval and up to three
+times the base points added. The width criterion on the $`\varepsilon_{\mathrm{nuc}}`$ peak of the plan is
+covered by the existing 2%-of-$`L_{\mathrm{nuc}}`$ limit per interval (at least 50 intervals across the
+burning region). Convergence at the bump, tip, clump and first pulse: not measured yet.
+
+*Time steps (P.4, implemented).* After a step converges, the largest of the structural change
+(relative to `dlog_target`) and of
+
+| Quantity | Option | Post-MS value |
+|---|---|---|
+| $`|\Delta \ln L_{\mathrm{He}}|`$ where $`L_{\mathrm{He}} > 10^{-3}L`$ | `dlog_lhe` | 0.1 |
+| change of the helium-core mass, edge $`X = 10^{-3}`$ interpolated between points | `dm_core_max` | $`10^{-3}\,M_\odot`$ |
+| $`|\Delta\eta_c|`$ | `deta_max` | 0.5 |
+
+each relative to its limit, rejects the step above `reject_factor` and sets the next step as before.
+The core mass of the limit is interpolated (`he_core_mass_interpolated`): the first 1 M☉ run with the
+point-wise value (the output `he_core_q`, which jumps by a whole cell, here 0.004 M☉, when a point
+crosses the threshold) stalled at 12.30 Gyr on the subgiant branch: every step that contained a jump was
+rejected, every step that ended just before it accepted, and the step shrank geometrically
+(7×10⁶ yr → 10² yr in eight steps) as the crossing approached **[measured]**. The limit applies only
+while a helium core exists in both models: at the end of the main sequence of a star with a convective
+core the whole mixed core (uniform X) crosses X = 10⁻³ in one step, and a limit on that event stalled the
+5 M☉ run at X_c = 10⁻³ (step 4×10³ yr → 0.5 yr) **[measured]**.
+$`\Delta Y`$ per cell is limited before the step by the helium burning limit of plan 1.2. The smallest
+step is `min_dt_yr` (1 yr by default, $`10^{-6}`$ yr in the post-MS options). Time-step convergence on the
+red-giant branch: not measured yet.
+
+*Phases and core masses (P.8, implemented).* New global outputs: the C/O-core mass fraction
+`co_core_q` (contiguous points from the centre with $`X, Y < 10^{-3}`$; the helium core keeps its
+definition $`X < 10^{-3}`$), $`L_{\mathrm{He}}`$ and $`L_{\mathrm{H}}`$ in L☉. Phases, in the order tested:
+
+| Phase | Condition |
+|---|---|
+| Early AGB | $`X_c, Y_c < 10^{-3}`$ and a C/O core |
+| Helium flash | $`\eta_c > 1`$ and $`L_{\mathrm{He}} \ge 10\,L_\odot`$ |
+| Core helium burning | triple-α more than 10% of the nuclear energy |
+| (main sequence, H-shell burning, red giant as before) | |
+| Thermally pulsing AGB | on the early AGB, $`L_{\mathrm{He}}`$ above 10× its minimum since the start of the early AGB and above $`L_{\mathrm{H}}`$; every later model (needs the run's history) |
+
+The red-giant bump is not a phase label (it needs the history of $`L`$); it is to be read from the
+track (plan P.11). New stop conditions (CLI `--until he-end | tp | c-ign`, grid specs the same, app
+*End of core helium burning*): end of core helium burning, first thermal pulse, carbon ignition at
+$`T_c \ge 6\times10^8`$ K **[check source]** (`CARBON_IGNITION_TC`; with the red-giant physics also the
+end of "as far as possible" runs). The safety stops at 2600 K and $`T_c > 3\times10^8`$ K now apply only
+without the red-giant core physics.
+
+*Helium flash (P.10).* Followed hydrostatically. The "Not planned" entry of the plan ("needs a
+hydrodynamic term") was wrong: one-dimensional hydrostatic codes follow the flash and its sub-flashes
+(Serenelli & Weiss 2005, A&A 442, 1041; Bildsten et al. 2012, ApJ 744, L6 **[check source]**), since the
+heating time stays far above the dynamical time. As a check every model of a run reports the neglected
+acceleration, `Globals::accel_ratio` = max $`|\ddot r|\,r^2/(Gm)`$ at fixed $`m`$ from three successive
+models (`evolve::acceleration_ratio`, implemented); the plan's threshold of $`10^{-3}`$ is reported by
+`examples/post_ms_validation.rs`, not enforced. The flash is followed when `FlashTreatment::Follow` is set
+(the post-main-sequence options); not yet run through (see
+[`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md)). Reference values for 1 M☉ near solar metallicity (Bildsten et al. 2012, quoted from
+memory **[check source]**): ignition off-centre, a main flash and several sub-flashes moving inward
+over about 2 Myr, peak $`L_{\mathrm{He}} \approx 10^{9.5}\,L_\odot`$, then the zero-age horizontal branch.
+*Fallback* (labelled): the zero-age horizontal-branch model built directly from the pre-flash model,
+with the same $`M`$, helium-core mass and envelope, the core's helium turned to carbon by the few per
+cent burnt in the flash (about 3–5%, Serenelli & Weiss 2005 **[check source]**), obtained by
+continuation from the helium-star model of the core mass with the envelope accreted through the
+moving mesh of [Mass loss](#mass-loss-e1-plans-41-43) at negative $`\dot M`$.
+
+*Helium burning, AGB and massive stars (P.11, P.16, P.12).* No new structure equations beyond the
+boundary treatment (page 5) and the winds below; mostly runs and measurements against the reference set
+(page 11).
+
+*Evolved-star wind (plans P.12, P.16, implemented as an option).* `Wind::Evolved` (CLI
+`--wind-evolved`, `--blocker-eta`; `physics/mass_loss.rs`), MESA's "Dutch" combination with an AGB
+branch. The formulas were transcribed from MESA's implementation (`star/private/winds.f90`, read
+2026-12-12, as for the CF88 rate of plan 9.5); the papers themselves were not read **[check source]**:
+
+| $`T_{\mathrm{eff}}`$ | Rate [M☉ yr⁻¹; L, R, M in solar units] |
+|---|---|
+| ≥ 11 000 K, surface $`X \ge 0.4`$ | Vink et al. (2001), eq. 24 (hot side) or 25 (cool side) of the bi-stability jump, jump temperature from their eqs. 14–15, blended over ±100 K; $`v_\infty/v_{\mathrm{esc}} = 2.6`$, 1.3 times $`(Z/0.019)^{0.13}`$ |
+| ≥ 11 000 K, surface $`X < 0.4`$ | Nugis & Lamers (2000): $`10^{-11} L^{1.29} Y^{1.7} Z^{0.5}`$ |
+| ≤ 10 000 K | Reimers $`4\times10^{-13}\eta LR/M`$; on the AGB ($`X_c, Y_c < 10^{-3}`$) the larger of Reimers and Blöcker (1995), $`\eta_B\, 4.83\times10^{-9} M^{-2.1} L^{2.7}\cdot 4\times10^{-13} LR/M`$ |
+| between | linear in $`T_{\mathrm{eff}}`$ |
+
+Log of the hot-side Vink rate at its reference point ($`L = 10^5`$, $`M = 30`$, 40 kK, $`Z_\odot`$):
+$`-6.697 - 1.226\log 1.3 = -6.837`$ (test `mass_loss::tests::evolved_star_rates`). The Vassiliadis & Wood
+(1993) rate of the plan is not coded (Blöcker covers the AGB; one AGB rate suffices for the first
+pulses). $`\eta_B`$ (default 0.05) is a calibration, not a prediction.
 
 ---
 Previous: [Boundary conditions](06-boundary-conditions.md) · [Contents](README.md) · Next: [Rotation](08-rotation.md)

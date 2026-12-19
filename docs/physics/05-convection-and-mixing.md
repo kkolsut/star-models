@@ -383,6 +383,54 @@ separate loss parameter. The equations are in
 [Boundary conditions](06-boundary-conditions.md); they reduce to the cubic of this page for
 $`A = 1`$.
 
+### After the main sequence (stage 9)
+
+*Convective boundaries of growing cores (plan P.9, predictive mixing implemented as an option).* A
+helium-burning core turns carbon and oxygen into a higher opacity, so $`\nabla_{\mathrm{rad}}`$ rises at
+its edge: mixing at the boundary would make the next cell convective, but the Schwarzschild test on the
+unmixed cell says no. With the point-wise test the core splits into a core and a detached shell, and
+the lifetime and C/O depend on the mesh.
+
+Implemented (`structure/evolve.rs`, `predictive_core_end`; `EvolutionOptions::predictive_mixing`, on in
+the post-main-sequence options, off by default; instant mixing only), after Paxton et al. (2018, ApJS
+234, 34, §2) **[check source]**: before the composition step the point just outside the convective
+core is mixed into it tentatively (mass average of $`X`$, $`Y`$, $`Z_0`$, C, O); the EOS and opacity at
+that point's $`P`$, $`T`$ with the mixed composition give $`\nabla_{\mathrm{rad}}`$ (at its $`L`$, $`m`$)
+and $`\nabla_{\mathrm{ad}}`$; if $`\nabla_{\mathrm{rad}} > \nabla_{\mathrm{ad}}`$ (with the Ledoux option
+$`\nabla_{\mathrm{ad}} + (\nabla_L - \nabla_{\mathrm{ad}})`$ of the unmixed point) the core takes the point
+and the test is repeated, at most over half of the remaining points. The extended core is mixed as one
+unit, with step overshoot on top if that is on. Not done: locating the boundary between points by
+interpolation of the sign change (the mesh points are the boundary candidates), the suppression of
+core breathing pulses, and the diffusion-step version. The clump lifetime and C/O have not been
+measured with it yet.
+
+*Thermohaline mixing (plan P.14, implemented as an option).* `MixingParams::alpha_th` (CLI
+`--thermohaline <α>`; 0 = off, the default; any value > 0 switches to the diffusion step). Where the mean
+molecular weight increases outwards in a radiative layer ($`\nabla_\mu < 0`$), as above the hydrogen
+shell after the red-giant bump once ³He burning lowers μ (Charbonnel & Zahn 2007, A&A 467, L15
+**[check source]**; it needs the ³He network of plan P.6), the composition diffuses with
+
+```math
+D_{\mathrm{th}} = \alpha_{\mathrm{th}}\,\frac{3K}{2\rho c_P}\,\frac{-\nabla_\mu}{\nabla_{\mathrm{ad}} - \nabla}, \qquad K = \frac{4acT^3}{3\kappa\rho}
+```
+
+(Kippenhahn, Ruschenplatt & Thomas 1980; compared with MESA's `thermohaline_option = 'Kippenhahn'`,
+`turb/private/thermohaline.f90`, read 2026-12-12: the same expression with the composition term B = ∇_μ
+of an ideal gas and ∇ = ∇_rad in radiative layers). μ counts ³He as its own species (one particle per
+mass unit against ¾ for ⁴He; `mixing::mu_with_he3`); ∇_μ from central differences in ln P. α_th is a
+calibration: about 2 in the original form, about 667 (MESA's $`C_t = 1000`$ convention of Charbonnel &
+Zahn) to reproduce red-giant surface abundances **[check source]**. Test `tests/network.rs`.
+
+*Radiation-dominated envelopes (plan P.17, MLT++ implemented as an option).* `EvolutionOptions::mlt_plus_plus`
+(CLI `--mlt-pp`; off by default, also with `--post-ms`). Paxton et al. (2013, ApJS 208, 4, §7.2, read
+2026-12-12 from arXiv:1301.0319) as implemented in MESA (`star/private/turb_info.f90`,
+`set_gradT_excess_alpha`, `adjust_gradT_excess`; defaults from `star/defaults/controls.defaults`):
+per step a boost fraction α ∈ [0, 1] from λ_max = max L_rad/L_Edd (outside the β minimum) and
+β_min = min P_gas/P × (1 + X_c) of the previous model, 1 for λ ≥ 1 and β ≤ 0.35, 0 for λ ≤ 0.4 or
+β ≥ 0.45 with MESA's linear ramps (λ₁ = 1, β₁ = 0.35, λ₂ = 0.5, β₂ = 0.25, Δλ = Δβ = 0.1); where
+∇ − ∇_ad > f₁ = 10⁻⁴ the gradient becomes $`a\nabla + (1 - a)\nabla_{\mathrm{ad}}`$, $`a = f_2 + (1 - f_2)(1 - \alpha)`$,
+f₂ = 10⁻³. MESA's time smoothing of α is not reproduced. A numerical device, not physics.
+
 ### Not planned
 
 * A different convection theory (full-spectrum turbulence, 3D-calibrated $`\alpha`$, time-dependent

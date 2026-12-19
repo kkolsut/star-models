@@ -162,6 +162,19 @@ The Henyey solver therefore handles both:
 Both happen on the thermal timescale after the main sequence. The previous model is the starting guess
 for Newton, and the luminosity unknown is re-scaled to the current luminosity every step.
 
+*Energy form (option, plan P.5).* The form above holds the composition fixed and so drops the heat
+released by the change of composition itself (a few $`10^{-4}`$ of the radiated energy on the main
+sequence, more at moving composition steps). With **Post-main-sequence options** (CLI `--post-ms` or
+`--eps-grav-energy`) the code uses instead
+
+```math
+\varepsilon_{\mathrm{grav}} = -\frac{u - u_{\mathrm{old}}}{\Delta t} - P\,\frac{1/\rho - 1/\rho_{\mathrm{old}}}{\Delta t}
+```
+
+with $`u`$, $`\rho`$ from the EOS at the new composition and $`u_{\mathrm{old}}`$, $`\rho_{\mathrm{old}}`$ from
+the previous model at its own composition. The total-energy check then closes to the time
+discretisation (1.8×10⁻⁶ instead of 4.4×10⁻⁴ for the Sun to 2 Gyr).
+
 ## Time steps
 
 ```math
@@ -259,6 +272,12 @@ $`10^{-5}`$ of 1.
 | H-shell burning (subgiant / Hertzsprung gap) | central hydrogen exhausted ($`X_c < 10^{-3}`$); hydrogen burns in a shell around the helium core |
 | Red giant | shell burning, radius above 5 × the ZAMS radius and $`T_{\mathrm{eff}} < 5000`$ K |
 | Core helium burning | triple-α supplies more than 10% of the nuclear energy |
+| Helium flash | helium ignited in a degenerate core: $`\eta_c > 1`$ and $`L_{\mathrm{He}} \ge 10\,L_\odot`$ (followed only with the post-main-sequence options) |
+| Early AGB | central hydrogen and helium exhausted ($`X_c, Y_c < 10^{-3}`$), a carbon–oxygen core, helium burning in a shell |
+| Thermally pulsing AGB | from the first helium-shell flash on the early AGB ($`L_{\mathrm{He}}`$ above 10× its minimum since the start of the early AGB and above the hydrogen-burning luminosity) |
+
+The C/O-core mass ($`X, Y < 10^{-3}`$ from the centre), $`L_{\mathrm{H}}`$ and $`L_{\mathrm{He}}`$ are reported
+for every model.
 
 ## Stop conditions
 
@@ -267,8 +286,11 @@ $`10^{-5}`$ of 1.
 | ZAMS | (pre-main-sequence runs) the model is labelled zero-age main sequence |
 | End of main sequence | central hydrogen is below $`10^{-3}`$ |
 | Age | the chosen age is reached; the last step is shortened to land on it |
-| As far as possible | $`T_{\mathrm{eff}}`$ drops below 2600 K (outside the range of the analytic opacities), $`T_c`$ exceeds $`3 \times 10^8`$ K, or the solver cannot continue even with tiny steps. Results after the main sequence are qualitative only (see [Accuracy & limitations](15-limitations.md#evolution)) |
-| Safety limits (always) | 3000 steps, or an age of 30 Gyr |
+| As far as possible | the solver cannot continue even with tiny steps; with the analytic physics also when $`T_{\mathrm{eff}}`$ drops below 2600 K (outside the range of the analytic opacities) or $`T_c`$ exceeds $`3 \times 10^8`$ K; with the red-giant physics at helium ignition in a degenerate core (unless the post-main-sequence options follow the flash) or at carbon ignition. Results after the main sequence are qualitative with the analytic physics (see [Accuracy & limitations](15-limitations.md#evolution)) |
+| End of core helium burning | central helium below $`10^{-3}`$ with a carbon–oxygen core (CLI `--until he-end`) |
+| First thermal pulse | (CLI only, `--until tp`) the first helium-shell flash on the AGB |
+| Carbon ignition | (CLI only, `--until c-ign`) $`T_c \ge 6\times10^8`$ K; carbon burning is not modelled |
+| Safety limits (always) | 3000 steps (20000 with the post-main-sequence options), or an age of 30 Gyr |
 
 ## Checks
 

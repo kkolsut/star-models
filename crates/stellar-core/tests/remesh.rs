@@ -14,8 +14,16 @@ use stellar_core::{
 };
 
 /// Criteria tight enough to refine a main-sequence model nearly everywhere.
-const TIGHT: RemeshOptions =
-    RemeshOptions { dlnp: 0.02, dlnt: 0.01, dx: 0.01, dl: 0.005, max_depth: 4, max_extra: 1.0 };
+const TIGHT: RemeshOptions = RemeshOptions {
+    dlnp: 0.02,
+    dlnt: 0.01,
+    dx: 0.01,
+    dl: 0.005,
+    max_depth: 4,
+    max_extra: 1.0,
+    dy: f64::INFINITY,
+    dlnrho: f64::INFINITY,
+};
 
 fn compositions(m: &StarModel) -> Vec<stellar_core::Composition> {
     (0..m.profile.len()).map(|k| m.profile.composition_at(k, m.params.f_cno)).collect()
@@ -42,7 +50,7 @@ fn remeshing_a_converged_model() {
         let m_new: Vec<f64> = q_new.iter().map(|q| q * mass_g).collect();
         let comps = remap_composition(&m_old, &compositions(&m), &m_new, params.f_cno);
         let y0 = remap(q_old, &m.solution, NVAR, &q_new);
-        let opts = NewtonOptions { max_iter: 40, tol: 1e-8 };
+        let opts = NewtonOptions::new(40, 1e-8);
         let r =
             solve_structure(&params, mass, &physics, &q_new, comps, None, y0, m.l_scale, opts, &mut NoControl).unwrap();
         let dl = r.globals.luminosity / m.globals.luminosity - 1.0;
@@ -103,8 +111,26 @@ fn shell_luminosity_converges_with_refinement() {
     }
     let start = evo.model.clone();
     let dt = 0.25 * evo.dt_yr;
-    let fine = RemeshOptions { dlnp: 0.05, dlnt: 0.025, dx: 0.0125, dl: 0.005, max_depth: 10, max_extra: 4.0 };
-    let finer = RemeshOptions { dlnp: 0.025, dlnt: 0.0125, dx: 0.00625, dl: 0.0025, max_depth: 12, max_extra: 8.0 };
+    let fine = RemeshOptions {
+        dlnp: 0.05,
+        dlnt: 0.025,
+        dx: 0.0125,
+        dl: 0.005,
+        max_depth: 10,
+        max_extra: 4.0,
+        dy: f64::INFINITY,
+        dlnrho: f64::INFINITY,
+    };
+    let finer = RemeshOptions {
+        dlnp: 0.025,
+        dlnt: 0.0125,
+        dx: 0.00625,
+        dl: 0.0025,
+        max_depth: 12,
+        max_extra: 8.0,
+        dy: f64::INFINITY,
+        dlnrho: f64::INFINITY,
+    };
     let step = |remesh: Option<RemeshOptions>| {
         let mut e = Evolution::resume(start.clone(), dt, r_zams, EvolutionOptions { remesh, ..opts });
         e.dt_yr = dt;

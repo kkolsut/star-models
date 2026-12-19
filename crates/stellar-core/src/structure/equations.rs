@@ -18,7 +18,9 @@
 //! (Schwarzschild: ∇_rad > ∇_ad), ∇ comes from mixing-length theory.
 //!
 //! During evolution, ε_grav = −T ds/dt = −c_P T (d ln T/dt − ∇_ad d ln P/dt)
-//! is evaluated implicitly against the previous model on the same mass mesh.
+//! is evaluated implicitly against the previous model on the same mass mesh;
+//! optionally (plan P.5) in the energy form ε_grav = −du/dt − P d(1/ρ)/dt,
+//! which includes the composition term.
 //! For a static (ZAMS) model, ε_grav = 0. The starting model of a
 //! pre-main-sequence run (plan 9.4) has no previous model; it contracts
 //! homologously at a given rate 1/τ = −d ln R/dt (ln P, ln T change by 4/τ, 1/τ
@@ -33,7 +35,7 @@
 //!   T = T_atm(τ_fit) and P = P_atm(τ_fit) for T_eff from L = 4πR²σT_eff⁴ with
 //!   the photospheric radius R = r_N + Δr (see [`crate::physics::atmosphere`])
 
-use super::local::{LocalState, centrifugal_factor, evaluate_rotating};
+use super::local::{LocalState, MicroMemo, centrifugal_factor, evaluate_memo};
 use crate::composition::Composition;
 use crate::constants::{FOUR_PI, G, SIGMA_SB};
 use crate::physics::atmosphere::{Atmosphere, AtmosphereSolution, photosphere_pressure, surface};
@@ -53,6 +55,45 @@ pub struct PrevStep {
     pub ln_t: Vec<f64>,
     /// Time step [s].
     pub dt: f64,
+    /// Composition of the previous model (before this step's mixing and
+    /// burning) on the same mesh. Non-empty selects the energy form of ε_grav
+    /// (plan P.5): ε_grav = −Δu/Δt − P Δ(1/ρ)/Δt, which contains the
+    /// composition term that the c_P form drops (D17). Empty: the c_P form.
+    pub comp_old: Vec<Composition>,
+    /// MLT++ boost fraction of this step (plan P.17; 0 = plain MLT).
+    pub mltpp_alpha: f64,
+}
+
+impl PrevStep {
+    /// Previous step for the c_P form of ε_grav.
+    pub fn new(ln_p: Vec<f64>, ln_t: Vec<f64>, dt: f64) -> Self {
+        Self { ln_p, ln_t, dt, comp_old: Vec::new(), mltpp_alpha: 0.0 }
+    }
+
+    /// Whether ε_grav takes the energy form (plan P.5).
+    pub fn energy_form(&self) -> bool {
+        !self.comp_old.is_empty()
+    }
+}
+
+/// Specific internal energy u and specific volume 1/ρ of the previous model
+/// at every point and interval midpoint, at its own composition (energy form
+/// of ε_grav, plan P.5).
+#[derive(Clone, Debug, Default)]
+struct OldEnergy {
+    u_pt: Vec<f64>,
+    v_pt: Vec<f64>,
+    u_mid: Vec<f64>,
+    v_mid: Vec<f64>,
+}
+
+/// The previous model's reference values for ε_grav at one point.
+#[derive(Clone, Copy, Debug)]
+enum Old {
+    /// (ln P, ln T): c_P form.
+    Pt(f64, f64),
+    /// (u, 1/ρ): energy form.
+    Energy(f64, f64),
 }
 
 pub struct StructureProblem<'a> {
@@ -78,6 +119,10 @@ pub struct StructureProblem<'a> {
     /// condition does not depend on P_N, T_N, so the Jacobian columns of those
     /// reuse it.
     atm_cache: std::cell::RefCell<Option<([u64; 2], AtmosphereSolution)>>,
+    /// u and 1/ρ of the previous model, computed at first use (energy form).
+    old_energy: std::cell::OnceCell<OldEnergy>,
+    /// Memo of the opacity, rates and neutrino losses (plan P.1).
+    micro: MicroMemo,
 }
 
 impl<'a> StructureProblem<'a> {
@@ -93,7 +138,14 @@ impl<'a> StructureProblem<'a> {
             j: Vec::new(),
             contraction: 0.0,
             atm_cache: std::cell::RefCell::new(None),
+            old_energy: std::cell::OnceCell::new(),
+            micro: MicroMemo::default(),
         }
+    }
+
+    /// MLT++ boost fraction of the step (0 without a previous step).
+    fn mltpp_alpha(&self) -> f64 {
+        self.prev.as_ref().map_or(0.0, |p| p.mltpp_alpha)
     }
 
     /// Specific angular momentum at mesh point `k` (0 without rotation).
@@ -109,8 +161,10 @@ impl<'a> StructureProblem<'a> {
     /// Evaluate the full local physics at mesh point `k` for unknowns `y`.
     pub fn local_at(&self, k: usize, y: &[f64]) -> LocalState {
         let r = y[I_LNR].exp();
-        evaluate_rotating(
+        evaluate_memo(
             self.physics,
+            Some(&self.micro),
+            self.mltpp_alpha(),
             self.alpha_mlt,
             &self.comp[k],
             self.m[k],
@@ -129,17 +183,66 @@ impl<'a> StructureProblem<'a> {
         self.mass * centrifugal_factor(self.j_at(k), self.mass, r)
     }
 
-    /// ε_grav = −c_P T (Δ ln T − ∇_ad Δ ln P) / Δt for a state against the
-    /// previous model's (ln P, ln T) at the same mass; without a previous model
-    /// the homologous-contraction term c_P T (4∇_ad − 1)/τ (0 when static).
-    fn eps_grav(&self, eos: &EosState, t: f64, ln_p: f64, ln_t: f64, old: Option<(f64, f64)>) -> f64 {
+    /// u and 1/ρ of the previous model at its points and midpoints (the same
+    /// midpoint definition as the difference equations: mean of ln P, ln T and
+    /// of the composition).
+    fn old_energy(&self) -> &OldEnergy {
+        self.old_energy.get_or_init(|| {
+            let Some(prev) = self.prev.as_ref().filter(|p| p.energy_form()) else { return OldEnergy::default() };
+            let eos = &self.physics.eos;
+            let at = |ln_p: f64, ln_t: f64, c: &Composition| {
+                let s = eos.eval(ln_p.exp(), ln_t.exp(), c);
+                (s.u, 1.0 / s.rho)
+            };
+            let n = prev.ln_p.len();
+            let (u_pt, v_pt) = (0..n).map(|k| at(prev.ln_p[k], prev.ln_t[k], &prev.comp_old[k])).unzip();
+            let (u_mid, v_mid) = (0..n.saturating_sub(1))
+                .map(|k| {
+                    at(
+                        0.5 * (prev.ln_p[k] + prev.ln_p[k + 1]),
+                        0.5 * (prev.ln_t[k] + prev.ln_t[k + 1]),
+                        &prev.comp_old[k].lerp(&prev.comp_old[k + 1], 0.5),
+                    )
+                })
+                .unzip();
+            OldEnergy { u_pt, v_pt, u_mid, v_mid }
+        })
+    }
+
+    /// ε_grav for a state against the previous model at the same mass.
+    ///
+    /// * c_P form (default): −c_P T (Δ ln T − ∇_ad Δ ln P) / Δt, against the
+    ///   previous (ln P, ln T);
+    /// * energy form (plan P.5, [`PrevStep::energy_form`]):
+    ///   −(u − u_old)/Δt − P (1/ρ − 1/ρ_old)/Δt, u and ρ at the new
+    ///   composition, `old` = (u_old, 1/ρ_old) at the old one;
+    /// * without a previous model: the homologous-contraction term
+    ///   c_P T (4∇_ad − 1)/τ (0 when static).
+    fn eps_grav(&self, eos: &EosState, t: f64, ln_p: f64, ln_t: f64, old: Option<Old>) -> f64 {
         match (&self.prev, old) {
-            (Some(prev), Some((old_ln_p, old_ln_t))) => {
+            (Some(prev), Some(Old::Energy(u_old, v_old))) => {
+                let p = eos.p_gas + eos.p_rad;
+                -((eos.u - u_old) + p * (1.0 / eos.rho - v_old)) / prev.dt
+            }
+            (Some(prev), Some(Old::Pt(old_ln_p, old_ln_t))) => {
                 -eos.cp * t * ((ln_t - old_ln_t) - eos.nabla_ad * (ln_p - old_ln_p)) / prev.dt
             }
             _ if self.contraction == 0.0 => 0.0,
             _ => eos.cp * t * (4.0 * eos.nabla_ad - 1.0) * self.contraction,
         }
+    }
+
+    /// Reference state of the previous model at point `k` (`mid`: interval k).
+    fn old_at(&self, k: usize, mid: bool) -> Option<Old> {
+        let prev = self.prev.as_ref()?;
+        Some(if prev.energy_form() {
+            let o = self.old_energy();
+            if mid { Old::Energy(o.u_mid[k], o.v_mid[k]) } else { Old::Energy(o.u_pt[k], o.v_pt[k]) }
+        } else if mid {
+            Old::Pt(0.5 * (prev.ln_p[k] + prev.ln_p[k + 1]), 0.5 * (prev.ln_t[k] + prev.ln_t[k + 1]))
+        } else {
+            Old::Pt(prev.ln_p[k], prev.ln_t[k])
+        })
     }
 
     /// Local physics and ε_grav at the midpoint of interval k (between points
@@ -150,8 +253,10 @@ impl<'a> StructureProblem<'a> {
         let mid = |i: usize| 0.5 * (a[i] + b[i]);
         let r = mid(I_LNR).exp();
         let j = 0.5 * (self.j_at(k) + self.j_at(k + 1));
-        let s = evaluate_rotating(
+        let s = evaluate_memo(
             self.physics,
+            Some(&self.micro),
+            self.mltpp_alpha(),
             self.alpha_mlt,
             &comp,
             m,
@@ -161,10 +266,7 @@ impl<'a> StructureProblem<'a> {
             mid(I_L) * self.l_scale,
             centrifugal_factor(j, m, r),
         );
-        let old = self
-            .prev
-            .as_ref()
-            .map(|prev| (0.5 * (prev.ln_p[k] + prev.ln_p[k + 1]), 0.5 * (prev.ln_t[k] + prev.ln_t[k + 1])));
+        let old = self.old_at(k, true);
         let eps_grav = self.eps_grav(&s.eos, s.t, mid(I_LNP), mid(I_LNT), old);
         (s, eps_grav)
     }
@@ -176,8 +278,7 @@ impl<'a> StructureProblem<'a> {
         }
         let t = y[I_LNT].exp();
         let eos = self.physics.eos.eval(y[I_LNP].exp(), t, &self.comp[k]);
-        let old = self.prev.as_ref().map(|prev| (prev.ln_p[k], prev.ln_t[k]));
-        self.eps_grav(&eos, t, y[I_LNP], y[I_LNT], old)
+        self.eps_grav(&eos, t, y[I_LNP], y[I_LNT], self.old_at(k, false))
     }
 }
 
@@ -222,8 +323,7 @@ impl BvpProblem for StructureProblem<'_> {
         out[0] = y0[I_LNR] - (3.0 * m0 / (FOUR_PI * eos.rho)).ln() / 3.0;
         let mut eps = self.physics.nuclear.eps_eta(eos.rho, t, eos.eta, comp).total()
             - self.physics.neutrino_losses(eos.rho, t, comp).total();
-        let old = self.prev.as_ref().map(|prev| (prev.ln_p[0], prev.ln_t[0]));
-        eps += self.eps_grav(&eos, t, y0[I_LNP], y0[I_LNT], old);
+        eps += self.eps_grav(&eos, t, y0[I_LNP], y0[I_LNT], self.old_at(0, false));
         out[1] = y0[I_L] - eps * m0 / self.l_scale;
     }
 

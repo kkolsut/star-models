@@ -14,7 +14,7 @@ shows each current value.
 | CNO fraction of $`Z`$ (Advanced) | $`f_{\mathrm{CNO}}`$ | 0.7 | 0 – 1 |
 | Core overshoot (Advanced) | $`\alpha_{\mathrm{ov}}`$ | 0 (off) | 0 – 0.5 |
 | Mesh points (Advanced) | $`N`$ | 800 | 200 – 3000 (logarithmic) |
-| Equation of state (Physics) | – | ideal | ideal, degenerate, ionisation, full, Paczyński |
+| Equation of state (Physics) | – | ideal | ideal, degenerate, ionisation, full, full + Coulomb, Paczyński |
 | Opacity (Physics) | – | analytic | analytic, tables |
 | Atmosphere (Physics) | – | grey | grey, integrated, Krishna Swamy |
 
@@ -133,7 +133,7 @@ see [Numerical method](10-numerical-method.md)).
 
 ## Physics (equation of state, opacity, atmosphere)
 
-* **Equation of state** (default ideal · ideal / degenerate / ionisation / full / Paczyński). ideal: fully ionised ideal gas + radiation. degenerate: Fermi–Dirac electrons, fully ionised. ionisation: + H and He ionisation equilibrium (no pressure ionisation: comparison only). full: + pressure ionisation (Pols et al. 1995) and H₂, the version for cool and low-mass stars. Paczyński: interpolation formula, comparison only. The Fermi–Dirac EOSs are much slower (see Microphysics). CLI --eos.
+* **Equation of state** (default ideal · ideal / degenerate / ionisation / full / full + Coulomb / Paczyński). ideal: fully ionised ideal gas + radiation. degenerate: Fermi–Dirac electrons, fully ionised. ionisation: + H and He ionisation equilibrium (no pressure ionisation: comparison only). full: + pressure ionisation (Pols et al. 1995) and H₂, the version for cool and low-mass stars. full + Coulomb: + the Coulomb free energy of the ions (Potekhin & Chabrier 2000; plan P.2). Paczyński: interpolation formula, comparison only. The Fermi–Dirac EOSs are much slower (see Microphysics). CLI --eos.
 * **Opacity** (default analytic · analytic / tables). analytic: Kramers + H⁻ + electron scattering. tables: OPAL and Ferguson et al. (2005) tables for the Grevesse & Noels (1993) mixture, with electron conduction. With the tables set the CNO fraction of Z to 0.709 (the mixture's). CLI --opacity.
 * **Atmosphere** (default grey · grey / integrated / Krishna Swamy). grey: Eddington photosphere with one κ (τ = 2/3). integrated: grey T(τ), integrated with the local κ and convection. Krishna Swamy: the solar T(τ) relation, fit at τ = 3.1 (blends into grey above about 8000 K). CLI --atmosphere.
 
@@ -156,12 +156,20 @@ star contracting homologously (an $`n = 1.5`$ polytrope with $`T_c = 10^6`$ K) i
 follows the contraction down to the ZAMS; the age counts from the start of the contraction (see
 [Evolution in time](12-evolution.md#pre-main-sequence-contraction)).
 
-**Stop at** offers three choices, four with a pre-main-sequence start:
+**Stop at** offers four choices, five with a pre-main-sequence start:
 
 * the ZAMS ($`L_{\mathrm{nuc}}/L \ge 0.99`$; only with a pre-main-sequence start);
 * the end of the main sequence ($`X_c < 10^{-3}`$, the default);
-* a given age in Gyr (default 4.57);
-* as far as possible.
+* as far as possible;
+* the end of core helium burning ($`Y_c < 10^{-3}`$; needs Physics › Red giants and, for low-mass
+  stars, the post-main-sequence options);
+* a given age in Gyr (default 4.57).
+
+**Post-main-sequence options** (off by default; stage 9): remeshing also on $`Y`$ and $`\ln\rho`$ with
+a larger point budget, the energy form of $`\varepsilon_{\mathrm{grav}}`$ (includes the composition
+term), time-step limits on $`L_{\mathrm{He}}`$, the helium-core mass and $`\eta_c`$, predictive mixing at
+the edge of convective cores, and the helium flash followed with small steps instead of stopping at
+helium ignition (see [Evolution in time](12-evolution.md)). CLI `--post-ms`.
 
 **Mass loss (wind)** is off by default. When on, the star loses mass at the de Jager et al. (1988)
 rate times $`(Z/0.019)^{0.69}`$ for $`T_{\mathrm{eff}} \ge 8000`$ K and the Reimers (1975) rate below
