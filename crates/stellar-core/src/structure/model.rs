@@ -74,6 +74,11 @@ pub struct MixingParams {
     /// 1980); 0 = off. Acts where μ increases outwards in radiative layers,
     /// as after the red-giant bump with the ³He network (plan P.6).
     pub alpha_th: f64,
+    /// Exponential overshoot f below the convective envelope only, at least
+    /// `f_ov` (plan P.16); 0 = as `f_ov`. Third dredge-up on the AGB depends on
+    /// it: a choice (0.016 of Herwig 2000, 0.0174 in MIST).
+    #[serde(default)]
+    pub f_ov_env: f64,
 }
 
 impl Default for MixingParams {
@@ -90,6 +95,7 @@ impl Default for MixingParams {
             f_mu: 0.0,
             settling: false,
             alpha_th: 0.0,
+            f_ov_env: 0.0,
         }
     }
 }
@@ -104,7 +110,13 @@ impl MixingParams {
 
     /// Whether the evolution uses the diffusion step (any option on).
     pub fn diffusive(&self) -> bool {
-        self.diffusion || self.f_ov > 0.0 || self.ledoux || self.rotational || self.settling || self.alpha_th > 0.0
+        self.diffusion
+            || self.f_ov > 0.0
+            || self.ledoux
+            || self.rotational
+            || self.settling
+            || self.alpha_th > 0.0
+            || self.f_ov_env > 0.0
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -112,6 +124,7 @@ impl MixingParams {
             if (lo..=hi).contains(&v) { Ok(()) } else { Err(format!("{name} must be in [{lo}, {hi}]")) }
         };
         check("f_ov", self.f_ov, Self::F_OV_RANGE)?;
+        check("f_ov,env", self.f_ov_env, Self::F_OV_RANGE)?;
         check("f₀", self.f0_ov, Self::F0_OV_RANGE)?;
         check("α_sc", self.alpha_sc, Self::ALPHA_SC_RANGE)?;
         check("f_c", self.f_c, Self::F_C_RANGE)?;
@@ -133,6 +146,7 @@ impl MixingParams {
             f_c: l(self.f_c, other.f_c),
             f_mu: l(self.f_mu, other.f_mu),
             alpha_th: l(self.alpha_th, other.alpha_th),
+            f_ov_env: l(self.f_ov_env, other.f_ov_env),
             ..*other
         }
     }
@@ -606,7 +620,7 @@ pub enum Phase {
     RedGiant,
     /// Helium burning in the core.
     CoreHelium,
-    /// Helium ignited in a degenerate core (η_c > 1, L_He ≥ 10 L☉) until the
+    /// Helium ignited in a degenerate core (η_c > 3, L_He ≥ 10 L☉) until the
     /// centre burns quiescently (plan P.8; followed with plan P.10).
     HeliumFlash,
     /// Core helium exhausted, helium-shell burning: early AGB (plan P.8).
@@ -1152,7 +1166,7 @@ pub(crate) fn build_model(
         e_rot,
     };
     if params.mixing.diffusive() {
-        let c = super::mixing::coefficients(&pr, &zones, params);
+        let c = super::mixing::coefficients(&pr, &zones, params, None);
         pr.d_mix = c.d;
         pr.nu_mix = c.nu;
     }

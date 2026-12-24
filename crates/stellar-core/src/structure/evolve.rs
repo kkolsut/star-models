@@ -133,7 +133,8 @@ pub struct EvolutionOptions {
     pub helium_flash: FlashTreatment,
     /// Predictive mixing at the edge of a convective core (plan P.9): the
     /// core is extended while the next point would be convective after being
-    /// mixed into it. Instant mixing only; off by default.
+    /// mixed into it; with the diffusion step the extension gets the mean D of
+    /// the core. Off by default.
     pub predictive_mixing: bool,
     /// MLT++ (plan P.17): reduce the superadiabatic excess in
     /// radiation-dominated envelopes near the Eddington limit. Off by default
@@ -302,6 +303,11 @@ pub const X_EXHAUSTED: f64 = 1e-3;
 /// "As far as possible" runs with a Fermi–Dirac EOS but without the full
 /// red-giant core physics ([`Physics::red_giant_core`]) stop there.
 pub const DEGENERATE_CORE_ETA: f64 = 1.0;
+/// Central degeneracy parameter above which helium burning counts as a flash
+/// ([`Phase::HeliumFlash`]). Ignition at η_c between 1 and 3 is quiet: a 3 M☉
+/// star ignites at η_c ≈ 1.7 without L_He ever exceeding L, a core built up on
+/// the red-giant branch of a 1–2 M☉ star at η_c ≳ 10 (measured, plan P.10).
+pub const HELIUM_FLASH_ETA: f64 = 3.0;
 /// Helium-burning luminosity [L☉] that marks helium ignition in a degenerate
 /// core (η_c > [`DEGENERATE_CORE_ETA`]), where runs with the red-giant core
 /// physics stop: the helium flash itself is not modelled. 10 L☉ is the MESA
@@ -594,7 +600,7 @@ impl Evolution {
             // Here and not in the constructors, which have no physics.
             start_network(&mut self.model, physics);
         }
-        self.model.mix_core_end = if self.opts.predictive_mixing && !self.model.params.mixing.diffusive() {
+        self.model.mix_core_end = if self.opts.predictive_mixing {
             predictive_core_end(&self.model, physics, self.dt_yr * YEAR)
         } else {
             None
@@ -1222,7 +1228,7 @@ pub(crate) fn mixed_runs(model: &StarModel) -> Vec<(usize, usize)> {
 /// triple-α, α captures.
 pub fn advance_composition(model: &StarModel, physics: &Physics, dt_s: f64) -> (Vec<Composition>, Option<[f64; 3]>) {
     let mixed = if model.params.mixing.diffusive() {
-        let c = super::mixing::coefficients(&model.profile, &model.zones, &model.params);
+        let c = super::mixing::coefficients(&model.profile, &model.zones, &model.params, model.mix_core_end);
         super::mixing::diffuse(&model.profile, &model.params, &c.d, dt_s)
     } else {
         instant_mixing(model)
@@ -1318,7 +1324,7 @@ pub fn advance_rotation(model: &StarModel, dt_s: f64) -> Vec<f64> {
         return Vec::new();
     }
     if model.params.mixing.diffusive() {
-        let c = super::mixing::coefficients(p, &model.zones, &model.params);
+        let c = super::mixing::coefficients(p, &model.zones, &model.params, model.mix_core_end);
         super::mixing::transport_j(p, &c.nu, dt_s)
     } else {
         super::mixing::solid_runs(p, &mixed_runs(model))
@@ -1574,7 +1580,7 @@ pub fn classify(m: &StarModel, r_zams: f64) -> Phase {
     let g = &m.globals;
     if g.x_c < X_EXHAUSTED && g.y_c < X_EXHAUSTED && g.co_core_q > 0.0 {
         Phase::EarlyAgb
-    } else if g.eta_c > DEGENERATE_CORE_ETA && g.l_he_lsun >= HELIUM_IGNITION_LSUN {
+    } else if g.eta_c > HELIUM_FLASH_ETA && g.l_he_lsun >= HELIUM_IGNITION_LSUN {
         Phase::HeliumFlash
     } else if g.frac_3a > 0.1 {
         Phase::CoreHelium

@@ -80,7 +80,7 @@ fn diffusion_step_limits_and_conservation() {
         ("settling", MixingParams { settling: true, ..diffusion() }),
     ] {
         let mp = StarParams { mixing: mix, ..m.params.clone() };
-        let c = coefficients(p, &m.zones, &mp);
+        let c = coefficients(p, &m.zones, &mp, None);
         let after = species_masses(&p.m, &diffuse(p, &mp, &c.d, 1e8 * stellar_core::constants::YEAR));
         let total = p.m[p.len() - 1];
         for i in 0..3 {
@@ -160,7 +160,7 @@ fn ledoux_and_semiconvection() {
         );
     }
     let semi = (0..n).filter(|&k| p.semiconvective(k)).count();
-    let c = coefficients(p, &r.end.zones, &r.end.params);
+    let c = coefficients(p, &r.end.zones, &r.end.params, None);
     let d_sc_max = c.d_sc.iter().copied().fold(0.0, f64::max);
     let e = r.end.globals.energy_check().unwrap();
     eprintln!(
@@ -282,7 +282,7 @@ fn rotational_coefficients_profile() {
     let r = run(&p, StopCondition::Age(3.5e7));
     let m = &r.end;
     let pr = &m.profile;
-    let c = coefficients(pr, &m.zones, &m.params);
+    let c = coefficients(pr, &m.zones, &m.params, None);
     for k in (0..pr.len()).step_by(12) {
         eprintln!(
             "q {:.4} r/R {:.4} conv {} Ω {:.3e} X {:.4} D_conv {:.2e} D_rot {:.2e} D {:.2e} ν {:.2e} B {:.2e}",

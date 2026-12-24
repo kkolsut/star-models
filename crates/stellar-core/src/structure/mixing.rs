@@ -123,8 +123,15 @@ fn at_r(p: &Profile, v: &[f64], r: f64) -> f64 {
 }
 
 /// Diffusion coefficients of the next mixing step of a model with profile
-/// `p`, zones `zones` and parameters `params`.
-pub fn coefficients(p: &Profile, zones: &[ConvectiveZone], params: &StarParams) -> MixingCoefficients {
+/// `p`, zones `zones` and parameters `params`. `core_end`: last point of the
+/// convective core as extended by predictive mixing (plan P.9), which then
+/// mixes with the mean D_conv of the core.
+pub fn coefficients(
+    p: &Profile,
+    zones: &[ConvectiveZone],
+    params: &StarParams,
+    core_end: Option<usize>,
+) -> MixingCoefficients {
     let n = p.len();
     let mix = &params.mixing;
     let conv = mixing_flags(p, params);
@@ -133,19 +140,23 @@ pub fn coefficients(p: &Profile, zones: &[ConvectiveZone], params: &StarParams) 
         (0..n).map(|k| if conv[k] { p.v_conv[k] * params.alpha_mlt * hpb[k] / 3.0 } else { 0.0 }).collect();
     let mut d_ov = vec![0.0_f64; n];
 
-    // Step overshoot of the core: the extension gets the core's mean D_conv.
-    if let Some(ov) = core_overshoot(p, zones, params.alpha_ov) {
+    // Step overshoot and predictive mixing of the core: the extension gets the
+    // core's mean D_conv.
+    let k_ov = core_overshoot(p, zones, params.alpha_ov).map(|ov| ov.k_ov);
+    if let Some(end) = k_ov.max(core_end) {
         let core = conv.iter().take_while(|&&c| c).count();
         if core > 0 {
             let mean = d_conv[..core].iter().sum::<f64>() / core as f64;
-            for d in d_ov.iter_mut().take(ov.k_ov + 1).skip(core) {
+            for d in d_ov.iter_mut().take(end + 1).skip(core) {
                 *d = (*d).max(mean);
             }
         }
     }
 
     // Exponential overshoot at every convective boundary.
-    if mix.f_ov > 0.0 {
+    // The base of the envelope: the last boundary, radiative inside it.
+    let env_base = (0..n - 1).rev().find(|&k| conv[k] != conv[k + 1]).filter(|&k| !conv[k]);
+    if mix.f_ov > 0.0 || mix.f_ov_env > 0.0 {
         let criterion: Vec<f64> = (0..n)
             .map(|k| {
                 let reference =
@@ -165,7 +176,8 @@ pub fn coefficients(p: &Profile, zones: &[ConvectiveZone], params: &StarParams) 
             let r_b = p.r[k] + f * (p.r[k + 1] - p.r[k]);
             let r0 = (r_b - outward * mix.f0_ov * at_r(p, &hpb, r_b)).max(p.r[0]);
             let d0 = at_r(p, &d_conv0, r0);
-            let h0 = mix.f_ov * at_r(p, &hpb, r0);
+            let f_ov = if env_base == Some(k) { mix.f_ov.max(mix.f_ov_env) } else { mix.f_ov };
+            let h0 = f_ov * at_r(p, &hpb, r0);
             if !(d0 > mix.d_ov_min && h0 > 0.0) {
                 continue;
             }

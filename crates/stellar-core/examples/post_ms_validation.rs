@@ -15,6 +15,9 @@
 //! * `nocoulomb`: EOS without the Coulomb corrections (plan P.2);
 //! * `eqnet`, `he3net`: pp and CNO in equilibrium, or only ³He out of it,
 //!   instead of the full network (plan P.6);
+//! * `ov=<α_ov>`: step overshoot of the convective core (MIST: about 0.2);
+//! * `fenv=<f>`: exponential overshoot below the convective envelope (plan
+//!   P.16), which switches to mixing by diffusion;
 //! * `fca=<f>`: multiplier of the ¹²C(α,γ) rate (1: CF88);
 //! * `keep=<dir>`: store a checkpoint at the start of every phase there;
 //! * `grey`: integrated grey atmosphere instead of Krishna Swamy (plan P.7);
@@ -151,7 +154,15 @@ fn main() {
     if let Some(f) = kv("fca").and_then(|v| v.parse().ok()) {
         physics.nuclear = Box::new(AnalyticNuclear { f_c_alpha: f });
     }
-    let params = StarParams { mass, x: 0.70, z: 0.02, alpha_mlt: 2.02, n_points, ..StarParams::sun() };
+    let params = StarParams {
+        mass,
+        x: 0.70,
+        z: 0.02,
+        alpha_mlt: 2.02,
+        n_points,
+        alpha_ov: kv("ov").and_then(|v| v.parse().ok()).unwrap_or(0.0),
+        ..StarParams::sun()
+    };
     println!("# {mass} M☉, {n_points} points, stop {stop_key}; {}", physics.describe());
 
     let t0 = Instant::now();

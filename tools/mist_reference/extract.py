@@ -7,7 +7,12 @@ Reads the non-rotating EEP tracks at [Fe/H] = 0.00 (Z = 0.01426) and +0.25
 (Z = 0.0254) (Choi et al. 2016, ApJ 823, 102; Dotter 2016, ApJS 222, 8;
 https://mist.science/model_grids.html) and prints the quantities of the
 acceptance table of plan stage 9 for both, and interpolated linearly in log Z
-to Z = 0.02. Standard library only.
+to Z = 0.02. Standard library only. Core helium burning is MIST phase 3 below
+10 M_sun and L_He > 10 L_sun with Y_c > 1e-3 above.
+
+    for f in p0.00 p0.25; do
+      curl -O https://mist.science/data/tarballs_v1.2/MIST_v1.2_feh_${f}_afe_p0.0_vvcrit0.0_EEPS.txz
+    done                                    # 190 MB; unpack both into one directory
 """
 import glob
 import math
@@ -45,18 +50,18 @@ def points(rows, mass):
     zams = next(s for s in rows if s["phase"] >= 0)
     r["t_MS [Myr]"] = (rows[ms_end]["star_age"] - zams["star_age"]) / 1e6
     post = rows[ms_end:]
-    if mass < 10:
+    if mass < 2.5:
         for logl in (1.5, 2.0, 2.5):
-            # Hayashi line: the first crossing after the base of the giant branch.
+            # Giant branch: the first crossing after its base (lowest L before ignition).
             base = min(range(len(post)), key=lambda i: post[i]["log_L"] if post[i]["center_he4"] > 0.9 else 99)
             r[f"T_eff(RGB, log L = {logl}) [K]"] = 10 ** interp(post[base:], "log_L", logl, "log_Teff")
     ign = next(i for i, s in enumerate(post) if s["log_LHe"] >= 1.0)
     r["log L_tip"] = max(s["log_L"] for s in post[: ign + 1])
     r["M_c,He at L_He = 10 L_sun [M_sun]"] = post[ign]["he_core_mass"]
     # Core helium burning (MIST phase 3).
-    chb = [s for s in post if s["phase"] == 3]
+    chb = [s for s in post if s["phase"] == 3] if mass < 10 else [s for s in post if s["log_LHe"] > 1 and s["center_he4"] > 1e-3]
     r["log L_He-burning, minimum"] = min(s["log_L"] for s in chb)
-    r["t_He [Myr] (phase 3)"] = (chb[-1]["star_age"] - chb[0]["star_age"]) / 1e6
+    r["t_He [Myr]"] = (chb[-1]["star_age"] - chb[0]["star_age"]) / 1e6
     loop = [s for s in chb if s["center_he4"] < 0.9]
     r["max log T_eff in core He burning"] = max(s["log_Teff"] for s in loop)
     end = next(s for s in post if s["center_he4"] < 1e-3)
@@ -81,10 +86,15 @@ def main():
     print("| M | quantity | Z = 0.0143 | Z = 0.0254 | Z = 0.02 (log Z) |\n|---|---|---|---|---|")
     for m in MASSES:
         data = []
-        for d in DIRS:
+        # The 15 M_sun track at Z = 0.0254 ends before core helium burning.
+        for d in DIRS if m < 10 else DIRS[:1]:
             path = glob.glob(f"{root}/**/*{d}*/{round(m * 100):05d}M.track.eep", recursive=True)[0]
             z, rows = read(path)
             data.append((z, points(rows, m)))
+        if len(data) == 1:
+            for k, v in data[0][1].items():
+                print(f"| {m:g} | {k} | {v:.4f} | – | – |")
+            continue
         (z0, a), (z1, b) = data
         w = math.log(0.02 / z0) / math.log(z1 / z0)
         for k in a:

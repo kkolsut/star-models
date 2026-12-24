@@ -341,6 +341,10 @@ impl FermiDiracEos {
         let lt = t.ln();
         let lp = p.ln();
         let theta = K_B * t / (M_E * C * C);
+        // Where radiation dominates, P barely depends on η: match the gas
+        // pressure there, which keeps the iteration well conditioned.
+        let gas = p - p_rad;
+        let radiative = gas < 0.5 * p;
         // Start from the fully ionised ideal gas.
         let mu0 = 1.0 / (c.ions_per_mu() + c.electrons_per_mu());
         let rho0 = (p - p_rad) * mu0 * M_U / (K_B * t);
@@ -359,7 +363,13 @@ impl FermiDiracEos {
         let mut eta = warm.unwrap_or_else(|| eta_guess(n0, t, theta).clamp(-90.0, 5e3));
         let f = |eta: f64| -> Result<(f64, Point), String> {
             let pt = self.point(eta, lt, c).map_err(|e| e.to_string())?;
-            Ok((pt.ln_p - lp, pt))
+            let r = if radiative {
+                let own = pt.ln_p.exp() - p_rad;
+                if own > 0.0 { (own / gas).ln() } else { -50.0 }
+            } else {
+                pt.ln_p - lp
+            };
+            Ok((r, pt))
         };
         let (mut lo, mut hi): (Option<f64>, Option<f64>) = (None, None);
         let (mut r, mut pt) = f(eta)?;
@@ -399,7 +409,9 @@ impl FermiDiracEos {
                 break;
             }
         }
-        if !(r.abs() < 1e-11) {
+        // The same accuracy in P either way.
+        let tol = if radiative { 1e-11 * p / gas } else { 1e-11 };
+        if !(r.abs() < tol) {
             return Err(format!("η iteration did not converge at P = {p:e}, T = {t:e}"));
         }
         LAST_ETA.with(|cell| cell.set(Some((flags, lp, lt, c.x, c.z, eta))));
@@ -623,14 +635,14 @@ mod tests {
     }
 
     /// A state is valid or not whatever was evaluated before it. At the top of
-    /// the atmosphere of a 15 M☉ supergiant P_rad is 0.999 of P; the start from
-    /// the last η then failed for a valid state, the solver took it for one
-    /// outside the EOS and the run stalled (plan P.12). States from that run.
+    /// the atmosphere of a 15 M☉ supergiant P_rad is 0.999 of P. The iteration
+    /// on the total pressure then failed for these valid states when it started
+    /// from the last η, the solver took them for states outside the EOS and the
+    /// run stalled (plan P.12). States from that run.
     #[test]
     fn a_warm_start_never_decides() {
         let c = Composition { y: 0.280_000_003_929, x: 0.699_999_996_071, ..sun() };
         let eos = FermiDiracEos::ionising(true, true);
-        let mut warm_failures = 0;
         for (p, t, lp0, lt0, eta0) in [
             (12.287_770_456_982_37, 8_354.645_084_940_996, 2.508_537_383_453_598, 9.030_572_960_766, -32.598_186_607),
             (12.070_758_671_174_46, 8_317.504_493_527_43, 2.490_715_797_060_357, 9.026_117_548_142, -32.593_579_944),
@@ -638,13 +650,10 @@ mod tests {
         ] {
             let last = Some((eos.flags(), lp0, lt0, c.x, c.z, eta0));
             LAST_ETA.with(|l| l.set(last));
-            warm_failures += usize::from(eos.solve_eta_from(p, t, &c, true).is_err());
-            LAST_ETA.with(|l| l.set(last));
-            let (eta, _) = eos.solve_eta(p, t, &c).unwrap();
+            let (eta, _) = eos.solve_eta_from(p, t, &c, true).unwrap();
             let (cold, _) = eos.solve_eta_from(p, t, &c, false).unwrap();
             assert!((eta - cold).abs() < 1e-6, "{eta} vs {cold}");
         }
-        assert!(warm_failures > 0, "the states no longer exercise the fallback");
     }
 
     /// The solar centre: compare with the ideal gas and report the departure
