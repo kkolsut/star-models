@@ -392,17 +392,30 @@ unmixed cell says no. With the point-wise test the core splits into a core and a
 the lifetime and C/O depend on the mesh.
 
 Implemented (`structure/evolve.rs`, `predictive_core_end`; `EvolutionOptions::predictive_mixing`, on in
-the post-main-sequence options, off by default; instant mixing only), after Paxton et al. (2018, ApJS
-234, 34, §2) **[check source]**: before the composition step the point just outside the convective
-core is mixed into it tentatively (mass average of $`X`$, $`Y`$, $`Z_0`$, C, O); the EOS and opacity at
-that point's $`P`$, $`T`$ with the mixed composition give $`\nabla_{\mathrm{rad}}`$ (at its $`L`$, $`m`$)
-and $`\nabla_{\mathrm{ad}}`$; if $`\nabla_{\mathrm{rad}} > \nabla_{\mathrm{ad}}`$ (with the Ledoux option
-$`\nabla_{\mathrm{ad}} + (\nabla_L - \nabla_{\mathrm{ad}})`$ of the unmixed point) the core takes the point
-and the test is repeated, at most over half of the remaining points. The extended core is mixed as one
-unit, with step overshoot on top if that is on. Not done: locating the boundary between points by
-interpolation of the sign change (the mesh points are the boundary candidates), the suppression of
-core breathing pulses, and the diffusion-step version. The clump lifetime and C/O have not been
-measured with it yet.
+the post-main-sequence options, off by default), after Paxton et al. (2018, ApJS 234, 34, §2; read
+2026-12-24 from arXiv:1710.08424): before the composition step the point just outside the convective core is
+mixed into it tentatively (mass average of every species); the EOS and opacity at that point's $`P`$,
+$`T`$ with the mixed composition give $`\nabla_{\mathrm{rad}}`$ (at its $`L`$, $`m`$) and
+$`\nabla_{\mathrm{ad}}`$; if $`\nabla_{\mathrm{rad}} > \nabla_{\mathrm{ad}}`$ the core takes the point and the
+test is repeated, at most over half of the remaining points. The mixed gas has no composition gradient, so
+the Ledoux criterion is the same. While the core burns helium the extension also stops, as in the source,
+
+* where it would lower $`\nabla_{\mathrm{rad}}/\nabla_{\mathrm{ad}} - 1`$ below 0.005 at a point of the
+  core, which would split the core at the minimum of $`\nabla_{\mathrm{rad}}`$ (their
+  `predictive_superad_thresh`);
+* where the helium brought in exceeds what the core burns in the step, so that $`Y_c`$ never rises (their
+  `predictive_avoid_reversal`): this suppresses the core breathing pulses. Whether those are real is
+  open; suppressing them is a choice.
+
+The extended core is mixed as one unit, with step overshoot on top if that is on; with the diffusion step
+the extension gets the mean $`D_{\mathrm{conv}}`$ of the core. The boundary between points is not
+interpolated: with $`|\Delta Y| \le 0.05`$ per interval the mesh is fine at the edge of the core. Lifetimes
+and C/O of helium-burning cores: [`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md).
+
+*Overshoot below the convective envelope (plan P.16).* `MixingParams::f_ov_env` applies the exponential
+overshoot of plan 8.2 at the base of the envelope only (at least `f_ov`; 0 = off, the default; any value
+> 0 switches to the diffusion step). The third dredge-up depends on it. It is a choice, not a
+measurement: Herwig (2000) uses 0.016, MIST 0.0174.
 
 *Thermohaline mixing (plan P.14, implemented as an option).* `MixingParams::alpha_th` (CLI
 `--thermohaline <α>`; 0 = off, the default; any value > 0 switches to the diffusion step). Where the mean

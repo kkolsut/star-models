@@ -33,6 +33,13 @@ pub trait BvpProblem {
     fn outer_bc(&self, yn: &[f64], out: &mut [f64]);
     /// Difference-equation residuals (`nvar` values) between points k and k+1.
     fn interval(&self, k: usize, yk: &[f64], yk1: &[f64], out: &mut [f64]);
+    /// For equations of the form (y_{k+1} − y_k)_j − G((y_k + y_{k+1})/2) = 0: the
+    /// variable j whose difference stands in each row. The Jacobian blocks of
+    /// both ends of an interval then follow from the derivatives of G, at half
+    /// the evaluations (plan P.1). `None`: no such form.
+    fn midpoint_rows(&self) -> Option<&[usize]> {
+        None
+    }
     /// Largest allowed absolute correction of variable `var` per iteration
     /// (used for damping).
     fn max_correction(&self, _var: usize) -> f64 {
@@ -223,6 +230,33 @@ impl<'a, P: BvpProblem + ?Sized> HenyeyNewton<'a, P> {
         let mut minus = vec![0.0; nv];
         let mut fp = vec![0.0; nv];
         let mut fm = vec![0.0; nv];
+        let midpoint = p.midpoint_rows();
+        if let Some(rows) = midpoint {
+            let (mut a, mut b) = (vec![0.0; nv], vec![0.0; nv]);
+            for k in 0..np - 1 {
+                let (ya, yb) = (&self.y[nv * k..nv * (k + 1)], &self.y[nv * (k + 1)..nv * (k + 2)]);
+                let r0 = nv * k + ni;
+                for j in 0..nv {
+                    let h = p.fd_step(j, 0.5 * (ya[j] + yb[j]));
+                    // Moving both ends by h moves the midpoint by h and leaves
+                    // the difference alone.
+                    a.copy_from_slice(ya);
+                    b.copy_from_slice(yb);
+                    a[j] = ya[j] + h;
+                    b[j] = yb[j] + h;
+                    p.interval(k, &a, &b, &mut fp);
+                    a[j] = ya[j] - h;
+                    b[j] = yb[j] - h;
+                    p.interval(k, &a, &b, &mut fm);
+                    for i in 0..nv {
+                        let half = 0.5 * (fp[i] - fm[i]) / (2.0 * h);
+                        let own = if rows[i] == j { 1.0 } else { 0.0 };
+                        self.jac.set(r0 + i, nv * k + j, half - own);
+                        self.jac.set(r0 + i, nv * (k + 1) + j, half + own);
+                    }
+                }
+            }
+        }
         for k in 0..np {
             for j in 0..nv {
                 let col = nv * k + j;
@@ -241,7 +275,7 @@ impl<'a, P: BvpProblem + ?Sized> HenyeyNewton<'a, P> {
                         self.jac.set(i, col, (fp[i] - fm[i]) * inv);
                     }
                 }
-                if k >= 1 {
+                if k >= 1 && midpoint.is_none() {
                     let prev = &self.y[nv * (k - 1)..nv * k];
                     p.interval(k - 1, prev, &plus, &mut fp);
                     p.interval(k - 1, prev, &minus, &mut fm);
@@ -250,7 +284,7 @@ impl<'a, P: BvpProblem + ?Sized> HenyeyNewton<'a, P> {
                         self.jac.set(r0 + i, col, (fp[i] - fm[i]) * inv);
                     }
                 }
-                if k + 1 < np {
+                if k + 1 < np && midpoint.is_none() {
                     let next = &self.y[nv * (k + 1)..nv * (k + 2)];
                     p.interval(k, &plus, next, &mut fp);
                     p.interval(k, &minus, next, &mut fm);

@@ -558,10 +558,10 @@ g_{11} = 1 + 3.82\,T_9 + 1.51\,T_9^2 + 0.144\,T_9^3 - 0.0114\,T_9^4
 g_{14,1} = 1 - 2.00\,T_9 + 3.41\,T_9^2 - 2.43\,T_9^3
 ```
 
-### Reaction network (plan P.6): pp chain implemented, CN and α captures open
+### Reaction network (plan P.6, implemented as an option)
 
-*Implemented (option `EvolutionOptions::he3_network`, CLI `--he3-network`, part of `--post-ms`; off by
-default): the pp chain with ³He out of equilibrium* (`physics/pp_network.rs`). Species ¹H, ³He, ⁴He
+*The pp chain (option `EvolutionOptions::he3_network`, CLI `--he3-network`, part of `--post-ms`; off by
+default) with ³He out of equilibrium* (`physics/pp_network.rs`). Species ¹H, ³He, ⁴He
 (³He counted inside Y for the EOS and opacity); reactions r₁₁ = ½n_p²⟨σv⟩₁₁ (with d(p,γ)³He at once),
 r₃₃ = ½n₃²⟨σv⟩₃₃, r₃₄ = n₃n₄⟨σv⟩₃₄ (completed by the pp II chain at once), with the screened Solar
 Fusion III rates of [Rates](#rates):
@@ -581,45 +581,68 @@ $`X_3`$ = 7.6×10⁻⁵ (protosolar ³He plus the deuterium burnt before the ZAM
 **[check source]**). Results: see `tests/network.rs` and
 [`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md).
 
-*Not implemented (open):* the CN cycle out of equilibrium (¹²C(p,γ) rate not yet checked against a
-source), the α captures ¹⁴N → ²²Ne and ¹⁶O(α,γ)²⁰Ne, and so the surface C/N after the first dredge-up,
-²²Ne at helium ignition and hot-bottom burning. The plan below stands for them.
+*The full network* (`physics/network.rs`; option `EvolutionOptions::full_network`, CLI `--network`, part
+of `--post-ms`; off by default) adds the CNO cycle out of equilibrium and the α captures. Species ¹H,
+³He, ⁴He, ¹²C, ¹⁴N, ¹⁶O, ²⁰Ne, ²²Ne; the rest of $`Z_0`$ is inert. Each reaction is completed at once by
+the fast ones that follow it:
 
-#### Plan for the full network
-
-Needed after the main sequence: ³He builds up outside the core and is dredged up, the CN cycle is out
-of equilibrium in the shell and at the base of the envelope (surface C/N after the first dredge-up),
-and at helium ignition ¹⁴N turns into ²²Ne, which releases energy and changes $`Y_e`$. The
-equilibrium $`\varepsilon_{pp}`$, $`\varepsilon_{\mathrm{CNO}}`$ of this page cannot do either.
-
-Species: ¹H, ³He, ⁴He, ¹²C, ¹⁴N, ¹⁶O, ²⁰Ne, ²²Ne, and the rest of $`Z_0`$ as inert. With molar
-abundances $`Y_i = X_i/A_i`$ and the rate $`\lambda_r = N_A\langle\sigma v\rangle_r`$ (screened):
-
-```math
-\frac{dY_i}{dt} = \sum_r \nu_{ir}\, \frac{\rho^{\,n_r - 1}}{\prod_j (\text{multiplicity})!}\, \lambda_r \prod_{j \in r} Y_j, \qquad \varepsilon_{\mathrm{nuc}} = \sum_r Q_r^{\mathrm{eff}}\, \frac{r_r}{\rho}
-```
-
-($`n_r`$ reactants, $`\nu_{ir}`$ the change of species $`i`$ in reaction $`r`$, $`Q^{\mathrm{eff}}`$ with the
-reaction neutrinos removed). Reactions:
-
-| Chain | Reactions in the network | Rate source |
+| Reaction | Rate | Energy deposited [MeV] |
 |---|---|---|
-| pp | ¹H(p,e⁺ν)²H(p,γ)³He as one step; ³He(³He,2p)⁴He; ³He(α,γ)⁷Be → 2α with the pp II/III split | Solar Fusion III (exists, plan 1.6) |
-| CN | ¹²C(p,γ)¹³N(β⁺)¹³C(p,γ)¹⁴N as one step; ¹⁴N(p,γ)¹⁵O(β⁺)¹⁵N(p,α)¹²C as one step; ON branch folded into ¹⁶O ↔ ¹⁴N | SF III for ¹⁴N(p,γ); JINA REACLIB |
-| He | 3α; ¹²C(α,γ)¹⁶O; ¹⁶O(α,γ)²⁰Ne; ¹⁴N(α,γ)¹⁸F(β⁺)¹⁸O(α,γ)²²Ne as ¹⁴N + 2α → ²²Ne | exists (3α, CF88 with multiplier); JINA REACLIB |
+| p + p → ³He; ³He + ³He; ³He + ⁴He | Solar Fusion III, as above | $`Q_{11}`$, $`Q_{33}`$, $`Q_{34}`$ as above |
+| ¹²C(p,γ)¹³N(β⁺)¹³C(p,γ)¹⁴N | REACLIB `ls09` | 11.715 − 0.707 (ν) |
+| ¹⁴N(p,γ)¹⁵O(β⁺)¹⁵N(p,α)¹²C | Solar Fusion III | $`E_{\mathrm{CNO}}`$ − the row above = 14.02 |
+| ¹⁶O(p,γ)¹⁷F(β⁺)¹⁷O(p,α)¹⁴N | REACLIB `ia08` | 4.553 − 0.999 (ν) |
+| 3 ⁴He → ¹²C; ¹²C(α,γ)¹⁶O | as in the equilibrium treatment (CF88 with its multiplier) | $`Q_{\mathrm{He}}`$, $`Q_{C\alpha}`$ |
+| ¹⁴N(α,γ)¹⁸F(β⁺)¹⁸O(α,γ)²²Ne | REACLIB `il10` | 15.738 − 0.42 (ν) |
+| ¹⁶O(α,γ)²⁰Ne | REACLIB `co10` | 4.730 |
 
-REACLIB rates have the form (Cyburt et al. 2010, ApJS 189, 240 **[check source]**)
+Every rate is screened as in [Screening](#screening-prescription-for-all-regimes-plan-97-implemented).
+The energies follow from the atomic masses (unit test); in CN equilibrium the two CN rows run at the
+same rate and give $`E_{\mathrm{CNO}}`$ per p + ¹⁴N, the energy of the equilibrium treatment.
+
+*Source check (2026-12-24).* The REACLIB sets were read from the default library as distributed with
+pynucastro (`reaclib_default2_20250330`), with the form
 
 ```math
-\lambda = \exp\!\left(a_0 + \sum_{i=1}^{5} a_i\, T_9^{(2i-5)/3} + a_6 \ln T_9\right)
+N_A\langle\sigma v\rangle = \sum_{\text{sets}} \exp\!\left(a_0 + \sum_{i=1}^{5} a_i\, T_9^{(2i-5)/3} + a_6 \ln T_9\right)
 ```
 
-summed over the listed sets. *Integration*: implicit per cell, $`(I - \Delta t\,J)\,\Delta Y = \Delta t\, f(Y)`$
-iterated to convergence (backward Euler), sub-stepped where $`\min_i Y_i/|\dot Y_i| < \Delta t`$;
-operator-split with the composition-diffusion step (`structure/mixing.rs`), burning first then
-mixing, as now. *Tests* (plan P.6): in equilibrium (the ZAMS core) the present $`\varepsilon_{pp}`$ and
-$`\varepsilon_{\mathrm{CNO}}`$ within 1%; the ³He peak of the Sun at 4.57 Gyr; ²²Ne equal to the
-initial CNO after helium ignition; fuel accounting per channel.
+(Cyburt et al. 2010, ApJS 189, 240). At 15–40 MK the ¹²C(p,γ) and ¹⁶O(p,γ) fits agree with rates from the
+Solar Fusion III S(0) (Table I and text: 1.44 and 10.92 keV b) within the spread of the evaluations
+(0.7–1.5, unit test; S(0) alone leaves out the slope of S(E)).
+
+*Not included:* the leak ¹⁵N(p,γ)¹⁶O (about 1 in 10³ cycles), ¹³C and ¹⁸O as species, ²²Ne(α,n), carbon
+burning, and electron captures on ¹⁴N.
+
+*Composition vector.* `Composition::net` holds the total mass fractions of ¹²C, ¹⁴N, ¹⁶O, ²⁰Ne, ²²Ne. The
+EOS and the opacity keep their inputs $`Z_0`$, $`X_C`$, $`X_O`$: the heavy elements made by helium burning,
+$`P = 1 - X - Y - Z_0`$, are split into $`X_C = \min(X(^{12}\mathrm{C}), P)`$ and $`X_O = P - X_C`$, which
+then stands for oxygen and neon together. CNO nuclei changed into one another stay inside $`Z_0`$ (all have
+½ electron per mass unit). ²²Ne has 9% fewer electrons per gram than assumed, a change of $`Y_e`$ by
+$`2\times10^{-3}`$ at $`X(^{22}\mathrm{Ne}) = 0.02`$, which is neglected.
+
+*Integration* over the composition step at the ρ, T of the previous model: backward Euler with Newton
+iterations on the eight mass fractions, sub-stepped so that no species above $`10^{-4}`$ changes by more
+than a fifth. Mixing comes first, then burning; a mixed zone burns as one unit (uniform composition, mass
+average of the rate coefficients). Hydrogen reactions move whole nuclei with their atomic masses and put
+the mass defect into ⁴He, so CNO nuclei are conserved exactly and $`\sum X`$ to rounding. The hydrogen
+shell is burnt in its own moving frame ([page 7](07-evolution.md#after-the-main-sequence-stage-9-plans-p3-p4-p8-p10p12-p16)).
+
+*Start.* Unburnt gas has the GN93 shares of C, N, O (scaled to $`f_{\mathrm{CNO}} Z_0`$) and Ne. A star burns
+its central ¹²C on the way to the ZAMS, so a run started there converts ¹²C into ¹⁴N at every point (a
+convective zone as one) by the factor $`\exp(-t_{\mathrm{KH}}/\tau_{12})`$; the hydrogen this takes (up to
+$`6\times10^{-4}`$) is neglected.
+
+*This resolves F4 for runs with the network:* the equilibrium treatment counts every initial C, N and O
+nucleus, by mass, as ¹⁴N. At the solar centre, where ¹⁶O has hardly burnt, that overestimates
+$`\varepsilon_{\mathrm{CNO}}`$ by a factor 2.7. The equilibrium treatment stays the default.
+
+**[measured]** (`tests/network.rs`, `physics/network.rs`): $`\varepsilon_{\mathrm{CNO}}`$ in CN equilibrium
+within 1% of the equilibrium formula with the CN nuclei as ¹⁴N; CNO nuclei conserved to $`10^{-9}`$; all of
+¹⁴N turned into ²²Ne before 40% of the helium is burnt at $`1.8\times10^8`$ K. Sun at 4.57 Gyr (analytic
+physics): $`L`$ −1.2%, central $`X(^{12}\mathrm{C}) = 6\times10^{-6}`$. *Fuel accounting:* the energy counted
+by the network against $`\int\!\int\varepsilon\,dm\,dt`$ is 0.963 for hydrogen, 0.987 with three times
+smaller steps: the burning step uses the previous model's temperatures (first order in the step).
 
 ---
 Previous: [Opacity](03-opacity.md) · [Contents](README.md) · Next: [Convection and mixing](05-convection-and-mixing.md)

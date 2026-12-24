@@ -38,7 +38,7 @@
 use super::local::{LocalState, MicroMemo, centrifugal_factor, evaluate_memo};
 use crate::composition::Composition;
 use crate::constants::{FOUR_PI, G, SIGMA_SB};
-use crate::physics::atmosphere::{Atmosphere, AtmosphereSolution, photosphere_pressure, surface};
+use crate::physics::atmosphere::{Atmosphere, AtmosphereSolution, photosphere_pressure, surface_from};
 use crate::physics::{EosState, Physics};
 use crate::solver::BvpProblem;
 
@@ -295,8 +295,18 @@ impl StructureProblem<'_> {
         }
         let k = self.m.len() - 1;
         let r = yn[I_LNR].exp();
-        let s =
-            surface(self.physics, a, self.alpha_mlt, &self.comp[k], self.surface_mass(r), r, yn[I_L] * self.l_scale);
+        // The height of the last atmosphere, scaled with R, as the first guess.
+        let dr = self.atm_cache.borrow().as_ref().map_or(0.0, |(_, s)| s.dr / (s.r_phot - s.dr) * r);
+        let s = surface_from(
+            self.physics,
+            a,
+            self.alpha_mlt,
+            &self.comp[k],
+            self.surface_mass(r),
+            r,
+            yn[I_L] * self.l_scale,
+            dr,
+        );
         *self.atm_cache.borrow_mut() = Some((key, s.clone()));
         Some(s)
     }
@@ -338,6 +348,10 @@ impl BvpProblem for StructureProblem<'_> {
         out[3] = (b[I_LNT] - a[I_LNT]) - dm * s.nabla() * dlnp_dm;
     }
 
+    fn midpoint_rows(&self) -> Option<&[usize]> {
+        Some(&[I_LNR, I_LNP, I_L, I_LNT])
+    }
+
     fn outer_bc(&self, yn: &[f64], out: &mut [f64]) {
         let k = self.m.len() - 1;
         let comp = &self.comp[k];
@@ -371,6 +385,73 @@ impl BvpProblem for StructureProblem<'_> {
         match var {
             I_L => 1e-6 * value.abs().max(1e-6),
             _ => 1e-6,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solver::{HenyeyNewton, NewtonOptions};
+    use crate::{NoControl, StarParams, solve_model};
+
+    /// The structure problem without the midpoint shortcut.
+    struct Plain<'a, 'b>(&'a StructureProblem<'b>);
+
+    impl BvpProblem for Plain<'_, '_> {
+        fn nvar(&self) -> usize {
+            self.0.nvar()
+        }
+        fn n_inner(&self) -> usize {
+            self.0.n_inner()
+        }
+        fn npts(&self) -> usize {
+            self.0.npts()
+        }
+        fn inner_bc(&self, y: &[f64], out: &mut [f64]) {
+            self.0.inner_bc(y, out)
+        }
+        fn outer_bc(&self, y: &[f64], out: &mut [f64]) {
+            self.0.outer_bc(y, out)
+        }
+        fn interval(&self, k: usize, a: &[f64], b: &[f64], out: &mut [f64]) {
+            self.0.interval(k, a, b, out)
+        }
+        fn max_correction(&self, var: usize) -> f64 {
+            self.0.max_correction(var)
+        }
+        fn fd_step(&self, var: usize, value: f64) -> f64 {
+            self.0.fd_step(var, value)
+        }
+    }
+
+    /// Plan P.1: the Jacobian from the midpoint derivatives gives the same
+    /// Newton path as the one that perturbs each end of an interval.
+    #[test]
+    fn midpoint_jacobian_is_the_jacobian() {
+        let physics = Physics::analytic();
+        let params = StarParams { n_points: 200, ..StarParams::sun() };
+        let m = solve_model(&params, &physics, None, &mut NoControl).unwrap();
+        let comp = params.composition().unwrap();
+        let problem = StructureProblem::new(&physics, m.mass_g(), &m.profile.q, comp, params.alpha_mlt, m.l_scale);
+        let mut y = m.solution.clone();
+        for (i, v) in y.iter_mut().enumerate() {
+            *v += 1e-2 * (0.05 * i as f64).sin();
+        }
+        let run = |p: &dyn BvpProblem| {
+            let mut nr = HenyeyNewton::new(p, y.clone(), NewtonOptions::new(30, 1e-10));
+            nr.step();
+            let first = nr.solution().to_vec();
+            nr.run().unwrap();
+            (first, nr.iterations(), nr.into_solution())
+        };
+        let ((a1, na, a), (b1, nb, b)) = (run(&problem), run(&Plain(&problem)));
+        assert_eq!(na, nb);
+        for (u, v) in a1.iter().zip(&b1) {
+            assert!((u - v).abs() < 1e-5, "{u} vs {v}");
+        }
+        for (u, v) in a.iter().zip(&b) {
+            assert!((u - v).abs() < 1e-9, "{u} vs {v}");
         }
     }
 }

@@ -613,11 +613,7 @@ impl Evolution {
             // Here and not in the constructors, which have no physics.
             start_network(&mut self.model, physics);
         }
-        self.model.mix_core_end = if self.opts.predictive_mixing {
-            predictive_core_end(&self.model, physics, self.dt_yr * YEAR)
-        } else {
-            None
-        };
+        self.model.mix_core_end = None;
         let old = &self.model;
         let age = old.globals.age_yr;
         let mass_old = old.globals.mass;
@@ -664,6 +660,14 @@ impl Evolution {
         self.last_failure = None;
         loop {
             attempts += 1;
+            // Anew for every attempt: how far the core may grow depends on what it
+            // burns in the step (plan P.9).
+            if self.opts.predictive_mixing {
+                self.model.mix_core_end = None;
+                self.model.mix_core_end = predictive_core_end(&self.model, physics, dt * YEAR);
+            }
+            let old = &self.model;
+            let q_old = &old.profile.q;
             // The wind: explicit, with the rate of the previous model; never
             // below the lower mass limit of the model.
             let mass_new = (mass_old + mdot * dt).max(StarParams::MASS_RANGE.0.min(mass_old));

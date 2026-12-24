@@ -358,8 +358,9 @@ pub fn integrate(
 }
 
 /// Surface conditions for a star of mass `m` whose last mesh point is at
-/// radius `r_n` with luminosity `l`: the photospheric radius R = r_n + Δr is
-/// found by a fixed number of substitutions (Δr/R ≲ 10⁻³ for dwarfs).
+/// radius `r_n` with luminosity `l`: the photospheric radius R = r_n + Δr, Δr the
+/// height of the atmosphere at the gravity and T_eff that follow from R
+/// (Δr/R ≲ 10⁻³ for dwarfs, up to a few per cent for giants).
 pub fn surface(
     phys: &Physics,
     a: &IntegratedAtmosphere,
@@ -369,17 +370,41 @@ pub fn surface(
     r_n: f64,
     l: f64,
 ) -> AtmosphereSolution {
-    let mut r = r_n;
+    surface_from(phys, a, alpha, comp, m, r_n, l, 0.0)
+}
+
+/// [`surface`] with a first guess `dr` of the height Δr, for example that of a
+/// neighbouring state. Each integration costs as much as several sweeps over
+/// the interior (plan P.1); the secant method on Δr(R) − (R − r_n) needs two or
+/// three of them from a good guess, where plain substitution needed six.
+#[allow(clippy::too_many_arguments)]
+pub fn surface_from(
+    phys: &Physics,
+    a: &IntegratedAtmosphere,
+    alpha: f64,
+    comp: &Composition,
+    m: f64,
+    r_n: f64,
+    l: f64,
+    dr: f64,
+) -> AtmosphereSolution {
+    let mut r = r_n + dr;
     let mut sol = AtmosphereSolution::default();
-    for _ in 0..6 {
-        let teff = effective_temperature(l, r);
-        sol = integrate(phys, a, alpha, comp, G * m / (r * r), teff);
-        let r_new = r_n + sol.dr;
-        let done = (r_new - r).abs() <= 1e-13 * r;
-        r = r_new;
-        if done {
+    // The previous (R, mismatch).
+    let mut last: Option<(f64, f64)> = None;
+    for _ in 0..12 {
+        sol = integrate(phys, a, alpha, comp, G * m / (r * r), effective_temperature(l, r));
+        let miss = r_n + sol.dr - r;
+        if !(miss.abs() > 1e-13 * r) {
             break;
         }
+        // d(miss)/dR ≈ −1: substitution is the first step.
+        let slope = match last {
+            Some((r0, m0)) if r != r0 => ((miss - m0) / (r - r0)).clamp(-2.0, -0.5),
+            _ => -1.0,
+        };
+        last = Some((r, miss));
+        r -= miss / slope;
     }
     sol.r_phot = r;
     sol

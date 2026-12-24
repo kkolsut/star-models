@@ -115,3 +115,61 @@ fn fuel_accounting_per_channel() {
     assert!((ca - 1.0).abs() < 0.05, "¹²C(α,γ) {ca}");
     assert!((c.fuel_ratio - 1.0).abs() < 0.05, "{}", c.fuel_ratio);
 }
+
+/// Plans P.6, P.9: the helium star with the full network and predictive
+/// mixing, to the end of core helium burning (the default options fail at
+/// Y_c ≈ 6 × 10⁻³). there are no breathing
+/// pulses, ¹⁴N becomes ²²Ne and the energy budget closes. Not a realistic
+/// lifetime (60 Myr against 11 without predictive mixing): the Kramers terms of
+/// the analytic opacity grow with all of C and O, so the core mixes with most
+/// of the star.
+#[test]
+fn helium_star_to_the_end_of_core_helium_burning() {
+    let physics = Physics::analytic();
+    let zams = helium_zams(&physics);
+    let opts = EvolutionOptions {
+        pulsation: false,
+        max_steps: 1500,
+        ..EvolutionOptions::post_main_sequence(StopCondition::EndOfCoreHelium)
+    };
+    let mut evo = Evolution::new(zams, opts);
+    let mut models: Vec<StarModel> = Vec::new();
+    let reason = loop {
+        match evo.step(&physics, &mut NoControl).unwrap() {
+            EvolutionStep::Advanced { .. } => models.push(evo.model.clone()),
+            EvolutionStep::Finished(r) => break r,
+        }
+    };
+    let g = &models.last().unwrap().globals;
+    let net = evo.model.profile.net[0];
+    // C + N of the start, as ¹⁴N (the oxygen of Z₀ has not been through the CNO
+    // cycle in this artificial star).
+    let m = stellar_core::physics::network::initial_metals(0.02, evo.model.params.f_cno);
+    let n14 = m[1] + m[0] * 14.0 / 12.0;
+    let at = |y: f64| models.iter().find(|m| m.globals.y_c < y).unwrap().globals.conv_core_q;
+    let e = g.energy_check().unwrap();
+    eprintln!(
+        "{reason}; {} models, {:.2} Myr; X_C {:.3}, X_O {:.3}, ²²Ne {:.4}, ¹⁴N {:.1e}; convective core {:.3} → {:.3} → {:.3}; \
+         energy residual {:.1e}, fuel {:?}",
+        models.len(),
+        g.age_yr / 1e6,
+        g.c_c,
+        g.o_c,
+        net[4],
+        net[1],
+        at(0.9),
+        at(0.5),
+        at(0.1),
+        e.residual,
+        e.fuel_by_channel
+    );
+    assert!(reason.contains("end of core helium burning"), "{reason}");
+    for w in models.windows(2) {
+        let (a, b) = (w[0].globals.y_c, w[1].globals.y_c);
+        // The convective core may take in more helium than it burns (at most
+        // 0.023 in a step here); a breathing pulse raises Y_c by 0.1 and more.
+        assert!(b < a + 0.05, "Y_c rose from {a} to {b}");
+    }
+    assert!(net[1] < 1e-5 && (net[4] / n14 * 14.0 / 22.0 - 1.0).abs() < 0.02, "{net:?}");
+    assert!(e.residual.abs() < 1e-3, "{}", e.residual);
+}
