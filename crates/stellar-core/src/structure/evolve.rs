@@ -631,7 +631,16 @@ impl Evolution {
         dt = dt.min(target_age - age).max(1e-6);
 
         // Re-normalise the luminosity unknown to the current luminosity.
-        let l_scale = old.globals.luminosity * L_SUN;
+        // In a helium flash L(m) in the core reaches 10⁵ times the surface value;
+        // the geometric mean of the two keeps both ends of the convergence test
+        // meaningful (post-main-sequence options only).
+        let l_surface = old.globals.luminosity * L_SUN;
+        let l_scale = if self.opts.dlog_target_post_ms.is_some() {
+            let peak = old.profile.l.iter().fold(l_surface, |a, l| a.max(l.abs()));
+            (l_surface * peak).sqrt()
+        } else {
+            l_surface
+        };
         let mut y0 = old.solution.clone();
         for k in 0..old.profile.len() {
             y0[k * NVAR + I_L] *= old.l_scale / l_scale;
@@ -720,7 +729,11 @@ impl Evolution {
             if self.opts.mlt_plus_plus {
                 prev.mltpp_alpha = mltpp_boost(old);
             }
-            let opts = NewtonOptions::new(40, 1e-8);
+            let mut opts = NewtonOptions::new(40, 1e-8);
+            if self.opts.min_dt_yr < MIN_DT_YR {
+                opts.noise_tol = 1e-6;
+                opts.backtrack_from = 9;
+            }
             match solve_structure_rotating(
                 &old.params,
                 mass_new,

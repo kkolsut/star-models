@@ -61,20 +61,39 @@ pub struct NewtonOptions {
     /// iteration with full steps. The converged solution satisfies the same
     /// equations to the same tolerance; only the path changes.
     pub reuse_jacobian: bool,
+    /// Also accept a solution whose corrections have stopped falling (by less
+    /// than a factor 3 from one full step to the next) below this size, with
+    /// every residual below [`NOISE_RESIDUAL`]: the noise floor. With the time
+    /// steps of a helium flash ε_grav = −Δu/Δt turns the rounding of u into
+    /// corrections of L of about 10⁻⁷ that never reach `tol`. 0 = off (the
+    /// default).
+    pub noise_tol: f64,
+    /// From this iteration on, take a fresh Jacobian every time and shorten a
+    /// step (by halves, at most [`MAX_HALVINGS`]) until the norm of the
+    /// residuals falls. Newton can cycle where a layer changes between
+    /// convective and radiative transport, a kink of the equations.
+    /// `usize::MAX` = never (the default).
+    pub backtrack_from: usize,
 }
+
+/// Largest number of halvings of a step.
+pub const MAX_HALVINGS: usize = 6;
+
+/// Largest residual of a solution accepted at the noise floor.
+pub const NOISE_RESIDUAL: f64 = 1e-8;
 
 /// Required drop of the largest residual per iteration to keep a Jacobian.
 pub const REUSE_FACTOR: f64 = 0.1;
 
 impl Default for NewtonOptions {
     fn default() -> Self {
-        Self { max_iter: 100, tol: 1e-9, reuse_jacobian: false }
+        Self { max_iter: 100, tol: 1e-9, reuse_jacobian: false, noise_tol: 0.0, backtrack_from: usize::MAX }
     }
 }
 
 impl NewtonOptions {
     pub const fn new(max_iter: usize, tol: f64) -> Self {
-        Self { max_iter, tol, reuse_jacobian: false }
+        Self { max_iter, tol, reuse_jacobian: false, noise_tol: 0.0, backtrack_from: usize::MAX }
     }
 }
 
@@ -122,6 +141,7 @@ pub struct HenyeyNewton<'a, P: BvpProblem + ?Sized> {
     lu: Option<BandedLu>,
     last_residual: f64,
     last_damping: f64,
+    last_correction: f64,
     /// Jacobians assembled so far.
     jacobians: usize,
     res: Vec<f64>,
@@ -150,6 +170,7 @@ impl<'a, P: BvpProblem + ?Sized> HenyeyNewton<'a, P> {
             lu: None,
             last_residual: f64::INFINITY,
             last_damping: 0.0,
+            last_correction: f64::INFINITY,
             jacobians: 0,
             res: vec![0.0; n],
             nv,
@@ -326,7 +347,9 @@ impl<'a, P: BvpProblem + ?Sized> HenyeyNewton<'a, P> {
 
         let mut dy: Vec<f64> = res.iter().map(|v| -v).collect();
         self.res = res;
+        let struggling = self.iter >= self.opts.backtrack_from;
         let reuse = self.opts.reuse_jacobian
+            && !struggling
             && self.lu.is_some()
             && self.last_damping == 1.0
             && residual < REUSE_FACTOR * self.last_residual;
@@ -368,13 +391,32 @@ impl<'a, P: BvpProblem + ?Sized> HenyeyNewton<'a, P> {
             }
         }
         let max_correction = dy.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
+        if struggling && residual > NOISE_RESIDUAL {
+            let norm = |f: &[f64]| f.iter().map(|v| v * v).sum::<f64>();
+            let old = norm(&self.res);
+            let mut f = vec![0.0; self.res.len()];
+            let mut trial = damping;
+            for _ in 0..=MAX_HALVINGS {
+                let y: Vec<f64> = self.y.iter().zip(&dy).map(|(y, d)| y + trial * d).collect();
+                self.residual(&y, &mut f);
+                if norm(&f) < old {
+                    break;
+                }
+                trial *= 0.5;
+            }
+            damping = trial;
+        }
         self.last_damping = damping;
         for (y, d) in self.y.iter_mut().zip(&dy) {
             *y += damping * d;
         }
 
         let info = IterInfo { iter: self.iter, max_correction, residual, damping };
-        if max_correction < self.opts.tol && damping == 1.0 {
+        let at_floor = max_correction < self.opts.noise_tol
+            && residual < NOISE_RESIDUAL
+            && max_correction > self.last_correction / 3.0;
+        self.last_correction = max_correction;
+        if (max_correction < self.opts.tol || at_floor) && damping == 1.0 {
             StepOutcome::Converged(info)
         } else {
             StepOutcome::Continue(info)
