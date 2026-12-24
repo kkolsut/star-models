@@ -116,6 +116,7 @@ model.
 |---|---|---|---|
 | Diffusion | `--diffusion` | off | mix by diffusion with $`D_{\mathrm{conv}} = \tfrac13 v_{\mathrm{conv}}\ell`$ |
 | Exponential overshoot $`f`$ | `--f-ov` | 0 (off) · 0–0.1 | Herwig (2000) overshoot at every convective boundary; $`f \approx 0.016`$ is typical for intermediate-mass stars |
+| Overshoot below the envelope $`f`$ | `--f-ov-env` | 0 (as $`f`$) · 0–0.1 | exponential overshoot at the base of the convective envelope only; the third dredge-up on the AGB depends on it |
 | Overshoot $`f_0`$ | `--f0-ov` | 0.005 · 0–0.05 | reference point $`f_0 H_P`$ inside the zone (no sourced value) |
 | Overshoot cut-off | `--d-ov-min` | 10⁻² cm² s⁻¹ | $`D_{\mathrm{ov}}`$ below it is set to 0 (Herwig 2000) |
 | Ledoux criterion | `--ledoux` | off | convective only where $`\nabla_{\mathrm{rad}} > \nabla_{\mathrm{L}}`$; semiconvective layers mixed slowly |

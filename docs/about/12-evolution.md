@@ -262,6 +262,32 @@ $`T_{\mathrm{eff}}`$ 0.2% above the static ZAMS model of the same mass. While co
 total-energy residual is $`2.3\times10^{-3}`$ and halves with the time step; the virial ratio stays within
 $`10^{-5}`$ of 1.
 
+## After the main sequence
+
+Two switches prepare a run for the later phases: the physics **Post-main sequence** (*Physics*; CLI
+`--post-ms-physics`: Fermi–Dirac equation of state with ionisation and Coulomb corrections, opacity tables
+with conduction, Krishna Swamy atmosphere, thermal neutrinos) and the **Post-main-sequence options**
+(*Evolution*; CLI `--post-ms`), which the physics preset also switches on. The options change how a run is
+computed:
+
+* *Reaction network.* ³He, ¹²C, ¹⁴N, ¹⁶O, ²⁰Ne and ²²Ne are followed one by one: the pp chain with ³He out of
+  equilibrium, ¹²C → ¹⁴N and ¹⁶O → ¹⁴N by proton captures, triple-α, ¹²C(α,γ), ¹⁴N → ²²Ne and ¹⁶O(α,γ)²⁰Ne. The
+  surface C/N ratio then falls at the first dredge-up. Without the network all C, N and O count as ¹⁴N.
+* *Moving shell.* The hydrogen-burning shell moves outward through the mass of the star. Its burning is
+  computed in its own frame, so a step can be longer than the time the shell needs to cross its own thickness.
+* *Growing cores.* A helium-burning core takes in the layer above it if that layer would be convective once
+  mixed (predictive mixing, Paxton et al. 2018), but never more helium than it burns. This choice
+  excludes core breathing pulses.
+* *Energy.* $`\varepsilon_{\mathrm{grav}} = -du/dt - P\,d(1/\rho)/dt`$, which includes the change of composition, and
+  luminosities defined at the faces of the mass cells, which short steps need.
+* *Mesh and steps.* Up to 3000 points, with both burning shells resolved separately; steps limited by the change of
+  $`L_{\mathrm{He}}`$, of the core mass and of the central degeneracy, down to $`10^{-6}`$ yr.
+* *Helium flash.* Followed through its peak ($`L_{\mathrm{He}}`$ of 2–3 × 10⁹ L☉ for 1–2 M☉) and the sub-flashes. The star stays in
+  hydrostatic equilibrium: the neglected acceleration is below $`10^{-6}`$ of gravity.
+
+How well the results agree with published tracks is listed in
+[Accuracy & limitations](15-limitations.md#evolution).
+
 ## Evolutionary phases
 
 | Phase | Condition |
@@ -271,10 +297,10 @@ $`10^{-5}`$ of 1.
 | Main sequence | core hydrogen burning, $`X_c \ge 10^{-3}`$ |
 | H-shell burning (subgiant / Hertzsprung gap) | central hydrogen exhausted ($`X_c < 10^{-3}`$); hydrogen burns in a shell around the helium core |
 | Red giant | shell burning, radius above 5 × the ZAMS radius and $`T_{\mathrm{eff}} < 5000`$ K |
-| Core helium burning | triple-α supplies more than 10% of the nuclear energy |
-| Helium flash | helium ignited in a degenerate core: $`\eta_c > 1`$ and $`L_{\mathrm{He}} \ge 10\,L_\odot`$ (followed only with the post-main-sequence options) |
+| Core helium burning | helium burning supplies more than 10% of the nuclear energy |
+| Helium flash | helium ignited in a degenerate core: $`\eta_c > 3`$ and $`L_{\mathrm{He}} \ge 10\,L_\odot`$ (followed only with the post-main-sequence options) |
 | Early AGB | central hydrogen and helium exhausted ($`X_c, Y_c < 10^{-3}`$), a carbon–oxygen core, helium burning in a shell |
-| Thermally pulsing AGB | from the first helium-shell flash on the early AGB ($`L_{\mathrm{He}}`$ above 10× its minimum since the start of the early AGB and above the hydrogen-burning luminosity) |
+| Thermally pulsing AGB | from the first helium-shell flash on the early AGB, once less than 10% of the helium core lies between the two shells ($`L_{\mathrm{He}}`$ above 10× its minimum since then and above the hydrogen-burning luminosity) |
 
 The C/O-core mass ($`X, Y < 10^{-3}`$ from the centre), $`L_{\mathrm{H}}`$ and $`L_{\mathrm{He}}`$ are reported
 for every model.
@@ -288,8 +314,8 @@ for every model.
 | Age | the chosen age is reached; the last step is shortened to land on it |
 | As far as possible | the solver cannot continue even with tiny steps; with the analytic physics also when $`T_{\mathrm{eff}}`$ drops below 2600 K (outside the range of the analytic opacities) or $`T_c`$ exceeds $`3 \times 10^8`$ K; with the red-giant physics at helium ignition in a degenerate core (unless the post-main-sequence options follow the flash) or at carbon ignition. Results after the main sequence are qualitative with the analytic physics (see [Accuracy & limitations](15-limitations.md#evolution)) |
 | End of core helium burning | central helium below $`10^{-3}`$ with a carbon–oxygen core (CLI `--until he-end`) |
-| First thermal pulse | (CLI only, `--until tp`) the first helium-shell flash on the AGB |
-| Carbon ignition | (CLI only, `--until c-ign`) $`T_c \ge 6\times10^8`$ K; carbon burning is not modelled |
+| First thermal pulse | (with the post-main-sequence options; CLI `--until tp`) the first helium-shell flash on the AGB |
+| Carbon ignition | (with the post-main-sequence options; CLI `--until c-ign`) $`T_c \ge 6\times10^8`$ K; carbon burning is not modelled |
 | Safety limits (always) | 3000 steps (20000 with the post-main-sequence options), or an age of 30 Gyr |
 
 ## Checks

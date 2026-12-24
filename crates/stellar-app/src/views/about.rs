@@ -533,9 +533,18 @@ fn parameters(ui: &mut Ui, dark: bool, pr: &StarParams) {
         dark,
         "Mixing (evolution)",
         &format!(
-            "all off by default · current: diffusion {}, f_ov {:.3}, f₀ {:.4}, Ledoux {}, α_sc {:.3}, rotational {}, \
+            "all off by default · current: diffusion {}, f_ov {:.3} (below the envelope {:.3}), f₀ {:.4}, Ledoux {}, α_sc {:.3}, rotational {}, \
              f_c {:.3}, f_μ {:.2}, settling {}",
-            mx.diffusion, mx.f_ov, mx.f0_ov, mx.ledoux, mx.alpha_sc, mx.rotational, mx.f_c, mx.f_mu, mx.settling
+            mx.diffusion,
+            mx.f_ov,
+            mx.f_ov.max(mx.f_ov_env),
+            mx.f0_ov,
+            mx.ledoux,
+            mx.alpha_sc,
+            mx.rotational,
+            mx.f_c,
+            mx.f_mu,
+            mx.settling
         ),
         "Options of evolution runs; any of them replaces instant mixing by the diffusion step of \"Evolution in \
          time\" (no effect on a ZAMS model). Diffusion (--diffusion): D_conv = ⅓ v_conv ℓ. Exponential overshoot f \
@@ -1492,6 +1501,47 @@ fn evolution(ui: &mut Ui, dark: bool) {
          the same mass. While contraction is the only source the total-energy residual is 2.3 × 10⁻³ and halves with the \
          time step; the virial ratio stays within 10⁻⁵ of 1.",
     );
+    sub(ui, "After the main sequence");
+    p(
+        ui,
+        "Two switches prepare a run for the later phases: Physics › Post-main sequence (Fermi–Dirac equation of state \
+         with ionisation and Coulomb corrections, opacity tables with conduction, Krishna Swamy atmosphere, thermal \
+         neutrinos; CLI --post-ms-physics) and Evolution › Post-main-sequence options (CLI --post-ms), which the \
+         physics preset also switches on. The options change how a run is computed:",
+    );
+    bullet(
+        ui,
+        "Reaction network: ³He, ¹²C, ¹⁴N, ¹⁶O, ²⁰Ne and ²²Ne are followed one by one, with the pp chain and the CNO cycle \
+         out of equilibrium, ¹⁴N → ²²Ne and ¹⁶O(α,γ)²⁰Ne. The surface C/N ratio then falls at the first dredge-up. \
+         Without the network all C, N and O count as ¹⁴N.",
+    );
+    bullet(
+        ui,
+        "Moving shell: the burning of the hydrogen shell is computed in the frame of the shell, which moves outward \
+         through the mass of the star, so that a step can be longer than the time it needs to cross its own thickness.",
+    );
+    bullet(
+        ui,
+        "Growing cores: a helium-burning core takes in the layer above it if that layer would be convective once mixed \
+         (predictive mixing, Paxton et al. 2018), but never more helium than it burns. This choice excludes core \
+         breathing pulses.",
+    );
+    bullet(
+        ui,
+        "Energy: ε_grav = −du/dt − P d(1/ρ)/dt, which includes the change of composition, and luminosities defined at \
+         the faces of the mass cells, which short steps need.",
+    );
+    bullet(
+        ui,
+        "Mesh and steps: up to 3000 points, with both burning shells resolved separately; steps limited by the change \
+         of L_He, of the core mass and of the central degeneracy, down to 10⁻⁶ yr.",
+    );
+    bullet(
+        ui,
+        "Helium flash: followed through its peak (L_He of 2–3 × 10⁹ L☉ for 1–2 M☉) and the sub-flashes. The star stays \
+         in hydrostatic equilibrium: the neglected acceleration is below 10⁻⁶ of gravity.",
+    );
+    p(ui, "How well the results agree with published tracks is listed in \"Accuracy & limitations\".");
     sub(ui, "Evolutionary phases");
     term(ui, "Pre-main sequence:", "a run started on the pre-main sequence, until (L_nuc − L_ν)/L first reaches 0.99.");
     term(
@@ -1506,11 +1556,11 @@ fn evolution(ui: &mut Ui, dark: bool) {
         "central hydrogen exhausted (X_c < 10⁻³); hydrogen burns in a shell around the helium core.",
     );
     term(ui, "Red giant:", "shell burning, radius above 5 × the ZAMS radius and T_eff below 5000 K.");
-    term(ui, "Core helium burning:", "triple-α supplies more than 10% of the nuclear energy.");
+    term(ui, "Core helium burning:", "helium burning supplies more than 10% of the nuclear energy.");
     term(
         ui,
         "Helium flash:",
-        "helium ignited in a degenerate core, η_c > 1 and L_He ≥ 10 L☉ (followed only with the post-main-sequence \
+        "helium ignited in a degenerate core, η_c > 3 and L_He ≥ 10 L☉ (followed only with the post-main-sequence \
          options).",
     );
     term(
@@ -1521,8 +1571,8 @@ fn evolution(ui: &mut Ui, dark: bool) {
     term(
         ui,
         "Thermally pulsing AGB:",
-        "from the first helium-shell flash on the early AGB (L_He above 10× its minimum since the start of the early \
-         AGB and above the hydrogen-burning luminosity).",
+        "from the first helium-shell flash on the early AGB, once less than 10% of the helium core lies between the two \
+         shells (L_He above 10× its minimum since then and above the hydrogen-burning luminosity).",
     );
     sub(ui, "Stop conditions");
     term(ui, "ZAMS:", "(pre-main-sequence runs) the model is labelled zero-age main sequence.");
@@ -1538,6 +1588,11 @@ fn evolution(ui: &mut Ui, dark: bool) {
          \"Accuracy & limitations\").",
     );
     term(ui, "End of core helium burning:", "central helium below 10⁻³ with a carbon–oxygen core.");
+    term(
+        ui,
+        "First thermal pulse, Carbon ignition:",
+        "(with the post-main-sequence options) the first helium-shell flash on the AGB; T_c ≥ 6 × 10⁸ K.",
+    );
     term(ui, "Safety limits (always):", "3000 steps (20000 with the post-main-sequence options) and an age of 30 Gyr.");
     sub(ui, "Checks");
     p(

@@ -19,6 +19,8 @@ cargo run --release -p stellar-cli -- [options]
 | `--omega <ω>` | rotation: initial Ω/Ω_crit on the ZAMS, 0–0.8 (default 0; spherical approximation, checked against MIST to ≲2% in L, 1% in R) |
 | `--diffusion` | mix the composition by diffusion instead of instantly (used by --evolve) |
 | `--f-ov <f>` | exponential overshoot at every convective boundary, 0–0.1 (default 0; implies --diffusion) |
+| `--f-ov-env <f>` | exponential overshoot below the convective envelope only (default 0 = as `--f-ov`; implies --diffusion); the third dredge-up on the AGB depends on it |
+| `--thermohaline <α>` | thermohaline mixing where the mean molecular weight increases outwards (default 0; implies --diffusion) |
 | `--f0-ov <f₀>` | reference point of the exponential overshoot, f₀ H_P inside the zone (default 0.005) |
 | `--d-ov-min <D>` | cut-off of the overshoot diffusion coefficient [cm² s⁻¹] (default 0.01) |
 | `--ledoux` | Ledoux criterion with semiconvective mixing (implies --diffusion) |
@@ -35,20 +37,23 @@ cargo run --release -p stellar-cli -- [options]
 | `--evolve` | evolve the star from the ZAMS and print the track |
 | `--pre-ms` | start `--evolve` on the pre-main sequence: a contracting n = 1.5 polytrope with $`T_c = 10^6`$ K; the age counts from there (deuterium burning neglected) |
 | `--until <tams\|age\|max\|zams\|he-end\|tp\|c-ign>` | stop condition: end of main sequence (default), age, as far as possible, arrival on the ZAMS (with `--pre-ms`), end of core helium burning, first thermal pulse, or carbon ignition ($`T_c \ge 6\times10^8`$ K) |
-| `--post-ms` | options for runs past the main sequence (stage 9): remeshing also on $`Y`$ and $`\ln\rho`$ with a larger point budget, energy form of $`\varepsilon_{\mathrm{grav}}`$, time-step limits on $`L_{\mathrm{He}}`$, the helium-core mass and $`\eta_c`$, predictive mixing at the edge of convective cores, and the helium flash followed instead of stopping at helium ignition. Use with `--red-giant` |
+| `--post-ms` | options for runs past the main sequence ([Evolution in time](12-evolution.md#after-the-main-sequence)): the full reaction network, a finer mesh and time-step control with the hydrogen shell burnt in its own frame, energy form of $`\varepsilon_{\mathrm{grav}}`$, predictive mixing at the edge of convective cores, luminosities at cell faces, and the helium flash followed instead of stopping at helium ignition. Use with `--post-ms-physics` |
+| `--network`, `--he3-network` | the full reaction network, or only ³He out of equilibrium (both part of `--post-ms`) |
 | `--eps-grav-energy` | energy form of $`\varepsilon_{\mathrm{grav}}`$, $`-du/dt - P\,d(1/\rho)/dt`$, which includes the composition term (also part of `--post-ms`) |
 | `--max-age <Gyr>` | target age with `--until age`; otherwise a safety limit |
 | `--wind` | mass loss during `--evolve`: de Jager et al. (1988) for $`T_{\mathrm{eff}} \ge 8000`$ K, Reimers below (off by default) |
 | `--wind-efficiency <f>` | factor applied to both wind rates (default 1) |
 | `--wind-evolved` | evolved-star wind instead of `--wind`: Vink et al. (2001), or Nugis & Lamers (2000) for surface $`X < 0.4`$, above 11 000 K; Reimers, or Blöcker (1995) on the AGB, below 10 000 K |
 | `--blocker-eta <η>` | Blöcker $`\eta_B`$ for `--wind-evolved` (default 0.05; a calibration) |
+| `--vw-wind` | Vassiliadis & Wood (1993) instead of Blöcker on the AGB, with `--wind-evolved` |
 | `--reimers-eta <η>` | Reimers $`\eta`$ (default 0.477, McDonald & Zijlstra 2015) |
 | `--track <file>` | write the evolutionary track (one row per model) as CSV |
-| `--eos <ideal\|degenerate\|ionisation\|full\|paczynski>` | equation of state (default ideal); `degenerate`, `ionisation` and `full` use Fermi–Dirac electrons and are **slow** (see below) |
+| `--eos <ideal\|degenerate\|ionisation\|full\|full-coulomb\|paczynski>` | equation of state (default ideal); `degenerate`, `ionisation`, `full` and `full-coulomb` use Fermi–Dirac electrons and are **slow** (see below) |
 | `--opacity <analytic\|tables>` | opacity (default analytic) |
 | `--atmosphere <grey\|integrated\|krishna-swamy>` | outer boundary condition (default grey) |
 | `--neutrinos` | thermal-neutrino losses (Itoh et al. 1996; off by default) |
-| `--red-giant` | the red-giant physics: full EOS, tables, Krishna Swamy atmosphere, neutrinos (overrides the four options above; **very slow**) |
+| `--red-giant` | the red-giant physics: full EOS, tables, Krishna Swamy atmosphere, neutrinos (overrides the four options above; **slow**) |
+| `--post-ms-physics` | as `--red-giant`, with the Coulomb corrections of the ions: the physics for `--post-ms` runs |
 | `--overtones <n>` | radial overtones besides the fundamental (0–2): printed for a static model, stored for every model with `--evolve` (columns `P_1O_days`, `P_2O_days` of the track) |
 | `--light-curve <file>` | write the bolometric light and radial-velocity curve of the model (the final one with `--evolve`) over phase 0–2 |
 | `--lc-modes <n,…>`, `--lc-amp <mag,…>`, `--lc-phase <φ,…>` | modes of the curve (0 = fundamental, default 0), their bolometric semi-amplitudes (default 0.2 mag) and phases of maximum radius |
@@ -130,7 +135,7 @@ stellar-cli --mass 3 --evolve --f-ov 0.016
 stellar-cli --mass 5 --omega 0.5 --evolve --rotational-mixing
 stellar-cli --mass 1 --evolve --until age --max-age 4.57 --settling
 stellar-cli --mass 60 --evolve --wind --track m60.csv
-stellar-cli --mass 1 --red-giant --evolve --post-ms --until he-end --track m1.csv   # through the helium flash
+stellar-cli --mass 1 --alpha 2.02 --points 400 --post-ms-physics --evolve --post-ms --until he-end --track m1.csv   # through the helium flash
 stellar-cli --mass 1 --z 0.0142 --helium-from-z
 stellar-cli --mass 1 --eos full --opacity tables --atmosphere krishna-swamy --f-cno 0.709
 stellar-cli --mass 1.8 --overtones 1 --light-curve lc.csv --lc-modes 0,1 --lc-amp 0.2,0.1
