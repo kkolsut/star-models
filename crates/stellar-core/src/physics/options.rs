@@ -86,8 +86,8 @@ impl EosChoice {
 
 /// Shown (app) or printed (CLI) before the Fermi–Dirac EOS is used.
 pub const COMPUTE_WARNING: &str = "The Fermi–Dirac equation of state needs a lot of computing power: \
-    one model takes from tens of seconds to minutes, and an evolution run up the red-giant branch to \
-    helium ignition takes many hours to days on a laptop. Use it only when you need degenerate or \
+    the first model takes tens of seconds and every step of an evolution run about a second (400 points), so a run \
+    through the red-giant branch and the helium flash takes hours. Use it only when you need degenerate or \
     partially ionised matter (red giants, cool low-mass stars); the ideal gas is enough on the main sequence.";
 
 /// Opacity.

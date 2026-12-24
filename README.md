@@ -100,7 +100,7 @@ Examples:
 | 5 M☉ | main sequence to 72 Myr, then crosses the Cepheid strip (P ≈ 1.5–2.6 d at ~1000 L☉) |
 | 10 M☉ | reaches core helium burning as a red supergiant |
 
-Every evolution run carries a total-energy check: energy radiated against nuclear energy released and the change of thermal and gravitational energy. For the Sun at 4.57 Gyr it closes to 5 × 10⁻⁴, almost all of it the composition term that ε_grav omits; the numerical part is 10⁻⁶. The fuel accounting (hydrogen burnt × Q_H against the energy radiated) closes to 1%. After the main sequence the analytic physics is only qualitative: there is no degeneracy, ionisation or molecular opacity, so low-mass stars do not climb the red giant branch.
+Every evolution run carries a total-energy check: energy radiated against nuclear energy released and the change of thermal and gravitational energy. For the Sun at 4.57 Gyr it closes to 5 × 10⁻⁴, almost all of it the composition term that ε_grav omits; the numerical part is 10⁻⁶. The fuel accounting (hydrogen burnt × Q_H against the energy radiated) closes to 1%. After the main sequence the analytic physics is only qualitative: there is no degeneracy, ionisation or molecular opacity, so low-mass stars do not climb the red giant branch. The *Post-main sequence* physics has all of these (see the Roadmap).
 
 ### CLI
 
@@ -187,9 +187,8 @@ Also, a ZAMS model is the *young* Sun; the present Sun has evolved for 4.6 Gyr.
 * **Red-giant physics** (stage 5): remeshing, all-regime screening (weak below Γ = 0.3), C and O
   tracked with ¹²C(α,γ)¹⁶O, electron conduction, thermal neutrinos (`--neutrinos`) and the OPAL
   C/O-rich tables. The *Red giants* preset (CLI `--red-giant`) switches all of it on; "as far as
-  possible" runs then climb the red-giant branch and stop at helium ignition in the degenerate core
-  (the flash is not modelled). A full 1 M☉ run takes hours with the Fermi–Dirac EOS and has not yet
-  been compared with published tracks (plan 5.V).
+  possible" runs then climb the red-giant branch and stop at helium ignition in the degenerate core;
+  stage 9 below goes on from there.
 * **Rotation and mixing by diffusion** (stage 6): rotation in the structure in a spherical
   approximation (`--omega`, checked against the MIST rotating models), and an implicit diffusion step for the composition with
   exponential overshoot (`--f-ov`), the Ledoux criterion with semiconvection (`--ledoux`), rotational
@@ -200,18 +199,15 @@ Also, a ZAMS model is the *young* Sun; the present Sun has evolved for 4.6 Gyr.
   of the radial modes, import and fit of observed photometry, the best model along a track or across
   a batch grid (CLI `--grid`, `--fit-grid`; app tabs *Light curve* and *Model grid*). Linear and
   adiabatic, so the fits constrain mainly the periods; bolometric magnitudes only.
-* **Physics after the ZAMS** (stage 9, in progress;
-  [docs/execution-plan.md](docs/execution-plan.md#stage-9-physics-after-the-zams)): the Fermi–Dirac
-  integrals are tabulated and the solver reuses its Jacobian, so an evolution step with the red-giant
-  physics takes about 3 s instead of 34 s (400 points). New options, all off by default: Coulomb
-  corrections (`--eos full-coulomb`), the energy form of ε_grav (`--eps-grav-energy`), and
-  `--post-ms` (remeshing on Y and ln ρ, time-step limits on L_He, core mass and η_c, predictive
-  mixing of growing convective cores, the helium flash followed instead of stopping there), stops at
-  the end of core helium burning, the first thermal pulse and carbon ignition (`--until he-end|tp|c-ign`),
-  and an evolved-star wind (`--wind-evolved`: Vink et al. 2001, Nugis & Lamers 2000, Blöcker 1995).
-  Validation against the SSE fits of Hurley, Pols & Tout (2000) is under way; until it passes, results
-  after the main sequence are not quoted as quantitative. Not done yet: the reaction network,
-  thermohaline mixing, giant atmospheres, mixed modes of red giants.
+* **Physics after the ZAMS** (stage 9;
+  [docs/execution-plan.md](docs/execution-plan.md#stage-9-physics-after-the-zams)): the *Post-main sequence*
+  preset (CLI `--post-ms-physics --post-ms`) follows low-mass stars up the red-giant branch, through the helium
+  flash and its sub-flashes to core helium burning and the first thermal pulses, and massive stars to carbon
+  ignition, with a reaction network (³He, CNO out of equilibrium, ¹⁴N → ²²Ne, ¹⁶O(α,γ)²⁰Ne), predictive mixing of
+  growing cores and evolved-star winds (`--wind-evolved`). Compared with MIST and with the SSE fits of Hurley,
+  Pols & Tout (2000) in [docs/measurements/post-ms-validation.md](docs/measurements/post-ms-validation.md);
+  core masses, tip luminosities and lifetimes agree within about 10% where overshoot is matched. Not modelled:
+  carbon burning, carbon-star opacities, post-AGB evolution.
 * **Web build:** a browser version, with all computation running client side in WebAssembly.
   [docs/web-version.md](docs/web-version.md) covers what blocks it today, the two ways to schedule
   the solver in a browser, the effort and the hosting plan.

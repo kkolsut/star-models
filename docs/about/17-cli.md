@@ -72,10 +72,11 @@ cargo run --release -p stellar-cli -- [options]
 | `-v, --verbose` | print every Newton iteration (every model with `--evolve`) |
 | `-h, --help` / `-V, --version` | print help / version |
 
-The Fermi–Dirac EOS is used only when asked for (`--eos degenerate|ionisation|full` or `--red-giant`),
-and the CLI prints a warning when it is: it needs a lot of computing power. One model takes from tens of
-seconds to minutes, and an evolution run up the red-giant branch to helium ignition takes many hours to
-days on a laptop. The ideal gas (the default) is enough on the main sequence.
+The Fermi–Dirac EOS is used only when asked for (`--eos degenerate|ionisation|full|full-coulomb`, `--red-giant` or
+`--post-ms-physics`), and the CLI prints a warning when it is: it needs a lot of computing power. The first model
+takes tens of seconds and every evolution step about a second at 400 points, so a run takes from half an hour
+(5 M☉ to the end of core helium burning) to a few hours (1 M☉ through the helium flash). The ideal gas (the
+default) is enough on the main sequence.
 
 ## Model grids
 

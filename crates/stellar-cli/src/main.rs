@@ -175,8 +175,8 @@ struct Args {
     neutrinos: bool,
     /// The red-giant physics: full EOS, opacity tables with conduction, Krishna Swamy atmosphere and
     /// thermal neutrinos (overrides --eos, --opacity, --atmosphere, --neutrinos). "As far as possible"
-    /// runs then follow a degenerate core up to helium ignition. Uses the Fermi–Dirac EOS: very slow
-    /// (hours to days for a run to helium ignition)
+    /// runs then follow a degenerate core up to helium ignition. Uses the Fermi–Dirac EOS: slow (about
+    /// a second per evolution step at 400 points)
     #[arg(long)]
     red_giant: bool,
     /// The physics for runs past the main sequence (plan P.18): --red-giant with the Coulomb corrections of the

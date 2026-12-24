@@ -887,8 +887,8 @@ impl StarApp {
                 ui.add_space(4.0);
                 ui_kit::note(
                     ui,
-                    "Fermi–Dirac EOS on: needs a lot of computing power (minutes per model, hours to days \
-                     for evolution runs). Choose \"Analytic (default)\" or the ideal gas to go back.",
+                    "Fermi–Dirac EOS on: needs a lot of computing power (tens of seconds for a new model, about a \
+                     second per evolution step at 400 points). Choose \"Analytic (default)\" or the ideal gas to go back.",
                     theme::warning(dark),
                 );
             }
@@ -938,9 +938,9 @@ impl StarApp {
                     .on_hover_text(
                         "All upgrades plus thermal neutrinos: the full red-giant core physics. \
                          \"As far as possible\" runs climb the red-giant branch and stop at helium \
-                         ignition in the degenerate core (L_He ≥ 10 L☉); the flash is not modelled. Very slow \
-                         (Fermi–Dirac EOS): about a minute per model at 400 points, a run to helium ignition takes \
-                         many hours to days (asks before switching on)",
+                         ignition in the degenerate core (L_He ≥ 10 L☉). To follow the flash and later phases use \
+                         Post-main sequence. Slow (Fermi–Dirac EOS): about a second per evolution step at 400 points \
+                         (asks before switching on)",
                     )
                     .clicked()
                 {
@@ -952,8 +952,9 @@ impl StarApp {
                         "The red-giant physics with the Coulomb corrections of the ions, and the evolution options for \
                          runs past the main sequence (Evolution › Post-main-sequence options: full reaction network, \
                          energy form of ε_grav, predictive mixing, finer mesh and time-step control, helium flash \
-                         followed). About a second per model at 400 points and 1000–4000 models per run on a \
-                         desktop (asks before switching on)",
+                         followed). Checked against published tracks (About › Accuracy & limitations). About a \
+                         second per step at 400 points: from half an hour (5 M☉ to the end of core helium burning) \
+                         to a few hours (1 M☉ through the helium flash; asks before switching on)",
                     )
                     .clicked()
                 {

@@ -140,7 +140,9 @@ see [Numerical method](10-numerical-method.md)).
 
 Physics presets: **Analytic (default)**, **All upgrades** (full EOS, tables, Krishna Swamy
 atmosphere) and **Calibrated Sun** (all upgrades with $`X = 0.6994`$, $`Z = 0.01714`$,
-$`\alpha_{\mathrm{MLT}} = 2.020`$, CNO fraction 0.709: $`L_\odot`$ and $`R_\odot`$ at 4.57 Gyr). Changing the
+$`\alpha_{\mathrm{MLT}} = 2.020`$, CNO fraction 0.709: $`L_\odot`$ and $`R_\odot`$ at 4.57 Gyr), and for later phases **Red giants** (all upgrades with
+thermal neutrinos) and **Post-main sequence** (red giants with Coulomb corrections; also switches on the
+[options for runs past the main sequence](12-evolution.md#after-the-main-sequence)). Changing the
 physics discards the current model and evolution run.
 
 ## Presets
