@@ -845,7 +845,7 @@ impl Evolution {
                             Phase::PreMainSequence
                         }
                     } else {
-                        let p = classify(&m, self.r_zams);
+                        let p = flash_lasts(old.globals.phase, classify(&m, self.r_zams), m.globals.eta_c);
                         Self::thermal_pulse_check(&mut self.agb_lhe_min, &mut self.pulsing, p, &m)
                     };
                     if let Some(b) = self.before.back() {
@@ -1903,6 +1903,20 @@ fn phase_change_ratio(old: &StarModel, new: &StarModel, o: &EvolutionOptions) ->
     r
 }
 
+/// The phase after `before`, a helium flash lasting until the core is no longer
+/// degenerate (η_c < [`HELIUM_FLASH_ETA`]): between the sub-flashes L_He falls
+/// below the threshold of [`classify`], which would call the star a red giant.
+fn flash_lasts(before: Phase, now: Phase, eta_c: f64) -> Phase {
+    match now {
+        Phase::ShellHydrogen | Phase::RedGiant | Phase::CoreHelium
+            if before == Phase::HeliumFlash && eta_c > HELIUM_FLASH_ETA =>
+        {
+            Phase::HeliumFlash
+        }
+        _ => now,
+    }
+}
+
 /// Evolutionary phase from the model's state (plan P.8 for the phases past
 /// the red-giant branch; the first thermal pulse needs the run's history, see
 /// [`Evolution`]).
@@ -1958,6 +1972,10 @@ mod tests {
             g.frac_3a = 0.9;
         });
         assert_eq!(classify(&flash, r_zams), Phase::HeliumFlash);
+        // Between two sub-flashes, and after the last.
+        assert_eq!(flash_lasts(Phase::HeliumFlash, Phase::RedGiant, 15.0), Phase::HeliumFlash);
+        assert_eq!(flash_lasts(Phase::HeliumFlash, Phase::CoreHelium, 2.0), Phase::CoreHelium);
+        assert_eq!(flash_lasts(Phase::RedGiant, Phase::RedGiant, 15.0), Phase::RedGiant);
         let agb = with(&|g| {
             g.x_c = 0.0;
             g.y_c = 1e-4;

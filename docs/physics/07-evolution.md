@@ -595,7 +595,7 @@ definition $`X < 10^{-3}`$), $`L_{\mathrm{He}}`$ and $`L_{\mathrm{H}}`$ in L☉.
 | Phase | Condition |
 |---|---|
 | Early AGB | $`X_c, Y_c < 10^{-3}`$ and a C/O core |
-| Helium flash | $`\eta_c > 3`$ and $`L_{\mathrm{He}} \ge 10\,L_\odot`$ (ignition at $`\eta_c`$ of 1 to 3, as at 3 M☉, is quiet) |
+| Helium flash | $`\eta_c > 3`$ and $`L_{\mathrm{He}} \ge 10\,L_\odot`$ (ignition at $`\eta_c`$ of 1 to 3, as at 3 M☉, is quiet); it lasts, through the sub-flashes, until $`\eta_c < 3`$ |
 | Core helium burning | helium burning more than 10% of the nuclear energy |
 | (main sequence, H-shell burning, red giant as before) | |
 | Thermally pulsing AGB | on the early AGB with less than 10% of the helium core between the two shells, $`L_{\mathrm{He}}`$ above 10× its minimum since then and above $`L_{\mathrm{H}}`$; every later model (needs the run's history) |
