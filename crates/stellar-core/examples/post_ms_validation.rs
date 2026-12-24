@@ -167,7 +167,9 @@ fn main() {
 
     let t0 = Instant::now();
     let resumed = ckpt.as_deref().and_then(load_checkpoint);
-    let (mut evo, mut track, mut csv) = if let Some((model, dt, r_zams, steps)) = resumed {
+    let (mut evo, mut track, mut csv) = if let Some((mut model, dt, r_zams, steps)) = resumed {
+        // Mixing options may change at a checkpoint (`fenv=` from the first pulse on).
+        model.params.mixing = params.mixing;
         println!("# resumed from checkpoint at step {steps}, age {:.6e} yr", model.globals.age_yr);
         let mut evo = Evolution::resume(model.clone(), dt, r_zams, opts);
         evo.steps = steps;

@@ -121,9 +121,9 @@ fn full_network_in_the_sun() {
     assert!((0.33..0.42).contains(&ratio), "{ratio}");
     assert!(e.residual.abs() < 2e-3, "{}", e.residual);
     let h = e.fuel_by_channel[0].unwrap();
-    // The burning step uses the previous model's ρ, T: a lag of first order in
-    // the step (0.963 here, 0.987 with three times smaller ΔX).
-    assert!((h - 1.0).abs() < 0.05, "{h}");
+    // The rates change through the burning step with the drift of ρ and T; with
+    // those of the previous model alone this is 0.963.
+    assert!((h - 1.0).abs() < 0.02, "{h}");
 }
 
 /// Plan P.14: D_th > 0 only where μ increases outwards in a radiative layer.

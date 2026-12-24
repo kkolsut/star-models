@@ -621,9 +621,11 @@ then stands for oxygen and neon together. CNO nuclei changed into one another st
 ½ electron per mass unit). ²²Ne has 9% fewer electrons per gram than assumed, a change of $`Y_e`$ by
 $`2\times10^{-3}`$ at $`X(^{22}\mathrm{Ne}) = 0.02`$, which is neglected.
 
-*Integration* over the composition step at the ρ, T of the previous model: backward Euler with Newton
-iterations on the eight mass fractions, sub-stepped so that no species above $`10^{-4}`$ changes by more
-than a fifth. Mixing comes first, then burning; a mixed zone burns as one unit (uniform composition, mass
+*Integration*: backward Euler with Newton iterations on the eight mass fractions, in at least 8 sub-steps, more
+where a species above $`10^{-4}`$ would change by more than a fifth in one. While the core burns quietly (main
+sequence, core helium burning) the rate coefficients change through the step, $`\ln k`$ linear in time from the
+state of the previous model to that extrapolated to the end of the step with the drift of ρ and T at fixed mass
+between the last two models; otherwise they are those of the previous model. Mixing comes first, then burning; a mixed zone burns as one unit (uniform composition, mass
 average of the rate coefficients). Hydrogen reactions move whole nuclei with their atomic masses and put
 the mass defect into ⁴He, so CNO nuclei are conserved exactly and $`\sum X`$ to rounding. The hydrogen
 shell is burnt in its own moving frame ([page 7](07-evolution.md#after-the-main-sequence-stage-9-plans-p3-p4-p8-p10p12-p16)).
@@ -640,9 +642,15 @@ $`\varepsilon_{\mathrm{CNO}}`$ by a factor 2.7. The equilibrium treatment stays 
 **[measured]** (`tests/network.rs`, `physics/network.rs`): $`\varepsilon_{\mathrm{CNO}}`$ in CN equilibrium
 within 1% of the equilibrium formula with the CN nuclei as ¹⁴N; CNO nuclei conserved to $`10^{-9}`$; all of
 ¹⁴N turned into ²²Ne before 40% of the helium is burnt at $`1.8\times10^8`$ K. Sun at 4.57 Gyr (analytic
-physics): $`L`$ −1.2%, central $`X(^{12}\mathrm{C}) = 6\times10^{-6}`$. *Fuel accounting:* the energy counted
-by the network against $`\int\!\int\varepsilon\,dm\,dt`$ is 0.963 for hydrogen, 0.987 with three times
-smaller steps: the burning step uses the previous model's temperatures (first order in the step).
+physics): $`L`$ −0.2%, central $`X(^{12}\mathrm{C}) = 7\times10^{-6}`$. *Fuel accounting:* the energy counted by the network
+against $`\int\!\int\varepsilon\,dm\,dt`$ is 0.991 for hydrogen.
+
+*Why the rates must change through the step* **[measured]**. With the rates of the previous model the main
+sequence of 1 M☉ lasted 10.40 Gyr with the default steps, 10.07 with half and, extrapolated, about 9.7 Gyr
+with very short ones. Three first-order errors add up: hydrogen burnt at its abundance of the end of the step
+(cured by the sub-steps), at the temperature of its beginning, and ³He left behind in equilibrium with that
+temperature, so that the structure equations, at the new one, overestimate $`\varepsilon_{pp}`$ by 1.4%. With the
+changing rates default and half steps give the same lifetime to 0.3%.
 
 ---
 Previous: [Opacity](03-opacity.md) · [Contents](README.md) · Next: [Convection and mixing](05-convection-and-mixing.md)

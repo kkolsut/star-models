@@ -927,6 +927,11 @@ pub struct StarModel {
     /// `None`: they mix completely.
     #[serde(skip)]
     pub partial_core: Option<super::evolve::PartialCore>,
+    /// d ln ρ/dt and d ln T/dt [s⁻¹] at fixed mass at every point, from this and
+    /// the previous model of a run, while the core burns quietly: the burning
+    /// step then lets the rates change through the step (plan P.6).
+    #[serde(skip)]
+    pub drift: Option<Vec<[f64; 2]>>,
 }
 
 impl StarModel {
@@ -1199,6 +1204,7 @@ pub(crate) fn build_model(
         overtones: Vec::new(),
         mix_core_end: None,
         partial_core: None,
+        drift: None,
     }
 }
 

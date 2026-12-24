@@ -31,8 +31,8 @@
 //! rounding; α captures put it into the product.
 //!
 //! *Integration* at fixed ρ, T: backward Euler with Newton iterations on the
-//! eight mass fractions, sub-stepped so that no species above 10⁻⁴ changes by
-//! more than a fifth per sub-step. A mixed zone burns as one unit: with a
+//! eight mass fractions, in at least [`MIN_SUBSTEPS`] sub-steps, more
+//! where a species above 10⁻⁴ would change by more than a fifth in one. A mixed zone burns as one unit: with a
 //! uniform composition its mean rate is the mean of the rate coefficients.
 
 use super::nuclear::{Q_C_ALPHA, Q_CNO, Q_HE};
@@ -167,6 +167,11 @@ pub const O16_AG: [[f64; 7]; 3] = [
     [9.50848, -12.7643, 0.0, -3.65925, 0.714224, -0.00107508, -1.5],
 ];
 
+/// Smallest number of sub-steps of [`integrate`]. Backward Euler burns at the
+/// abundances of the end of a sub-step: over a whole evolution step, with
+/// ΔX = 0.01, that is 2% too little hydrogen by the pp chain (∝ X²), which made
+/// the main sequence of 1 M☉ as much too long.
+pub const MIN_SUBSTEPS: usize = 8;
 /// Below this temperature nothing burns [K].
 pub const T_MIN: f64 = 1e6;
 
@@ -242,12 +247,39 @@ pub fn initial_metals(z: f64, f_cno: f64) -> [f64; 5] {
 /// Integrate the network for `dt` seconds at fixed coefficients. Returns the
 /// new mass fractions and the number of reactions per gram.
 pub fn integrate(k: &Coefficients, x0: [f64; NS], dt: f64) -> ([f64; NS], [f64; NR]) {
+    integrate_in(k, x0, dt, MIN_SUBSTEPS)
+}
+
+/// The network over `dt` seconds with coefficients that change from `start` to
+/// `end`, linearly in ln k in time: [`MIN_SUBSTEPS`] stages of constant
+/// coefficients. At the end the short-lived species (³He, ¹²C) are close to
+/// equilibrium with the state of the end of the step, in which the structure
+/// equations use them.
+pub fn integrate_changing(start: &Coefficients, end: &Coefficients, x0: [f64; NS], dt: f64) -> ([f64; NS], [f64; NR]) {
+    let (mut x, mut counts) = (x0, [0.0; NR]);
+    for i in 0..MIN_SUBSTEPS {
+        let s = (i as f64 + 0.5) / MIN_SUBSTEPS as f64;
+        let k = std::array::from_fn(|r| {
+            if start[r] > 0.0 && end[r] > 0.0 { start[r] * (end[r] / start[r]).powf(s) } else { end[r] }
+        });
+        let (new, n) = integrate_in(&k, x, dt / MIN_SUBSTEPS as f64, 2);
+        x = new;
+        for (a, b) in counts.iter_mut().zip(&n) {
+            *a += b;
+        }
+    }
+    (x, counts)
+}
+
+/// [`integrate`] in at least `min_substeps` sub-steps.
+pub fn integrate_in(k: &Coefficients, x0: [f64; NS], dt: f64, min_substeps: usize) -> ([f64; NS], [f64; NR]) {
+    let h_max = dt / min_substeps as f64;
     let mut x = x0;
     let mut counts = [0.0; NR];
     if k.iter().all(|v| *v == 0.0) {
         return (x, counts);
     }
-    let (mut t, mut h) = (0.0, dt);
+    let (mut t, mut h) = (0.0, h_max);
     let mut steps = 0;
     while t < dt * (1.0 - 1e-12) {
         h = h.min(dt - t);
@@ -270,7 +302,7 @@ pub fn integrate(k: &Coefficients, x0: [f64; NS], dt: f64) -> ([f64; NS], [f64; 
             x = new.map(|v| v.max(0.0));
         }
         t += h;
-        h *= 2.0;
+        h = (2.0 * h).min(h_max);
         steps += 1;
     }
     // Rounding and the clipping of −10⁻¹³: keep the sum exact in ⁴He.

@@ -202,7 +202,7 @@ pub fn start_network(model: &mut StarModel, physics: &Physics) {
     let mut rate: Vec<f64> = (0..n)
         .map(|k| {
             let c = Composition { net: start[k], ..p.composition_at(k, f_cno) };
-            let l = physics.nuclear.network_coefficients(p.rho[k], p.t[k], p.eta[k], &c);
+            let l = physics.nuclear.network_coefficients(p.rho[k], p.t[k], screening_eta(model, physics, k), &c);
             l.map_or(0.0, |l| l[3] * p.x[k] * 12.0 * crate::constants::M_U)
         })
         .collect();
@@ -381,15 +381,48 @@ pub struct Evolution {
     agb_lhe_min: f64,
     /// A thermal pulse has occurred.
     pulsing: bool,
-    /// (m, r) [g, cm] and age [yr] of the model before the current one, for
-    /// the acceleration check (plan P.10).
-    before: Option<(Vec<f64>, Vec<f64>, f64)>,
+    /// The model before the current one.
+    before: Option<Before>,
     /// Why the last failed attempt of the latest step failed (`None`: every
     /// attempt converged), for diagnosis.
     pub last_failure: Option<String>,
     /// Remeshing hit its limit on the number of points in some step of the
     /// run (plan P.3): burning shells or steps were not resolved as asked.
     pub mesh_capped: bool,
+}
+
+/// What is kept of the model before the current one: for the acceleration
+/// check (plan P.10) and the drift of ρ and T (plan P.6).
+struct Before {
+    m: Vec<f64>,
+    r: Vec<f64>,
+    rho: Vec<f64>,
+    t: Vec<f64>,
+    age_yr: f64,
+}
+
+/// Largest |Δ ln ρ| and |Δ ln T| by which the burning step extrapolates the state
+/// of a point to the end of the step.
+const MAX_DRIFT: f64 = 0.1;
+
+/// d ln ρ/dt and d ln T/dt at fixed mass between two models of a run [s⁻¹].
+fn drift(before: &Before, now: &StarModel) -> Option<Vec<[f64; 2]>> {
+    let p = &now.profile;
+    let dt = (now.globals.age_yr - before.age_yr) * YEAR;
+    if !(dt > 0.0) {
+        return None;
+    }
+    let n = before.m.len();
+    Some(
+        (0..p.len())
+            .map(|k| {
+                let i = before.m.partition_point(|&v| v < p.m[k]).clamp(1, n - 1);
+                let w = ((p.m[k] - before.m[i - 1]) / (before.m[i] - before.m[i - 1])).clamp(0.0, 1.0);
+                let at = |v: &[f64]| v[i - 1].ln() + w * (v[i].ln() - v[i - 1].ln());
+                [(p.rho[k].ln() - at(&before.rho)) / dt, (p.t[k].ln() - at(&before.t)) / dt]
+            })
+            .collect(),
+    )
 }
 
 impl Evolution {
@@ -623,6 +656,12 @@ impl Evolution {
         }
         self.model.mix_core_end = None;
         self.model.partial_core = None;
+        // Slow, steady burning in the core only: elsewhere the change of the last
+        // step says little about the next.
+        self.model.drift = match (&self.before, self.model.globals.phase) {
+            (Some(b), Phase::MainSequence | Phase::CoreHelium) if self.opts.full_network => drift(b, &self.model),
+            _ => None,
+        };
         let old = &self.model;
         let age = old.globals.age_yr;
         let mass_old = old.globals.mass;
@@ -799,8 +838,8 @@ impl Evolution {
                         let p = classify(&m, self.r_zams);
                         Self::thermal_pulse_check(&mut self.agb_lhe_min, &mut self.pulsing, p, &m)
                     };
-                    if let Some((mb, rb, age_b)) = &self.before {
-                        m.globals.accel_ratio = acceleration_ratio(mb, rb, *age_b, old, &m);
+                    if let Some(b) = &self.before {
+                        m.globals.accel_ratio = acceleration_ratio(&b.m, &b.r, b.age_yr, old, &m);
                     }
                     m.globals.run = Some(accumulate_run(
                         old,
@@ -819,7 +858,13 @@ impl Evolution {
                     let grow = (1.0 / ratio.max(1e-9)).clamp(0.5, 2.0);
                     self.dt_yr = dt * grow;
                     self.steps += 1;
-                    self.before = Some((old.profile.m.clone(), old.profile.r.clone(), old.globals.age_yr));
+                    self.before = Some(Before {
+                        m: old.profile.m.clone(),
+                        r: old.profile.r.clone(),
+                        rho: old.profile.rho.clone(),
+                        t: old.profile.t.clone(),
+                        age_yr: old.globals.age_yr,
+                    });
                     self.model = m;
                     return Ok(EvolutionStep::Advanced { dt_yr: dt, attempts });
                 }
@@ -1374,6 +1419,14 @@ pub fn advance_composition(model: &StarModel, physics: &Physics, dt_s: f64) -> (
     }
 }
 
+/// η at point `k` as the structure equations give it to the screening: NaN
+/// (classical electrons) for an EOS without Fermi–Dirac electrons, for which the
+/// profile holds an estimate. With that estimate the burning step ran 1% slower
+/// than the energy generation of the same model.
+fn screening_eta(model: &StarModel, physics: &Physics, k: usize) -> f64 {
+    if physics.eos.degenerate_electrons() { model.profile.eta[k] } else { f64::NAN }
+}
+
 /// A hydrogen-burning shell during one step (plan P.4). The shell sweeps outward
 /// in mass and takes its temperature and density profile along; burning at the
 /// old profile held fixed in mass is wrong as soon as the shell moves by a good
@@ -1430,7 +1483,7 @@ impl MovingShell {
             .map(|k| {
                 let c = p.composition_at(k, model.params.f_cno);
                 let c = Composition { x: c.x.max(1e-20), ..c };
-                let v = physics.nuclear.network_coefficients(p.rho[k], p.t[k], p.eta[k], &c);
+                let v = physics.nuclear.network_coefficients(p.rho[k], p.t[k], screening_eta(model, physics, k), &c);
                 std::array::from_fn(|r| v.map_or(0.0, |v| v[r]).max(1e-300).ln())
             })
             .collect();
@@ -1461,7 +1514,7 @@ impl MovingShell {
             for (r, k) in k.iter_mut().enumerate().take(6) {
                 *k = (self.ln_k[j - 1][r] + w * (self.ln_k[j][r] - self.ln_k[j - 1][r])).exp();
             }
-            let (new, n) = network::integrate(&k, x, dt_s / Self::STAGES as f64);
+            let (new, n) = network::integrate_in(&k, x, dt_s / Self::STAGES as f64, 2);
             x = new;
             for (a, b) in counts.iter_mut().zip(&n) {
                 *a += b;
@@ -1472,7 +1525,8 @@ impl MovingShell {
 }
 
 /// Burn the mixed composition with the full network (plan P.6) at the
-/// previous model's ρ, T: a mixed zone as one unit, with uniform composition and
+/// previous model's ρ, T (extrapolated through the step while the core burns
+/// quietly, [`StarModel::drift`]): a mixed zone as one unit, with uniform composition and
 /// the mass average of its rate coefficients, every other point on its own.
 fn burn_network(
     model: &StarModel,
@@ -1485,8 +1539,15 @@ fn burn_network(
     let n = p.len();
     let f_cno = model.params.f_cno;
     let dm = point_masses(&p.m);
-    let coefficients = |k: usize, c: &Composition| {
-        physics.nuclear.network_coefficients(p.rho[k], p.t[k], p.eta[k], c).unwrap_or([0.0; NR])
+    // The rates at the beginning of the step and, where the drift is known, at
+    // its end: with those of the beginning alone the burning lags behind.
+    let coefficients = |k: usize, c: &Composition, end: bool| {
+        let [d_rho, d_t] = match &model.drift {
+            Some(d) if end => d[k].map(|v| (v * dt_s).clamp(-MAX_DRIFT, MAX_DRIFT)),
+            _ => [0.0; 2],
+        };
+        let (rho, t) = (p.rho[k] * d_rho.exp(), p.t[k] * d_t.exp());
+        physics.nuclear.network_coefficients(rho, t, screening_eta(model, physics, k), c).unwrap_or([0.0; NR])
     };
     let shell = MovingShell::new(model, physics, dt_s);
     let mut fuel = [0.0; 3];
@@ -1502,14 +1563,21 @@ fn burn_network(
             homogenise(&mut comps[k..=end], &dm[k..=end], f_cno);
         }
         let c = comps[k];
-        let mut mean = [0.0; NR];
-        for (i, w) in dm.iter().enumerate().take(end + 1).skip(k) {
-            for (m, v) in mean.iter_mut().zip(coefficients(i, &c)) {
-                *m += v * w / mass.max(f64::MIN_POSITIVE);
+        let zone_mean = |at_end: bool| {
+            let mut mean = [0.0; NR];
+            for (i, w) in dm.iter().enumerate().take(end + 1).skip(k) {
+                for (m, v) in mean.iter_mut().zip(coefficients(i, &c, at_end)) {
+                    *m += v * w / mass.max(f64::MIN_POSITIVE);
+                }
             }
-        }
+            mean
+        };
+        let mean = zone_mean(false);
         let (x, counts) = match &shell {
             Some(s) if end == k && c.x > 0.0 && s.reaches(k) => s.integrate(p.q[k], &mean, &c, dt_s),
+            _ if model.drift.is_some() => {
+                network::integrate_changing(&mean, &zone_mean(true), network::species(&c), dt_s)
+            }
             _ => network::integrate(&mean, network::species(&c), dt_s),
         };
         let e = |r: std::ops::Range<usize>| r.map(|r| counts[r] * ENERGY[r]).sum::<f64>() * mass;
