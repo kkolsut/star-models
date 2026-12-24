@@ -136,6 +136,10 @@ struct Args {
     /// pp chain with ³He out of equilibrium for --evolve (plan P.6; also part of --post-ms)
     #[arg(long)]
     he3_network: bool,
+    /// Full reaction network for --evolve (plan P.6; also part of --post-ms): ³He, the CNO cycle out of equilibrium,
+    /// ¹⁴N → ²²Ne and ¹⁶O(α,γ)²⁰Ne
+    #[arg(long)]
+    network: bool,
     /// Energy form of ε_grav for --evolve (−du/dt − P d(1/ρ)/dt, includes the composition term; plan P.5)
     #[arg(long)]
     eps_grav_energy: bool,
@@ -684,6 +688,7 @@ fn evolve(args: &Args, base: &StarParams, physics: &Physics, ctl: &mut Printer) 
     opts.eps_grav_energy |= args.eps_grav_energy;
     opts.mlt_plus_plus |= args.mlt_pp;
     opts.he3_network |= args.he3_network;
+    opts.full_network |= args.network;
     if let (Some(a), false) = (args.max_age, matches!(stop, StopCondition::Age(_))) {
         opts.max_age_yr = a * 1e9;
     }

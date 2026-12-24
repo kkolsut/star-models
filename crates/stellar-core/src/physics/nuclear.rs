@@ -28,7 +28,7 @@
 use std::sync::OnceLock;
 
 use super::screening::{Pair, Plasma};
-use super::{Nuclear, NuclearRates, ScreeningExponents};
+use super::{Nuclear, NuclearRates, ScreeningExponents, network};
 use crate::composition::Composition;
 use crate::constants::M_U;
 
@@ -262,6 +262,10 @@ const MU_33: f64 = 3.016_029 * 3.016_029 / (2.0 * 3.016_029);
 const MU_34: f64 = 3.016_029 * A_HE4 / (3.016_029 + A_HE4);
 const MU_P14: f64 = A_H1 * A_N14 / (A_H1 + A_N14);
 const MU_C_ALPHA: f64 = 12.0 * A_HE4 / (12.0 + A_HE4);
+const MU_P12: f64 = A_H1 * 12.0 / (A_H1 + 12.0);
+const MU_P16: f64 = A_H1 * 15.994_915 / (A_H1 + 15.994_915);
+const MU_N_ALPHA: f64 = A_N14 * A_HE4 / (A_N14 + A_HE4);
+const MU_O_ALPHA: f64 = 15.994_915 * A_HE4 / (15.994_915 + A_HE4);
 
 /// Ceiling on any one channel's ε [erg g⁻¹ s⁻¹], applied to ln ε. Not a cap on
 /// the screening exponent (plan 9.7 removed that): a guard against overflow
@@ -284,6 +288,12 @@ struct Screens {
     cno: f64,
     triple_alpha: f64,
     c_alpha: f64,
+    /// ¹²C + p, ¹⁶O + p, ¹⁴N + α, ¹⁶O + α of the full network (plan P.6; 0
+    /// without tracked metals).
+    c12p: f64,
+    o16p: f64,
+    n_alpha: f64,
+    o_alpha: f64,
 }
 
 /// Below this temperature the triple-α rate is under 10⁻⁵⁰ erg g⁻¹ s⁻¹ at any
@@ -291,9 +301,9 @@ struct Screens {
 const T_MIN_TRIPLE_ALPHA: f64 = 3e7;
 
 /// The pairs: p + p, ³He + ³He, ³He + ⁴He, p + ¹⁴N, α + α and ⁸Be + α
-/// (static), ¹²C + α.
-fn pairs() -> &'static [Pair; 7] {
-    static PAIRS: OnceLock<[Pair; 7]> = OnceLock::new();
+/// (static), ¹²C + α, and for the full network p + ¹²C, p + ¹⁶O, ¹⁴N + α, ¹⁶O + α.
+fn pairs() -> &'static [Pair; 11] {
+    static PAIRS: OnceLock<[Pair; 11]> = OnceLock::new();
     PAIRS.get_or_init(|| {
         [
             Pair::new(1.0, 1.0, Some(MU_PP)),
@@ -303,13 +313,17 @@ fn pairs() -> &'static [Pair; 7] {
             Pair::new(2.0, 2.0, None),
             Pair::new(4.0, 2.0, None),
             Pair::new(2.0, 6.0, Some(MU_C_ALPHA)),
+            Pair::new(1.0, 6.0, Some(MU_P12)),
+            Pair::new(1.0, 8.0, Some(MU_P16)),
+            Pair::new(2.0, 7.0, Some(MU_N_ALPHA)),
+            Pair::new(2.0, 8.0, Some(MU_O_ALPHA)),
         ]
     })
 }
 
 /// Last states evaluated: the finite-difference Jacobian repeats (ρ, T)
 /// whenever it perturbs r or L.
-type ScreenKey = [u64; 8];
+type ScreenKey = [u64; 9];
 thread_local! {
     static SCREEN_MEMO: std::cell::RefCell<Vec<(ScreenKey, Screens)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -318,7 +332,8 @@ thread_local! {
 /// (hydrogen burning needs X > 0, ¹²C(α,γ) produced carbon, triple-α
 /// T ≥ 3 × 10⁷ K and Y > 0); the others are 0.
 fn screens(rho: f64, t: f64, eta: f64, c: &Composition) -> Screens {
-    let key = [rho, t, eta, c.x, c.y, c.z, c.x_c, c.x_o].map(f64::to_bits);
+    let tracked = c.tracked();
+    let key = [rho, t, eta, c.x, c.y, c.z, c.x_c, c.x_o, f64::from(tracked)].map(f64::to_bits);
     if let Some(s) = SCREEN_MEMO.with(|m| m.borrow().iter().find(|(k, _)| *k == key).map(|(_, s)| *s)) {
         return s;
     }
@@ -335,7 +350,11 @@ fn screens(rho: f64, t: f64, eta: f64, c: &Composition) -> Screens {
                 he34: h(hydrogen && helium, 2),
                 cno: h(hydrogen, 3),
                 triple_alpha: if hot { pl.h_pair(&p[4]) + pl.h_pair(&p[5]) } else { 0.0 },
-                c_alpha: h(helium && c.x_c > 0.0, 6),
+                c_alpha: h(helium && (c.x_c > 0.0 || tracked && hot), 6),
+                c12p: h(tracked && hydrogen, 7),
+                o16p: h(tracked && hydrogen, 8),
+                n_alpha: h(tracked && hot, 9),
+                o_alpha: h(tracked && hot, 10),
             }
         }
     };
@@ -362,7 +381,15 @@ impl Nuclear for AnalyticNuclear {
         let p = pairs();
         let pl = Plasma::new(rho, t, eta, c)?;
         let h = |i: usize| pl.h_pair(&p[i]);
-        let s = Screens { pp: h(0), he33: h(1), he34: h(2), cno: h(3), triple_alpha: h(4) + h(5), c_alpha: h(6) };
+        let s = Screens {
+            pp: h(0),
+            he33: h(1),
+            he34: h(2),
+            cno: h(3),
+            triple_alpha: h(4) + h(5),
+            c_alpha: h(6),
+            ..Default::default()
+        };
         // pp chain: the largest of p + p and the ³He reactions entering φ.
         Some(ScreeningExponents {
             pp: s.pp.max(s.he33).max(s.he34),
@@ -375,6 +402,9 @@ impl Nuclear for AnalyticNuclear {
     fn eps_eta(&self, rho: f64, t: f64, eta: f64, c: &Composition) -> NuclearRates {
         if !(t > 0.0 && rho > 0.0) {
             return NuclearRates::default();
+        }
+        if c.tracked() {
+            return self.network_rates(rho, t, eta, c);
         }
         let s = screens(rho, t, eta, c);
         let [l11, l33, l34, l114] = ln_sigma_v(t);
@@ -422,7 +452,59 @@ impl Nuclear for AnalyticNuclear {
             0.0
         };
 
-        NuclearRates { pp, cno, triple_alpha, c_alpha, pp_phi }
+        NuclearRates { pp, cno, triple_alpha, c_alpha, other_alpha: 0.0, pp_phi }
+    }
+
+    fn network_coefficients(&self, rho: f64, t: f64, eta: f64, c: &Composition) -> Option<network::Coefficients> {
+        if !(t >= network::T_MIN && rho > 0.0) {
+            return Some([0.0; network::NR]);
+        }
+        let s = screens(rho, t, eta, c);
+        let [l11, l33, l34, l114] = ln_sigma_v(t);
+        let bounded_rate = |v: f64| v.min(EPS_CEILING);
+        let hydrogen = c.x > 0.0;
+        // Below 3 × 10⁷ K no helium reaction runs (as for triple-α).
+        let hot = t >= T_MIN_TRIPLE_ALPHA && c.y > 0.0;
+        let h = |on: bool, f: &dyn Fn() -> f64| if on { bounded_rate(f()) } else { 0.0 };
+        let t8 = t * 1e-8;
+        let lambdas = network::Lambdas {
+            sigma_v: [
+                h(hydrogen, &|| (l11 + s.pp).exp()),
+                h(true, &|| (l33 + s.he33).exp()),
+                h(true, &|| (l34 + s.he34).exp()),
+                h(hydrogen, &|| (l114 + s.cno).exp()),
+            ],
+            na_sigma_v: [
+                h(hydrogen, &|| network::reaclib(&network::C12_PG, t) * s.c12p.exp()),
+                h(hydrogen, &|| network::reaclib(&network::O16_PG, t) * s.o16p.exp()),
+                h(hot, &|| self.f_c_alpha * c12_alpha_na_sigma_v(t) * s.c_alpha.exp()),
+                h(hot, &|| network::reaclib(&network::N14_AG, t) * s.n_alpha.exp()),
+                h(hot, &|| network::reaclib(&network::O16_AG, t) * s.o_alpha.exp()),
+            ],
+            eps_3a: h(hot, &|| (5.09e11 * rho * rho / t8.powi(3)).ln().exp() * (s.triple_alpha - 44.027 / t8).exp()),
+        };
+        Some(network::coefficients(rho, &lambdas))
+    }
+}
+
+impl AnalyticNuclear {
+    /// Energy rates of the full network at the tracked abundances (plan P.6).
+    fn network_rates(&self, rho: f64, t: f64, eta: f64, c: &Composition) -> NuclearRates {
+        let Some(k) = self.network_coefficients(rho, t, eta, c) else { return NuclearRates::default() };
+        let x = network::species(c);
+        let r = network::reactions(&k, &x);
+        let e: [f64; network::NR] = std::array::from_fn(|i| (r[i] * network::ENERGY[i]).min(EPS_CEILING));
+        // φ from the branching of the network: helium nuclei per pp I chain.
+        let (r33, r34) = (r[1], r[2]);
+        let f2 = if r33 + r34 > 0.0 { r34 / (r33 + r34) } else { 0.0 };
+        NuclearRates {
+            pp: e[0] + e[1] + e[2],
+            cno: e[3] + e[4] + e[5],
+            triple_alpha: e[6],
+            c_alpha: e[7],
+            other_alpha: e[8] + e[9],
+            pp_phi: 2.0 / (2.0 - f2),
+        }
     }
 }
 
@@ -563,7 +645,8 @@ mod tests {
         let r: Vec<f64> = ts.iter().map(|&t| c12_alpha_na_sigma_v(t)).collect();
         assert!(r.iter().all(|v| *v > 0.0 && v.is_finite()));
         assert!(r.windows(2).all(|w| w[1] > w[0]), "{r:?}");
-        let pure_he = Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0, x_he3: 0.0 };
+        let pure_he =
+            Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0, x_he3: 0.0, net: [0.0; 5] };
         assert_eq!(AnalyticNuclear::default().eps(1e4, 2e8, &pure_he).c_alpha, 0.0);
         let c = Composition { x_c: 0.4, y: 0.58, ..pure_he };
         let (rho, t) = (1e4, 2e8);

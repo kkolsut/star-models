@@ -46,7 +46,7 @@ use super::mesh::{make_mesh, outer_integral, remap, remap_fixed_mass};
 use super::model::{ConvectiveZone, Phase, Profile, RunTotals, StarModel, StarParams};
 use super::remesh::{RemeshOptions, refine_mesh, remap_composition, remap_conservative};
 use super::solve::{SolveControl, SolveError, solve_structure_rotating};
-use crate::composition::Composition;
+use crate::composition::{Composition, N_VALUES};
 use crate::constants::{G, L_SUN, YEAR};
 use crate::physics::Physics;
 use crate::physics::mass_loss::Wind;
@@ -142,6 +142,12 @@ pub struct EvolutionOptions {
     /// pp chain with ³He out of equilibrium (plan P.6): the run starts with
     /// X(³He) = [`HE3_INITIAL`] wherever there is hydrogen. Off by default.
     pub he3_network: bool,
+    /// The full reaction network (plan P.6, [`crate::physics::network`]): ³He,
+    /// the CNO cycle out of equilibrium, ¹⁴N → ²²Ne and ¹⁶O(α,γ)²⁰Ne. Implies
+    /// `he3_network`. The run starts with the C, N, O of Z₀ burnt to CN
+    /// equilibrium where that takes less than the Kelvin–Helmholtz time
+    /// ([`start_network`]). Off by default.
+    pub full_network: bool,
 }
 
 /// Initial ³He mass fraction of network runs (plan P.6): protosolar ³He plus
@@ -150,6 +156,58 @@ pub struct EvolutionOptions {
 /// **[check source]**). The core reaches its equilibrium value within a few
 /// Myr whatever the start.
 pub const HE3_INITIAL: f64 = 7.6e-5;
+
+/// Set the initial metals of a run with the full network (plan P.6) on a
+/// model that does not carry them yet.
+///
+/// Unburnt gas has the GN93 shares of C, N, O (scaled to f_CNO Z₀) and Ne. On
+/// its way to the ZAMS a star burns ¹²C to ¹⁴N where that is fast; a ZAMS model
+/// started with unburnt ¹²C in its centre would release this energy in the
+/// first steps. So each point with hydrogen (each convective zone as a unit)
+/// converts ¹²C into ¹⁴N, nucleus by nucleus, by the factor
+/// exp(−t_KH/τ(¹²C)); the hydrogen this takes (up to 6×10⁻⁴ in X) is
+/// neglected. A model past the main sequence (X = 0 somewhere) gets the CN
+/// (O unchanged) of its helium layers as ¹⁴N; carbon and oxygen made by helium
+/// burning are added.
+pub fn start_network(model: &mut StarModel, physics: &Physics) {
+    use crate::physics::network;
+    let p = &model.profile;
+    if p.net.iter().any(|v| v.iter().any(|x| *x > 0.0)) {
+        return;
+    }
+    let n = p.len();
+    let f_cno = model.params.f_cno;
+    let t_kh = kelvin_helmholtz_yr(model) * YEAR;
+    let start: Vec<[f64; 5]> = (0..n).map(|k| network::initial_metals(p.z[k], f_cno)).collect();
+    // ¹²C destruction rate per ¹²C nucleus [s⁻¹].
+    let mut rate: Vec<f64> = (0..n)
+        .map(|k| {
+            let c = Composition { net: start[k], ..p.composition_at(k, f_cno) };
+            let l = physics.nuclear.network_coefficients(p.rho[k], p.t[k], p.eta[k], &c);
+            l.map_or(0.0, |l| l[3] * p.x[k] * 12.0 * crate::constants::M_U)
+        })
+        .collect();
+    let dm = point_masses(&p.m);
+    for (a, b) in mixed_runs(model) {
+        let mass: f64 = dm[a..=b].iter().sum::<f64>().max(f64::MIN_POSITIVE);
+        let avg = (a..=b).map(|k| rate[k] * dm[k]).sum::<f64>() / mass;
+        rate[a..=b].iter_mut().for_each(|v| *v = avg);
+    }
+    let net = (0..n)
+        .map(|k| {
+            let mut m = start[k];
+            let left = if p.x[k] > 0.0 { (-rate[k] * t_kh).exp() } else { 0.0 };
+            let burnt = m[0] * (1.0 - left);
+            m[0] -= burnt;
+            m[1] += burnt * 14.003_074 / 12.0;
+            let (c, o) = p.c_o_at(k);
+            m[0] += c;
+            m[2] += o;
+            m
+        })
+        .collect();
+    model.profile.net = net;
+}
 
 /// Set the initial ³He of a network run on a model's profile.
 fn start_he3(model: &mut StarModel, on: bool) {
@@ -179,6 +237,7 @@ impl EvolutionOptions {
             helium_flash: FlashTreatment::Follow,
             predictive_mixing: true,
             he3_network: true,
+            full_network: true,
             max_steps: 20000,
             ..Self::default()
         }
@@ -208,6 +267,7 @@ impl Default for EvolutionOptions {
             predictive_mixing: false,
             mlt_plus_plus: false,
             he3_network: false,
+            full_network: false,
         }
     }
 }
@@ -296,7 +356,7 @@ impl Evolution {
     pub fn new(mut zams: StarModel, opts: EvolutionOptions) -> Self {
         zams.globals.age_yr = 0.0;
         zams.globals.phase = Phase::Zams;
-        start_he3(&mut zams, opts.he3_network);
+        start_he3(&mut zams, opts.he3_network || opts.full_network);
         let r_zams = zams.globals.radius;
         zams.globals.run = Some(RunTotals::start(&zams.globals));
         zams.globals.mdot_msun_yr = wind_mdot(&opts.wind, &zams);
@@ -324,7 +384,7 @@ impl Evolution {
     pub fn pre_main_sequence(mut start: StarModel, opts: EvolutionOptions) -> Self {
         start.globals.age_yr = 0.0;
         start.globals.phase = Phase::PreMainSequence;
-        start_he3(&mut start, opts.he3_network);
+        start_he3(&mut start, opts.he3_network || opts.full_network);
         start.globals.run = Some(RunTotals::start(&start.globals));
         start.globals.mdot_msun_yr = wind_mdot(&opts.wind, &start);
         start_modes(&mut start, &opts);
@@ -354,7 +414,7 @@ impl Evolution {
         if model.globals.run.is_none() {
             model.globals.run = Some(RunTotals::start(&model.globals));
         }
-        start_he3(&mut model, opts.he3_network);
+        start_he3(&mut model, opts.he3_network || opts.full_network);
         model.globals.mdot_msun_yr = wind_mdot(&opts.wind, &model);
         let pre_ms = model.globals.phase == Phase::PreMainSequence;
         let pulsing = model.globals.phase == Phase::ThermallyPulsingAgb;
@@ -503,6 +563,10 @@ impl Evolution {
             self.finished = Some(r.clone());
             return Ok(EvolutionStep::Finished(r));
         }
+        if self.opts.full_network {
+            // Here and not in the constructors, which have no physics.
+            start_network(&mut self.model, physics);
+        }
         self.model.mix_core_end = if self.opts.predictive_mixing && !self.model.params.mixing.diffusive() {
             predictive_core_end(&self.model, physics)
         } else {
@@ -555,7 +619,7 @@ impl Evolution {
             // The wind: explicit, with the rate of the previous model; never
             // below the lower mass limit of the model.
             let mass_new = (mass_old + mdot * dt).max(StarParams::MASS_RANGE.0.min(mass_old));
-            let comps_burnt = advance_composition(old, dt * YEAR);
+            let (comps_burnt, network_fuel) = advance_composition(old, physics, dt * YEAR);
             let mut j = advance_rotation(old, dt * YEAR);
             let (mut comps, mut prev) = if mass_new != mass_old {
                 if !j.is_empty() {
@@ -629,8 +693,15 @@ impl Evolution {
                     if let Some((mb, rb, age_b)) = &self.before {
                         m.globals.accel_ratio = acceleration_ratio(mb, rb, *age_b, old, &m);
                     }
-                    m.globals.run =
-                        Some(accumulate_run(old, &m, &comps_burnt, physics, dt * YEAR, self.opts.eps_grav_energy));
+                    m.globals.run = Some(accumulate_run(
+                        old,
+                        &m,
+                        &comps_burnt,
+                        network_fuel,
+                        physics,
+                        dt * YEAR,
+                        self.opts.eps_grav_energy,
+                    ));
                     m.globals.mdot_msun_yr = wind_mdot(&self.opts.wind, &m);
                     if self.opts.pulsation {
                         m.pulsation = pulsation::fundamental_mode(&m, old.pulsation.as_ref()).ok();
@@ -671,9 +742,12 @@ fn at_fixed_mass(
     dt_s: f64,
     f_cno: f64,
 ) -> (Vec<Composition>, PrevStep) {
-    let v: Vec<f64> = comps.iter().flat_map(|c| [c.x, c.y, c.z, c.x_c, c.x_o, c.x_he3]).collect();
-    let v = remap_fixed_mass(q, &v, 6, mass_old, mass_new);
-    let comps = v.chunks(6).map(|c| with_he3(normalised(c[0], c[1], c[2], c[3], c[4], f_cno), c[5])).collect();
+    let v: Vec<f64> = comps.iter().flat_map(|c| c.values()).collect();
+    let v = remap_fixed_mass(q, &v, N_VALUES, mass_old, mass_new);
+    let comps = v
+        .chunks(N_VALUES)
+        .map(|c| carried([c[0], c[1], c[2], c[3], c[4], c[5]], [c[6], c[7], c[8], c[9], c[10]], f_cno))
+        .collect();
     let pt: Vec<f64> = ln_p.iter().zip(ln_t).flat_map(|(p, t)| [*p, *t]).collect();
     let pt = remap_fixed_mass(q, &pt, 2, mass_old, mass_new);
     let prev =
@@ -718,10 +792,10 @@ pub fn nuclear_fraction(model: &StarModel) -> f64 {
     (g.e_nuc - g.e_nu) / (g.luminosity * L_SUN)
 }
 
-/// Helium-burning luminosity (triple-α + ¹²C(α,γ)) of a model [L☉].
+/// Helium-burning luminosity (triple-α and the α captures) of a model [L☉].
 pub fn helium_luminosity_lsun(model: &StarModel) -> f64 {
     let g = &model.globals;
-    g.e_nuc * (g.frac_3a + g.frac_ca) / L_SUN
+    g.e_nuc * (g.frac_3a + g.frac_ca + g.frac_aa) / L_SUN
 }
 
 /// Human-readable age.
@@ -831,11 +905,14 @@ pub fn q_h_eff(model: &StarModel) -> f64 {
 }
 
 /// Totals of the run after the step from `old` to `new` (time step `dt_s`,
-/// composition `comps` after the composition step, on the old model's mesh).
+/// composition `comps` after the composition step, on the old model's mesh;
+/// `network_fuel`: the energy of the reactions counted by the full network).
+#[allow(clippy::too_many_arguments)]
 fn accumulate_run(
     old: &StarModel,
     new: &StarModel,
     comps: &[Composition],
+    network_fuel: Option<[f64; 3]>,
     physics: &Physics,
     dt_s: f64,
     energy_form: bool,
@@ -865,17 +942,23 @@ fn accumulate_run(
         run.wind_energy += outer_integral(&p.m, &e, new.mass_g());
     }
     // Hydrogen burnt: the loss of ∫X dm less what the wind carried off.
-    run.fuel += (hydrogen_mass(old) - hydrogen_mass(new) - wind_hydrogen) * q_h_eff(old);
-    // Helium burning, per channel (plan 9.5): oxygen made is (4/3) × carbon
-    // burnt by ¹²C(α,γ); carbon made by triple-α is the gain of ∫X_C dm plus
-    // the carbon turned into oxygen. The wind carries the surface values.
-    let (c_s, o_s) = p.c_o_at(n - 1);
-    let [c_old, o_old] = carbon_oxygen_mass(old);
-    let [c_new, o_new] = carbon_oxygen_mass(new);
-    let oxygen_made = o_new - o_old + o_s * lost;
-    let carbon_made = c_new - c_old + c_s * lost + 0.75 * oxygen_made;
-    run.fuel_3a += carbon_made * Q_HE;
-    run.fuel_ca += 0.75 * oxygen_made * Q_C_ALPHA;
+    if let Some([h, a3, other]) = network_fuel {
+        run.fuel += h;
+        run.fuel_3a += a3;
+        run.fuel_ca += other;
+    } else {
+        run.fuel += (hydrogen_mass(old) - hydrogen_mass(new) - wind_hydrogen) * q_h_eff(old);
+        // Helium burning, per channel (plan 9.5): oxygen made is (4/3) × carbon
+        // burnt by ¹²C(α,γ); carbon made by triple-α is the gain of ∫X_C dm plus
+        // the carbon turned into oxygen. The wind carries the surface values.
+        let (c_s, o_s) = p.c_o_at(n - 1);
+        let [c_old, o_old] = carbon_oxygen_mass(old);
+        let [c_new, o_new] = carbon_oxygen_mass(new);
+        let oxygen_made = o_new - o_old + o_s * lost;
+        let carbon_made = c_new - c_old + c_s * lost + 0.75 * oxygen_made;
+        run.fuel_3a += carbon_made * Q_HE;
+        run.fuel_ca += 0.75 * oxygen_made * Q_C_ALPHA;
+    }
     let g = &new.globals;
     run.nuc_dt_h += g.e_nuc * (g.frac_pp + g.frac_cno) * dt_s;
     // The helium channels integrate the rates the composition step used (those
@@ -883,7 +966,7 @@ fn accumulate_run(
     // the rates of the new model would leave a lag of several per cent.
     let g_old = &old.globals;
     run.nuc_dt_3a += g_old.e_nuc * g_old.frac_3a * dt_s;
-    run.nuc_dt_ca += g_old.e_nuc * g_old.frac_ca * dt_s;
+    run.nuc_dt_ca += g_old.e_nuc * (g_old.frac_ca + g_old.frac_aa) * dt_s;
     // Composition term of ε_grav, −(∂h/∂X_i)_{P,T} dX_i/dt, evaluated at the
     // previous (P, T): Σ Δm [h(P, T, X_new) − h(P, T, X_old)], h = u + P/ρ.
     // The energy form of ε_grav (plan P.5) contains it: nothing to add.
@@ -985,10 +1068,10 @@ pub fn predictive_core_end(model: &StarModel, physics: &Physics) -> Option<usize
     let dm = point_masses(&p.m);
     let comp_k = |k: usize| p.composition_at(k, model.params.f_cno);
     let mut mass: f64 = dm[..=b].iter().sum();
-    let mut acc = [0.0; 5];
+    let mut acc = [0.0; N_VALUES];
     for (k, &dmk) in dm.iter().enumerate().take(b + 1) {
         let c = comp_k(k);
-        for (a, v) in acc.iter_mut().zip([c.x, c.y, c.z, c.x_c, c.x_o]) {
+        for (a, v) in acc.iter_mut().zip(c.values()) {
             *a += dmk * v;
         }
     }
@@ -998,18 +1081,11 @@ pub fn predictive_core_end(model: &StarModel, physics: &Physics) -> Option<usize
         let k = b + 1;
         let c = comp_k(k);
         let mut trial = acc;
-        for (a, v) in trial.iter_mut().zip([c.x, c.y, c.z, c.x_c, c.x_o]) {
+        for (a, v) in trial.iter_mut().zip(c.values()) {
             *a += dm[k] * v;
         }
         let m_tot = mass + dm[k];
-        let mixed = normalised(
-            trial[0] / m_tot,
-            trial[1] / m_tot,
-            trial[2] / m_tot,
-            trial[3] / m_tot,
-            trial[4] / m_tot,
-            model.params.f_cno,
-        );
+        let mixed = Composition::from_values(trial.map(|v| v / m_tot), model.params.f_cno);
         let eos = physics.eos.eval(p.p[k], p.t[k], &mixed);
         let kappa = physics.opacity.kappa(eos.rho, p.t[k], &mixed);
         let nabla_rad = 3.0 * kappa * p.l[k] * p.p[k] / (4.0 * PI4 * A_RAD * C_LIGHT * G_N * p.m[k] * p.t[k].powi(4));
@@ -1058,14 +1134,71 @@ pub(crate) fn mixed_runs(model: &StarModel) -> Vec<(usize, usize)> {
 /// if any option of [`super::model::MixingParams`] is on, the diffusion step of
 /// [`super::mixing`]. A mixed zone burns as one unit at its mass-averaged rate,
 /// and no point burns more than it contains.
-pub fn advance_composition(model: &StarModel, dt_s: f64) -> Vec<Composition> {
-    if model.params.mixing.diffusive() {
+///
+/// With the full network (plan P.6) the second value is the energy released
+/// by the reactions it counted over the star [erg]: hydrogen burning,
+/// triple-α, α captures.
+pub fn advance_composition(model: &StarModel, physics: &Physics, dt_s: f64) -> (Vec<Composition>, Option<[f64; 3]>) {
+    let mixed = if model.params.mixing.diffusive() {
         let c = super::mixing::coefficients(&model.profile, &model.zones, &model.params);
-        let mixed = super::mixing::diffuse(&model.profile, &model.params, &c.d, dt_s);
-        burn(model, mixed, dt_s)
+        super::mixing::diffuse(&model.profile, &model.params, &c.d, dt_s)
     } else {
-        burn(model, instant_mixing(model), dt_s)
+        instant_mixing(model)
+    };
+    if mixed.iter().any(Composition::tracked) {
+        let (comps, fuel) = burn_network(model, physics, mixed, dt_s);
+        (comps, Some(fuel))
+    } else {
+        (burn(model, mixed, dt_s), None)
     }
+}
+
+/// Burn the mixed composition with the full network (plan P.6) at the
+/// previous model's ρ, T: a mixed zone as one unit, with uniform composition and
+/// the mass average of its rate coefficients, every other point on its own.
+fn burn_network(
+    model: &StarModel,
+    physics: &Physics,
+    mut comps: Vec<Composition>,
+    dt_s: f64,
+) -> (Vec<Composition>, [f64; 3]) {
+    use crate::physics::network::{self, ENERGY, NR};
+    let p = &model.profile;
+    let n = p.len();
+    let f_cno = model.params.f_cno;
+    let dm = point_masses(&p.m);
+    let coefficients = |k: usize, c: &Composition| {
+        physics.nuclear.network_coefficients(p.rho[k], p.t[k], p.eta[k], c).unwrap_or([0.0; NR])
+    };
+    let mut fuel = [0.0; 3];
+    let mut zones = mixed_runs(model).into_iter().peekable();
+    let mut k = 0;
+    while k < n {
+        let end = match zones.next_if(|z| z.0 <= k) {
+            Some((_, b)) => b,
+            None => k,
+        };
+        let mass: f64 = dm[k..=end].iter().sum::<f64>();
+        if end > k {
+            homogenise(&mut comps[k..=end], &dm[k..=end], f_cno);
+        }
+        let c = comps[k];
+        let mut mean = [0.0; NR];
+        for i in k..=end {
+            for (m, v) in mean.iter_mut().zip(coefficients(i, &c)) {
+                *m += v * dm[i] / mass.max(f64::MIN_POSITIVE);
+            }
+        }
+        let (x, counts) = network::integrate(&mean, network::species(&c), dt_s);
+        let e = |r: std::ops::Range<usize>| r.map(|r| counts[r] * ENERGY[r]).sum::<f64>() * mass;
+        fuel[0] += e(0..6);
+        fuel[1] += e(6..7);
+        fuel[2] += e(7..NR);
+        let burnt = carried([x[0], x[1] + x[2], c.z, 0.0, 0.0, x[1]], [x[3], x[4], x[5], x[6], x[7]], f_cno);
+        comps[k..=end].iter_mut().for_each(|v| *v = burnt);
+        k = end + 1;
+    }
+    (comps, fuel)
 }
 
 /// The composition of every point of `model`, as stored in its profile.
@@ -1075,21 +1208,23 @@ pub fn model_compositions(model: &StarModel) -> Vec<Composition> {
 
 /// Every mixed zone of `model` mixed to its mass average (no burning).
 pub fn instant_mixing(model: &StarModel) -> Vec<Composition> {
-    let p = &model.profile;
-    let n = p.len();
-    let (mut x, mut y, mut z) = (p.x.clone(), p.y.clone(), p.z.clone());
-    let (mut xc, mut xo): (Vec<f64>, Vec<f64>) = (0..n).map(|k| p.c_o_at(k)).unzip();
-    let mut x3: Vec<f64> = (0..n).map(|k| p.x_he3.get(k).copied().unwrap_or(0.0)).collect();
-    let dm = point_masses(&p.m);
-    for (a, b) in mixed_runs(model) {
-        let mass: f64 = dm[a..=b].iter().sum::<f64>().max(f64::MIN_POSITIVE);
-        for v in [&mut x, &mut y, &mut z, &mut xc, &mut xo, &mut x3] {
-            let avg = (a..=b).map(|k| v[k] * dm[k]).sum::<f64>() / mass;
-            v[a..=b].iter_mut().for_each(|e| *e = avg);
-        }
-    }
     let f_cno = model.params.f_cno;
-    (0..n).map(|k| with_he3(normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno), x3[k])).collect()
+    let dm = point_masses(&model.profile.m);
+    let mut comps = model_compositions(model);
+    for (a, b) in mixed_runs(model) {
+        homogenise(&mut comps[a..=b], &dm[a..=b], f_cno);
+    }
+    // Normalise every point, mixed or not.
+    comps.iter().map(|c| renormalised(c, f_cno)).collect()
+}
+
+/// Replace the compositions of a zone by their mass average (weights `dm`).
+fn homogenise(zone: &mut [Composition], dm: &[f64], f_cno: f64) {
+    let mass: f64 = dm.iter().sum::<f64>().max(f64::MIN_POSITIVE);
+    let values: Vec<[f64; N_VALUES]> = zone.iter().map(Composition::values).collect();
+    let avg = std::array::from_fn(|i| values.iter().zip(dm).map(|(v, d)| v[i] * d).sum::<f64>() / mass);
+    let mean = Composition::from_values(avg, f_cno);
+    zone.iter_mut().for_each(|c| *c = mean);
 }
 
 /// Specific angular momentum after the mixing step of Δt [s] (plan 5.2):
@@ -1186,11 +1321,33 @@ pub(crate) fn with_he3(c: Composition, x3: f64) -> Composition {
     Composition { x_he3: x3.clamp(0.0, c.y), ..c }
 }
 
+/// Composition from the carried quantities X, Y, Z₀, X_C, X_O, X(³He) and the
+/// tracked metals after a mixing, burning or remapping step: non-negative and
+/// scaled to Σ X = 1. With tracked metals X_C and X_O follow from them and from
+/// 1 − X − Y − Z₀ ([`Composition::from_values`]), whatever is passed.
+pub(crate) fn carried(v: [f64; 6], net: [f64; 5], f_cno: f64) -> Composition {
+    let [x, y, z, x_c, x_o, x3] = v;
+    if net.iter().all(|n| *n <= 0.0) {
+        return with_he3(normalised(x, y, z, x_c, x_o, f_cno), x3);
+    }
+    let v = [x, y, z].map(|v| v.max(0.0));
+    let s = v.iter().sum::<f64>().max(1.0);
+    let [x, y, z] = v.map(|v| v / s);
+    let net = net.map(|n| n.max(0.0));
+    let c = Composition::from_values([x, y, z, 0.0, 0.0, x3, net[0], net[1], net[2], net[3], net[4]], f_cno);
+    with_he3(c, x3)
+}
+
+/// `c` normalised as after a composition step.
+fn renormalised(c: &Composition, f_cno: f64) -> Composition {
+    carried([c.x, c.y, c.z, c.x_c, c.x_o, c.x_he3], c.net, f_cno)
+}
+
 pub(crate) fn normalised(x: f64, y: f64, z: f64, x_c: f64, x_o: f64, f_cno: f64) -> Composition {
     let v = [x, y, z, x_c, x_o].map(|v| v.max(0.0));
     let s: f64 = v.iter().sum();
     let [x, y, z, x_c, x_o] = v.map(|v| v / s);
-    Composition { x, y, z, x_cno: Composition::cno_catalysts(f_cno, z, x_c), x_c, x_o, x_he3: 0.0 }
+    Composition { x, y, z, x_cno: Composition::cno_catalysts(f_cno, z, x_c), x_c, x_o, x_he3: 0.0, net: [0.0; 5] }
 }
 
 /// Largest change of ln r, ln P, ln T over the star, and of ln L at the
@@ -1460,13 +1617,13 @@ mod tests {
         assert_eq!(a, 0);
         let h = burning_rates(&m).h;
         let dt = 0.5 * m.profile.x[0] / h[0];
-        let comps = advance_composition(&m, dt);
+        let (comps, _) = advance_composition(&m, &Physics::analytic(), dt);
         for k in a..=b {
             assert!((comps[k].x - comps[0].x).abs() < 1e-15);
         }
         assert!((comps[0].x - (m.profile.x[0] - h[0] * dt)).abs() < 1e-12);
         // A step that would burn more than the zone holds empties it, uniformly.
-        let comps = advance_composition(&m, 3.0 * dt);
+        let (comps, _) = advance_composition(&m, &Physics::analytic(), 3.0 * dt);
         assert!((a..=b).all(|k| comps[k].x == 0.0));
     }
 }

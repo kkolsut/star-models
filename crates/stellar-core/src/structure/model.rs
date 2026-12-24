@@ -271,6 +271,9 @@ pub struct Profile {
     /// ¹²C(α,γ)¹⁶O [erg g⁻¹ s⁻¹] (plan 9.5); empty in older saved models.
     #[serde(default)]
     pub eps_ca: Vec<f64>,
+    /// ¹⁴N(α,γ)…²²Ne and ¹⁶O(α,γ)²⁰Ne of the full network [erg g⁻¹ s⁻¹] (plan P.6).
+    #[serde(default)]
+    pub eps_aa: Vec<f64>,
     pub eps: Vec<f64>,
     /// Thermal-neutrino loss ε_ν [erg g⁻¹ s⁻¹] (plan 9.6); empty in older saved
     /// models (read as 0).
@@ -303,6 +306,10 @@ pub struct Profile {
     /// 0 where ³He is in equilibrium.
     #[serde(default)]
     pub x_he3: Vec<f64>,
+    /// ¹²C, ¹⁴N, ¹⁶O, ²⁰Ne, ²²Ne tracked by the full network (plan P.6); empty or
+    /// 0 without it.
+    #[serde(default)]
+    pub net: Vec<[f64; 5]>,
     /// pp branching factor φ (helium nuclei per pp I chain, 1 to 2); empty in
     /// models saved before it existed (read as 1).
     #[serde(default)]
@@ -413,6 +420,16 @@ impl Profile {
         (self.x_c.get(k).copied().unwrap_or(0.0), self.x_o.get(k).copied().unwrap_or(0.0))
     }
 
+    /// Tracked ¹²C, ¹⁴N, ¹⁶O, ²⁰Ne, ²²Ne at point `k` (0 without the full network).
+    pub fn net_at(&self, k: usize) -> [f64; 5] {
+        self.net.get(k).copied().unwrap_or([0.0; 5])
+    }
+
+    /// ¹⁴N(α,γ) and ¹⁶O(α,γ) at point `k` (0 if not stored).
+    pub fn eps_aa_at(&self, k: usize) -> f64 {
+        self.eps_aa.get(k).copied().unwrap_or(0.0)
+    }
+
     /// Thermal-neutrino loss at point `k` (0 if not stored).
     pub fn eps_nu_at(&self, k: usize) -> f64 {
         self.eps_nu.get(k).copied().unwrap_or(0.0)
@@ -434,6 +451,7 @@ impl Profile {
             x_c,
             x_o,
             x_he3: self.x_he3.get(k).copied().unwrap_or(0.0),
+            net: self.net_at(k),
         }
     }
 }
@@ -627,7 +645,8 @@ pub struct Globals {
     pub x_c: f64,
     #[serde(default)]
     pub y_c: f64,
-    /// Central carbon and oxygen made by helium burning (plan 9.5).
+    /// Central carbon and oxygen made by helium burning (plan 9.5); with the
+    /// full network (plan P.6) the total ¹²C and ¹⁶O.
     #[serde(default)]
     pub c_c: f64,
     #[serde(default)]
@@ -639,7 +658,7 @@ pub struct Globals {
     /// C/O core; plan P.8), 0 before the end of core helium burning.
     #[serde(default)]
     pub co_core_q: f64,
-    /// Helium-burning luminosity ∫(ε_3α + ε_Cα) dm [L☉] (plan P.8).
+    /// Helium-burning luminosity ∫(ε_3α + ε_Cα + other α captures) dm [L☉] (plan P.8).
     #[serde(default)]
     pub l_he_lsun: f64,
     /// Hydrogen-burning luminosity ∫(ε_pp + ε_CNO) dm [L☉] (plan P.8).
@@ -734,6 +753,9 @@ pub struct Globals {
     pub frac_3a: f64,
     #[serde(default)]
     pub frac_ca: f64,
+    /// ¹⁴N(α,γ) and ¹⁶O(α,γ) of the full network (plan P.6).
+    #[serde(default)]
+    pub frac_aa: f64,
     /// Virial check: (∫3P/ρ dm + ∫⅔Ω²r² dm) / ∫G m/r dm (should be ≈ 1; the
     /// rotational term is zero without rotation).
     pub virial_ratio: f64,
@@ -923,6 +945,7 @@ pub(crate) fn build_model(
         pr.eps_cno.push(s.nuc.cno);
         pr.eps_3a.push(s.nuc.triple_alpha);
         pr.eps_ca.push(s.nuc.c_alpha);
+        pr.eps_aa.push(s.nuc.other_alpha);
         pr.eps.push(s.eps());
         pr.eps_nu.push(s.eps_nu());
         pr.eps_grav.push(problem.eps_grav_at(k, &y[k * NVAR..(k + 1) * NVAR]));
@@ -942,6 +965,7 @@ pub(crate) fn build_model(
         pr.x_c.push(c.x_c);
         pr.x_o.push(c.x_o);
         pr.x_he3.push(c.x_he3);
+        pr.net.push(c.net);
         pr.pp_phi.push(s.nuc.pp_phi);
         u.push(s.eos.u);
         pr.cs.push(seismic::sound_speed(s.eos.gamma1, s.p, s.rho()));
@@ -1028,7 +1052,8 @@ pub(crate) fn build_model(
     let e_cno = trap(&|k| pr.eps_cno[k]);
     let e_3a = trap(&|k| pr.eps_3a[k]);
     let e_ca = trap(&|k| pr.eps_ca[k]);
-    let e_tot = (e_pp + e_cno + e_3a + e_ca).max(f64::MIN_POSITIVE);
+    let e_aa = trap(&|k| pr.eps_aa[k]);
+    let e_tot = (e_pp + e_cno + e_3a + e_ca + e_aa).max(f64::MIN_POSITIVE);
     // Energy generated, with the solver's own midpoint rule: this verifies
     // that the converged solution conserves energy globally. (A point-based
     // quadrature would mostly measure how well thin burning shells are sampled.)
@@ -1072,11 +1097,12 @@ pub(crate) fn build_model(
         phase: Phase::Zams,
         x_c: pr.x[0],
         y_c: pr.y[0],
-        c_c: pr.x_c[0],
-        o_c: pr.x_o[0],
+        // With the full network all ¹²C and ¹⁶O, without it what burning made.
+        c_c: if problem.comp[0].tracked() { pr.net[0][0] } else { pr.x_c[0] },
+        o_c: if problem.comp[0].tracked() { pr.net[0][2] } else { pr.x_o[0] },
         he_core_q,
         co_core_q,
-        l_he_lsun: (e_3a + e_ca) / L_SUN,
+        l_he_lsun: (e_3a + e_ca + e_aa) / L_SUN,
         l_h_lsun: (e_pp + e_cno) / L_SUN,
         accel_ratio: 0.0,
         mean_density,
@@ -1113,6 +1139,7 @@ pub(crate) fn build_model(
         frac_cno: e_cno / e_tot,
         frac_3a: e_3a / e_tot,
         frac_ca: e_ca / e_tot,
+        frac_aa: e_aa / e_tot,
         virial_ratio: (thermal + rot2) / grav,
         energy_ratio: (e_nuc_mid - e_nu_mid + e_grav + pr.l[0]) / lum,
         newton_iterations,

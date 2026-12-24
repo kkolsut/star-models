@@ -14,6 +14,7 @@ pub mod fermi_dirac_table;
 pub mod interp;
 pub mod mass_loss;
 pub mod mltpp;
+pub mod network;
 pub mod neutrino;
 pub mod nuclear;
 pub mod opacity;
@@ -166,6 +167,8 @@ pub struct NuclearRates {
     pub triple_alpha: f64,
     /// ¹²C(α,γ)¹⁶O on the carbon made by helium burning (plan 9.5).
     pub c_alpha: f64,
+    /// ¹⁴N(α,γ)…²²Ne and ¹⁶O(α,γ)²⁰Ne of the full network (plan P.6); 0 without it.
+    pub other_alpha: f64,
     /// pp branching: helium nuclei made per pp I chain, φ ∈ [1, 2] (1 = pp I only).
     /// Hydrogen consumption follows from it (see [`nuclear::q_pp_eff`]).
     pub pp_phi: f64,
@@ -173,18 +176,18 @@ pub struct NuclearRates {
 
 impl Default for NuclearRates {
     fn default() -> Self {
-        Self { pp: 0.0, cno: 0.0, triple_alpha: 0.0, c_alpha: 0.0, pp_phi: 1.0 }
+        Self { pp: 0.0, cno: 0.0, triple_alpha: 0.0, c_alpha: 0.0, other_alpha: 0.0, pp_phi: 1.0 }
     }
 }
 
 impl NuclearRates {
     pub fn total(&self) -> f64 {
-        self.pp + self.cno + self.triple_alpha + self.c_alpha
+        self.pp + self.cno + self.triple_alpha + self.c_alpha + self.other_alpha
     }
 
-    /// Helium burning: triple-α plus ¹²C(α,γ)¹⁶O.
+    /// Helium burning: triple-α and the α captures.
     pub fn helium(&self) -> f64 {
-        self.triple_alpha + self.c_alpha
+        self.triple_alpha + self.c_alpha + self.other_alpha
     }
 }
 
@@ -219,6 +222,11 @@ pub trait Nuclear: Send + Sync {
     /// [`Nuclear::screening_eta`] with classical electrons.
     fn screening(&self, rho: f64, t: f64, comp: &Composition) -> Option<ScreeningExponents> {
         self.screening_eta(rho, t, f64::NAN, comp)
+    }
+    /// Rate coefficients of the full network (plan P.6, [`network`]) at a state;
+    /// `None` if the implementation has no network.
+    fn network_coefficients(&self, _rho: f64, _t: f64, _eta: f64, _c: &Composition) -> Option<network::Coefficients> {
+        None
     }
     /// Value at which the implementation caps a screening exponent, if any.
     fn screening_cap(&self) -> Option<f64> {

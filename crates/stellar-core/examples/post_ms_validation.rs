@@ -12,7 +12,11 @@
 //! followed); the other stops follow it. Composition X = 0.70, Z = 0.02,
 //! α_MLT = 2.02 (the validation set of plan 7.9). Options:
 //!
-//! * `coulomb`: EOS with the Coulomb corrections (plan P.2);
+//! * `nocoulomb`: EOS without the Coulomb corrections (plan P.2);
+//! * `eqnet`, `he3net`: pp and CNO in equilibrium, or only ³He out of it,
+//!   instead of the full network (plan P.6);
+//! * `fca=<f>`: multiplier of the ¹²C(α,γ) rate (1: CF88);
+//! * `keep=<dir>`: store a checkpoint at the start of every phase there;
 //! * `grey`: integrated grey atmosphere instead of Krishna Swamy (plan P.7);
 //! * `wind`: the evolved-star wind (plans P.12, P.16);
 //! * `mltpp`: MLT++ (plan P.17);
@@ -25,8 +29,8 @@
 use std::io::Write;
 use std::time::Instant;
 
-use stellar_core::physics::eos::FermiDiracEos;
 use stellar_core::physics::mass_loss::{REIMERS_ETA_DEFAULT, Wind};
+use stellar_core::physics::nuclear::AnalyticNuclear;
 use stellar_core::physics::options::{AtmosphereChoice, PhysicsOptions};
 use stellar_core::structure::evolve::FlashTreatment;
 use stellar_core::{
@@ -61,7 +65,7 @@ fn main() {
     let mass: f64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1.0);
     let n_points: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(400);
     let stop_key = args.get(3).map(String::as_str).unwrap_or("tip");
-    let coulomb = args.iter().any(|a| a == "coulomb");
+    let nocoulomb = args.iter().any(|a| a == "nocoulomb");
     let grey = args.iter().any(|a| a == "grey");
     let wind = args.iter().any(|a| a == "wind");
     let kv = |key: &str| args.iter().find_map(|a| a.strip_prefix(&format!("{key}=")).map(str::to_string));
@@ -103,13 +107,21 @@ fn main() {
     if wind {
         opts.wind = Wind::Evolved { efficiency: 1.0, reimers_eta: REIMERS_ETA_DEFAULT, blocker_eta: 0.05 };
     }
-    let mut po = PhysicsOptions::red_giant();
+    if args.iter().any(|a| a == "eqnet" || a == "he3net") {
+        opts.full_network = false;
+        opts.he3_network = args.iter().any(|a| a == "he3net");
+    }
+    let keep = kv("keep");
+    let mut po = PhysicsOptions::post_main_sequence();
+    if nocoulomb {
+        po = PhysicsOptions::red_giant();
+    }
     if grey {
         po.atmosphere = AtmosphereChoice::IntegratedGrey;
     }
     let mut physics = Physics::from_options(&po);
-    if coulomb {
-        physics.eos = Box::new(FermiDiracEos::ionising(true, true).with_coulomb());
+    if let Some(f) = kv("fca").and_then(|v| v.parse().ok()) {
+        physics.nuclear = Box::new(AnalyticNuclear { f_c_alpha: f });
     }
     let params = StarParams { mass, x: 0.70, z: 0.02, alpha_mlt: 2.02, n_points, ..StarParams::sun() };
     println!("# {mass} M☉, {n_points} points, stop {stop_key}; {}", physics.describe());
@@ -129,7 +141,7 @@ fn main() {
         let mut csv = std::fs::File::create(&out).expect("csv");
         writeln!(
             csv,
-            "step,age_yr,dt_yr,phase,L,Teff,R,M,Mc_He,Mc_CO,L_H,L_He,Tc,rho_c,eta_c,X_c,Y_c,C_c,O_c,points,iterations,cpu_s,accel_ratio,dPi1_s"
+            "step,age_yr,dt_yr,phase,L,Teff,R,M,Mc_He,Mc_CO,L_H,L_He,Tc,rho_c,eta_c,X_c,Y_c,C_c,O_c,points,iterations,cpu_s,accel_ratio,dPi1_s,q_conv_core,q_env_base,T_max,m_Tmax,C_s,N_s,O_s,He3_s,Y_s,N14_c,Ne22_c,Ne20_c,E_resid"
         )
         .unwrap();
         (evo, vec![zams], csv)
@@ -140,8 +152,12 @@ fn main() {
             Ok(EvolutionStep::Advanced { dt_yr, .. }) => {
                 let m = evo.model.clone();
                 let g = &m.globals;
+                let p = &m.profile;
+                let (surface, centre) = (p.net_at(p.len() - 1), p.net_at(0));
+                let k_tmax = (0..p.len()).fold(0, |a, k| if p.t[k] > p.t[a] { k } else { a });
+                let (t_max, m_tmax) = (p.t[k_tmax], p.q[k_tmax] * g.mass);
                 let line = format!(
-                    "{},{:.6e},{:.3e},{:?},{:.5e},{:.1},{:.5e},{:.5},{:.5},{:.5},{:.4e},{:.4e},{:.4e},{:.4e},{:.3},{:.4e},{:.4e},{:.4e},{:.4e},{},{},{:.2},{:.2e},{:.1}",
+                    "{},{:.6e},{:.3e},{:?},{:.5e},{:.1},{:.5e},{:.5},{:.5},{:.5},{:.4e},{:.4e},{:.4e},{:.4e},{:.3},{:.4e},{:.4e},{:.4e},{:.4e},{},{},{:.2},{:.2e},{:.1},{:.5},{:.5},{:.4e},{:.5},{:.4e},{:.4e},{:.4e},{:.4e},{:.4},{:.3e},{:.3e},{:.3e},{:.2e}",
                     evo.steps,
                     g.age_yr,
                     dt_yr,
@@ -165,11 +181,30 @@ fn main() {
                     g.newton_iterations,
                     cpu_s() - c,
                     g.accel_ratio,
-                    g.g_cavities.first().map(|c| c.delta_pi1_s).unwrap_or(0.0)
+                    g.g_cavities.first().map(|c| c.delta_pi1_s).unwrap_or(0.0),
+                    g.conv_core_q,
+                    g.conv_env_base_q.unwrap_or(1.0),
+                    t_max,
+                    m_tmax,
+                    surface[0],
+                    surface[1],
+                    surface[2],
+                    p.x_he3.last().unwrap(),
+                    p.y.last().unwrap(),
+                    centre[1],
+                    centre[4],
+                    centre[3],
+                    g.energy_check().map(|e| e.residual).unwrap_or(0.0)
                 );
                 writeln!(csv, "{line}").unwrap();
                 if evo.steps.is_multiple_of(10) || g.phase != track.last().unwrap().globals.phase {
                     println!("{line}");
+                }
+                if let Some(dir) = keep.as_deref()
+                    && g.phase != track.last().unwrap().globals.phase
+                {
+                    let path = format!("{dir}/{mass}_{:?}_{}.json", g.phase, evo.steps);
+                    save_checkpoint(&path, &m, evo.dt_yr, evo.r_zams(), evo.steps);
                 }
                 if let Some(path) = ckpt.as_deref()
                     && evo.steps.is_multiple_of(25)

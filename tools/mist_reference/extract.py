@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Reference points for the post-main-sequence validation from MIST v1.2 tracks.
+
+Usage: extract.py <directory with the unpacked EEP tarballs>
+
+Reads the non-rotating EEP tracks at [Fe/H] = 0.00 (Z = 0.01426) and +0.25
+(Z = 0.0254) (Choi et al. 2016, ApJ 823, 102; Dotter 2016, ApJS 222, 8;
+https://mist.science/model_grids.html) and prints the quantities of the
+acceptance table of plan stage 9 for both, and interpolated linearly in log Z
+to Z = 0.02. Standard library only.
+"""
+import glob
+import math
+import sys
+
+MASSES = [1.0, 1.5, 2.0, 3.0, 5.0, 15.0]
+DIRS = ["feh_p0.00", "feh_p0.25"]
+
+
+def read(path):
+    head, rows, cols = [], [], None
+    with open(path) as f:
+        for line in f:
+            if line.startswith("#"):
+                head.append(line[1:].split())
+            elif line.strip():
+                rows.append([float(v) for v in line.split()])
+    cols = head[-1]
+    z = next(float(h[1]) for i, h in enumerate(head) if i > 0 and head[i - 1][:1] == ["Yinit"])
+    return z, [dict(zip(cols, r)) for r in rows]
+
+
+def interp(rows, key, value, out):
+    """`out` where `key` first crosses `value` (linear)."""
+    for a, b in zip(rows, rows[1:]):
+        if (a[key] - value) * (b[key] - value) <= 0 and a[key] != b[key]:
+            w = (value - a[key]) / (b[key] - a[key])
+            return a[out] + w * (b[out] - a[out])
+    return float("nan")
+
+
+def points(rows, mass):
+    r = {}
+    ms_end = next(i for i, s in enumerate(rows) if s["star_age"] > 1e5 and s["center_h1"] < 1e-3)
+    zams = next(s for s in rows if s["phase"] >= 0)
+    r["t_MS [Myr]"] = (rows[ms_end]["star_age"] - zams["star_age"]) / 1e6
+    post = rows[ms_end:]
+    if mass < 10:
+        for logl in (1.5, 2.0, 2.5):
+            # Hayashi line: the first crossing after the base of the giant branch.
+            base = min(range(len(post)), key=lambda i: post[i]["log_L"] if post[i]["center_he4"] > 0.9 else 99)
+            r[f"T_eff(RGB, log L = {logl}) [K]"] = 10 ** interp(post[base:], "log_L", logl, "log_Teff")
+    ign = next(i for i, s in enumerate(post) if s["log_LHe"] >= 1.0)
+    r["log L_tip"] = max(s["log_L"] for s in post[: ign + 1])
+    r["M_c,He at L_He = 10 L_sun [M_sun]"] = post[ign]["he_core_mass"]
+    # Core helium burning (MIST phase 3).
+    chb = [s for s in post if s["phase"] == 3]
+    r["log L_He-burning, minimum"] = min(s["log_L"] for s in chb)
+    r["t_He [Myr] (phase 3)"] = (chb[-1]["star_age"] - chb[0]["star_age"]) / 1e6
+    loop = [s for s in chb if s["center_he4"] < 0.9]
+    r["max log T_eff in core He burning"] = max(s["log_Teff"] for s in loop)
+    end = next(s for s in post if s["center_he4"] < 1e-3)
+    r["X_C at Y_c = 1e-3"] = end["center_c12"]
+    r["X_O at Y_c = 1e-3"] = end["center_o16"]
+    r["M_c,He at Y_c = 1e-3 [M_sun]"] = end["he_core_mass"]
+    tp = [s for s in post if s["phase"] == 5]
+    if tp and mass < 8:
+        r["M_c,He at TP-AGB start [M_sun]"] = tp[0]["he_core_mass"]
+    c0, n0 = zams["surface_c12"], zams["surface_n14"]
+    r["surface C/N, initial"] = c0 / n0
+    r["surface C/N at ignition"] = post[ign]["surface_c12"] / post[ign]["surface_n14"]
+    if mass > 10:
+        r["log L at the end of the track"] = rows[-1]["log_L"]
+        r["M_c,He at the end [M_sun]"] = rows[-1]["he_core_mass"]
+        r["M at the end [M_sun]"] = rows[-1]["star_mass"]
+    return r
+
+
+def main():
+    root = sys.argv[1]
+    print("| M | quantity | Z = 0.0143 | Z = 0.0254 | Z = 0.02 (log Z) |\n|---|---|---|---|---|")
+    for m in MASSES:
+        data = []
+        for d in DIRS:
+            path = glob.glob(f"{root}/**/*{d}*/{round(m * 100):05d}M.track.eep", recursive=True)[0]
+            z, rows = read(path)
+            data.append((z, points(rows, m)))
+        (z0, a), (z1, b) = data
+        w = math.log(0.02 / z0) / math.log(z1 / z0)
+        for k in a:
+            if k in b:
+                print(f"| {m:g} | {k} | {a[k]:.4f} | {b[k]:.4f} | **{a[k] + w * (b[k] - a[k]):.4f}** |")
+
+
+main()

@@ -38,7 +38,7 @@ fn neutrinos_are_negligible_on_the_main_sequence() {
 /// below the core's edge (Kippenhahn, Weigert & Weiss 2012, §33.1).
 #[test]
 fn neutrinos_matter_in_a_degenerate_helium_core() {
-    let he = Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0, x_he3: 0.0 };
+    let he = Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0, x_he3: 0.0, net: [0.0; 5] };
     let centre = thermal_neutrinos(1e6, 8e7, &he).total();
     // Lower density further out in the core: smaller losses at the same T.
     let edge = thermal_neutrinos(1e4, 8e7, &he).total();

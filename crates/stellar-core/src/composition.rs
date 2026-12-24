@@ -40,7 +40,17 @@ pub struct Composition {
     /// equilibrium (the default).
     #[serde(default)]
     pub x_he3: f64,
+    /// Total mass fractions of ¹²C, ¹⁴N, ¹⁶O, ²⁰Ne and ²²Ne, tracked by the full
+    /// reaction network (plan P.6). All 0: not tracked, the CNO cycle in
+    /// equilibrium (the default). They count nuclei that are already part of
+    /// `z`, `x_c` and `x_o`, which the EOS and the opacity keep using
+    /// ([`Composition::from_values`]).
+    #[serde(default)]
+    pub net: [f64; 5],
 }
+
+/// Length of [`Composition::values`].
+pub const N_VALUES: usize = 11;
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum CompositionError {
@@ -70,12 +80,44 @@ impl Composition {
         if !(0.0..=1.0).contains(&f_cno) {
             return Err(CompositionError::InvalidCno(f_cno));
         }
-        Ok(Self { x, y: (1.0 - x - z).max(0.0), z, x_cno: f_cno * z, x_c: 0.0, x_o: 0.0, x_he3: 0.0 })
+        Ok(Self { x, y: (1.0 - x - z).max(0.0), z, x_cno: f_cno * z, x_c: 0.0, x_o: 0.0, x_he3: 0.0, net: [0.0; 5] })
     }
 
     /// CNO catalysts: f_CNO Z₀ plus the produced carbon (`docs/physics/04`).
     pub fn cno_catalysts(f_cno: f64, z0: f64, x_c: f64) -> f64 {
         f_cno * z0 + x_c
+    }
+
+    /// Whether the full network tracks the metals (plan P.6).
+    pub fn tracked(&self) -> bool {
+        self.net.iter().any(|v| *v > 0.0)
+    }
+
+    /// The quantities that mixing, remapping and the wind carry along:
+    /// X, Y, Z₀, X_C, X_O, X(³He) and the five tracked metals.
+    pub fn values(&self) -> [f64; N_VALUES] {
+        let n = self.net;
+        [self.x, self.y, self.z, self.x_c, self.x_o, self.x_he3, n[0], n[1], n[2], n[3], n[4]]
+    }
+
+    /// The composition with the carried quantities `v` (see
+    /// [`Composition::values`]); the CNO catalysts are f_CNO Z₀ + X_C.
+    ///
+    /// With tracked metals the heavy elements made by burning,
+    /// P = 1 − X − Y − Z₀, are split for the EOS and the opacity into carbon,
+    /// X_C = min(X(¹²C), P), and X_O = P − X_C, which then stands for oxygen and
+    /// neon together (A = 16 and ½ electron per mass unit: ²⁰Ne differs in ⟨Z²⟩
+    /// only, ²²Ne by −9% in Z/A at a mass fraction of about 0.02).
+    pub fn from_values(v: [f64; N_VALUES], f_cno: f64) -> Self {
+        let [x, y, z, mut x_c, mut x_o, x_he3, c12, n14, o16, ne20, ne22] = v;
+        let net = [c12, n14, o16, ne20, ne22];
+        if net.iter().any(|v| *v > 0.0) {
+            let made = 1.0 - x - y - z;
+            let made = if made > 1e-12 { made } else { 0.0 };
+            x_c = c12.min(made);
+            x_o = made - x_c;
+        }
+        Self { x, y, z, x_cno: Self::cno_catalysts(f_cno, z, x_c), x_c, x_o, x_he3, net }
     }
 
     /// All elements heavier than helium, Z₀ + X_C + X_O (what the opacity
@@ -128,6 +170,7 @@ impl Composition {
             x_c: l(self.x_c, other.x_c),
             x_o: l(self.x_o, other.x_o),
             x_he3: l(self.x_he3, other.x_he3),
+            net: std::array::from_fn(|i| l(self.net[i], other.net[i])),
         }
     }
 }
@@ -148,7 +191,7 @@ mod tests {
 
     #[test]
     fn carbon_and_oxygen_count_as_species() {
-        let c = Composition { x: 0.0, y: 0.2, z: 0.02, x_cno: 0.014, x_c: 0.5, x_o: 0.28, x_he3: 0.0 };
+        let c = Composition { x: 0.0, y: 0.2, z: 0.02, x_cno: 0.014, x_c: 0.5, x_o: 0.28, x_he3: 0.0, net: [0.0; 5] };
         assert!((c.sum() - 1.0).abs() < 1e-15);
         assert!((c.z_all() - 0.8).abs() < 1e-15);
         // Pure carbon: μ = 12/7, μ_e = 2; pure oxygen: μ = 16/9.

@@ -216,6 +216,14 @@ impl PhysicsOptions {
         Self { neutrinos: true, ..Self::all_upgrades() }
     }
 
+    /// The physics for runs past the main sequence (plan P.18): the red-giant
+    /// physics with the Coulomb corrections of the ions in the EOS (plan P.2).
+    /// To be used with [`crate::EvolutionOptions::post_main_sequence`], which
+    /// adds the network, the energy form of ε_grav and predictive mixing.
+    pub fn post_main_sequence() -> Self {
+        Self { eos: EosChoice::FullCoulomb, ..Self::red_giant() }
+    }
+
     /// Whether these options use the (expensive) Fermi–Dirac EOS.
     pub fn is_expensive(&self) -> bool {
         self.eos.is_fermi_dirac()

@@ -1,19 +1,34 @@
-//! Plans P.6 and P.14: the pp chain with ³He out of equilibrium and
-//! thermohaline mixing.
+//! Plans P.6 and P.14: the pp chain with ³He out of equilibrium, the full
+//! reaction network and thermohaline mixing.
 
-use stellar_core::physics::nuclear::pp_lambdas;
+use stellar_core::physics::Nuclear;
+use stellar_core::physics::network::initial_metals;
+use stellar_core::physics::nuclear::{AnalyticNuclear, pp_lambdas};
 use stellar_core::physics::pp_network::x3_equilibrium;
 use stellar_core::structure::evolve::HE3_INITIAL;
 use stellar_core::structure::mixing::thermohaline;
 use stellar_core::{
-    Evolution, EvolutionOptions, EvolutionStep, NoControl, Physics, StarModel, StarParams, StopCondition, solve_model,
+    Composition, Evolution, EvolutionOptions, EvolutionStep, NoControl, Physics, StarModel, StarParams, StopCondition,
+    solve_model,
 };
 
-fn sun(network: bool) -> StarModel {
+#[derive(Clone, Copy, PartialEq)]
+enum Net {
+    Equilibrium,
+    He3,
+    Full,
+}
+
+fn sun(net: Net) -> StarModel {
     let physics = Physics::analytic();
     let params = StarParams { n_points: 400, ..StarParams::sun() };
     let zams = solve_model(&params, &physics, None, &mut NoControl).unwrap();
-    let opts = EvolutionOptions { stop: StopCondition::Age(4.57e9), he3_network: network, ..Default::default() };
+    let opts = EvolutionOptions {
+        stop: StopCondition::Age(4.57e9),
+        he3_network: net == Net::He3,
+        full_network: net == Net::Full,
+        ..Default::default()
+    };
     let mut evo = Evolution::new(zams, opts);
     loop {
         if let EvolutionStep::Finished(_) = evo.step(&physics, &mut NoControl).unwrap() {
@@ -26,7 +41,7 @@ fn sun(network: bool) -> StarModel {
 /// equilibrium at the centre, and L, R, T_c within 1% of the equilibrium run.
 #[test]
 fn helium3_in_the_sun() {
-    let (eq, net) = (sun(false), sun(true));
+    let (eq, net) = (sun(Net::Equilibrium), sun(Net::He3));
     let p = &net.profile;
     let (k_max, x3_max) =
         p.x_he3.iter().copied().enumerate().fold((0, 0.0), |a, (k, v)| if v > a.1 { (k, v) } else { a });
@@ -55,6 +70,60 @@ fn helium3_in_the_sun() {
         assert!((v / u - 1.0).abs() < 0.01, "{u} vs {v}");
     }
     assert!(e.residual.abs() < 2e-3, "{}", e.residual);
+}
+
+/// The Sun at 4.57 Gyr with the full network: C, N, O nuclei conserved, ¹²C burnt
+/// to ¹⁴N in the core only, ε_CNO at the centre 0.37 of the equilibrium
+/// treatment's (which counts all of C, N, O as ¹⁴N), the energy budget closed and
+/// the fuel counted by the network equal to the energy released.
+#[test]
+fn full_network_in_the_sun() {
+    let (eq, net) = (sun(Net::Equilibrium), sun(Net::Full));
+    let p = &net.profile;
+    let n = p.len();
+    let start = initial_metals(net.params.z, net.params.f_cno);
+    let nuclei = |m: &[f64; 5]| m[0] / 12.0 + m[1] / 14.003_074 + m[2] / 15.994_915;
+    for k in 0..n {
+        assert!((nuclei(&p.net[k]) / nuclei(&start) - 1.0).abs() < 1e-6, "k = {k}");
+        let c = p.composition_at(k, net.params.f_cno);
+        assert!((c.sum() - 1.0).abs() < 1e-12);
+    }
+    let (g, e) = (&net.globals, net.globals.energy_check().unwrap());
+    eprintln!(
+        "CNO share of L: equilibrium {:.4}, network {:.4}; L {:.5} → {:.5}, R {:.5} → {:.5}, T_c {:.4e} → {:.4e}; \
+         centre C {:.2e}, N {:.3e}, O {:.3e}; surface C/N {:.3}; energy residual {:.2e}, fuel {:?}",
+        eq.globals.frac_cno,
+        g.frac_cno,
+        eq.globals.luminosity,
+        g.luminosity,
+        eq.globals.radius,
+        g.radius,
+        eq.globals.tc,
+        g.tc,
+        p.net[0][0],
+        p.net[0][1],
+        p.net[0][2],
+        p.net[n - 1][0] / p.net[n - 1][1],
+        e.residual,
+        e.fuel_by_channel
+    );
+    // Centre: CN equilibrium at a few per cent of ¹²C; surface: unchanged.
+    assert!(p.net[0][0] < 0.02 * p.net[0][1]);
+    assert!((p.net[n - 1][0] / start[0] - 1.0).abs() < 1e-3);
+    assert!((p.net[0][2] / start[2] - 1.0).abs() < 0.05);
+    // Only C + N of the CNO nuclei cycle at the centre; the equilibrium
+    // treatment counts all of them, by mass, as ¹⁴N. (The CNO share of L is not
+    // lower in this cool analytic Sun: ¹²C still burns to ¹⁴N further out.)
+    let c = p.composition_at(0, net.params.f_cno);
+    let all = Composition { net: [0.0; 5], x_he3: 0.0, ..c };
+    let rates = AnalyticNuclear::default();
+    let ratio = rates.eps(p.rho[0], p.t[0], &c).cno / rates.eps(p.rho[0], p.t[0], &all).cno;
+    assert!((0.33..0.42).contains(&ratio), "{ratio}");
+    assert!(e.residual.abs() < 2e-3, "{}", e.residual);
+    let h = e.fuel_by_channel[0].unwrap();
+    // The burning step uses the previous model's ρ, T: a lag of first order in
+    // the step (0.963 here, 0.987 with three times smaller ΔX).
+    assert!((h - 1.0).abs() < 0.05, "{h}");
 }
 
 /// Plan P.14: D_th > 0 only where μ increases outwards in a radiative layer.

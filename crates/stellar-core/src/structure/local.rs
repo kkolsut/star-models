@@ -71,7 +71,7 @@ pub fn evaluate(
 }
 
 /// Key of the microphysics memo: ρ, T, η and the composition.
-type MicroKey = [u64; 9];
+type MicroKey = [u64; 15];
 type MicroValue = (f64, NuclearRates, NeutrinoLosses);
 
 const MICRO_MEMO: usize = 8;
@@ -107,6 +107,12 @@ fn microphysics(
         comp.x_cno.to_bits(),
         comp.x_c.to_bits(),
         comp.x_o.to_bits(),
+        comp.x_he3.to_bits(),
+        comp.net[0].to_bits(),
+        comp.net[1].to_bits(),
+        comp.net[2].to_bits(),
+        comp.net[3].to_bits(),
+        comp.net[4].to_bits(),
     ];
     if let Some(v) = memo.0.borrow().iter().find(|(k, _)| *k == key).map(|(_, v)| *v) {
         return v;

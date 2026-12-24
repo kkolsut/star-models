@@ -409,8 +409,24 @@ pub fn diffuse(p: &Profile, params: &StarParams, d: &[f64], dt_s: f64) -> Vec<Co
     let (xc, xo) = (step(&x_c), step(&x_o));
     let x3_old: Vec<f64> = (0..n).map(|k| p.x_he3.get(k).copied().unwrap_or(0.0)).collect();
     let x3 = if x3_old.iter().any(|v| *v > 0.0) { step(&x3_old) } else { x3_old };
+    // The metals tracked by the full network (plan P.6) diffuse like the rest;
+    // with settling each moves as the mean metal Z₀ does.
+    let tracked = p.net.iter().any(|v| v.iter().any(|x| *x > 0.0));
+    let mut net: [Vec<f64>; 5] = if tracked {
+        std::array::from_fn(|i| step(&(0..n).map(|k| p.net_at(k)[i]).collect::<Vec<f64>>()))
+    } else {
+        Default::default()
+    };
     let (x, y, z) = if params.mixing.settling {
         let (y, z) = settle(p, &faces, &s, dt_s);
+        if tracked {
+            let z_mixed = step(&p.z);
+            for v in &mut net {
+                for k in 0..n {
+                    v[k] *= z[k] / z_mixed[k].max(f64::MIN_POSITIVE);
+                }
+            }
+        }
         let x = (0..n).map(|k| 1.0 - y[k] - z[k] - xc[k] - xo[k]).collect();
         (x, y, z)
     } else {
@@ -418,7 +434,10 @@ pub fn diffuse(p: &Profile, params: &StarParams, d: &[f64], dt_s: f64) -> Vec<Co
     };
     let f_cno = params.f_cno;
     (0..n)
-        .map(|k| super::evolve::with_he3(super::evolve::normalised(x[k], y[k], z[k], xc[k], xo[k], f_cno), x3[k]))
+        .map(|k| {
+            let net = if tracked { std::array::from_fn(|i| net[i][k]) } else { [0.0; 5] };
+            super::evolve::carried([x[k], y[k], z[k], xc[k], xo[k], x3[k]], net, f_cno)
+        })
         .collect()
 }
 

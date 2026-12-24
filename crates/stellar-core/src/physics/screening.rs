@@ -290,7 +290,7 @@ mod tests {
     use super::*;
 
     fn helium() -> Composition {
-        Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0, x_he3: 0.0 }
+        Composition { x: 0.0, y: 0.98, z: 0.02, x_cno: 0.014, x_c: 0.0, x_o: 0.0, x_he3: 0.0, net: [0.0; 5] }
     }
 
     #[test]
