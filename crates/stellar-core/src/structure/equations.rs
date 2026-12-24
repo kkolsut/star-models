@@ -27,6 +27,19 @@
 //! at fixed m), so ε_grav = c_P T (4∇_ad − 1)/τ. ε_ν is the thermal-neutrino loss
 //! (plan 9.6; zero unless [`Physics::neutrinos`] is on).
 //!
+//! *Staggered form* ([`PrevStep::staggered`], post-main-sequence options). The
+//! scheme above evaluates every source at interval midpoints, where a pattern
+//! that alternates in sign from point to point averages to zero: nothing damps
+//! it. With the short steps of a helium flash (Δt far below the time heat takes
+//! to cross a cell) the energy equation fixes T at the midpoints only, and L
+//! and ∇ − ∇_ad alternate over the whole core, with every second point
+//! "convective" (1 M☉, plan P.10). In the staggered form L_k is the luminosity
+//! at the face between the points k and k+1 and the energy equation is the
+//! balance of the cell around a point, L_k − L_{k−1} = Δm_k (ε_nuc − ε_ν + ε_grav)_k
+//! with Δm_k from midpoint to midpoint (the point masses of the composition
+//! step); the temperature equation between k and k+1 uses L_k. The last L is
+//! that of the surface. The other two equations are unchanged.
+//!
 //! Boundary conditions:
 //! * inner (first point, m₀ ≪ M): r₀³ = 3 m₀ / (4π ρ₀) and L₀ = (ε₀ + ε_grav,0 − ε_ν,0) m₀
 //! * outer, grey closed form (default): the last point is the photosphere,
@@ -70,12 +83,23 @@ pub struct PrevStep {
     /// corrections of L in the noise-floor test of the solver (0 = the
     /// luminosity scale).
     pub l_peak: f64,
+    /// Luminosity at cell faces, energy balance per cell (module docs).
+    pub staggered: bool,
 }
 
 impl PrevStep {
     /// Previous step for the c_P form of ε_grav.
     pub fn new(ln_p: Vec<f64>, ln_t: Vec<f64>, dt: f64) -> Self {
-        Self { ln_p, ln_t, dt, comp_old: Vec::new(), mltpp_alpha: 0.0, mixed: Vec::new(), l_peak: 0.0 }
+        Self {
+            ln_p,
+            ln_t,
+            dt,
+            comp_old: Vec::new(),
+            mltpp_alpha: 0.0,
+            mixed: Vec::new(),
+            l_peak: 0.0,
+            staggered: false,
+        }
     }
 
     /// Whether ε_grav takes the energy form (plan P.5).
@@ -157,6 +181,30 @@ impl<'a> StructureProblem<'a> {
     /// MLT++ boost fraction of the step (0 without a previous step).
     fn mltpp_alpha(&self) -> f64 {
         self.prev.as_ref().map_or(0.0, |p| p.mltpp_alpha)
+    }
+
+    /// Whether the staggered form of the energy equation is used.
+    pub fn staggered(&self) -> bool {
+        self.prev.as_ref().is_some_and(|p| p.staggered)
+    }
+
+    /// Mass of the cell around point `k` [g], from midpoint to midpoint.
+    pub fn cell_mass(&self, k: usize) -> f64 {
+        let (m, n) = (&self.m, self.m.len());
+        let lo = if k == 0 { 0.0 } else { 0.5 * (m[k - 1] + m[k]) };
+        let hi = if k + 1 == n { m[k] } else { 0.5 * (m[k] + m[k + 1]) };
+        hi - lo
+    }
+
+    /// (ε_nuc, ε_ν, ε_grav) at mesh point `k` for unknowns `y`.
+    pub fn sources_at(&self, k: usize, y: &[f64]) -> (f64, f64, f64) {
+        let (p, t, comp) = (y[I_LNP].exp(), y[I_LNT].exp(), &self.comp[k]);
+        let eos = self.physics.eos.eval(p, t, comp);
+        (
+            self.physics.nuclear.eps_eta(eos.rho, t, eos.eta, comp).total(),
+            self.physics.neutrino_losses(eos.rho, t, comp).total(),
+            self.eps_grav(&eos, t, y[I_LNP], y[I_LNT], self.old_at(k, false)),
+        )
     }
 
     /// Specific angular momentum at mesh point `k` (0 without rotation).
@@ -262,8 +310,15 @@ impl<'a> StructureProblem<'a> {
             for &k in &inside {
                 mid[k] -= mean;
             }
-            for k in (0..n).filter(|&k| self.m[k] >= lo && self.m[k] <= hi) {
-                pt[k] = dh(prev.ln_p[k], prev.ln_t[k], &self.comp[k], &prev.comp_old[k]) - mean;
+            // At the points, with the cell masses of the staggered form.
+            let points: Vec<usize> = (0..n).filter(|&k| self.m[k] >= lo && self.m[k] <= hi).collect();
+            for &k in &points {
+                pt[k] = dh(prev.ln_p[k], prev.ln_t[k], &self.comp[k], &prev.comp_old[k]);
+            }
+            let mass: f64 = points.iter().map(|&k| self.cell_mass(k)).sum();
+            let mean = points.iter().map(|&k| pt[k] * self.cell_mass(k)).sum::<f64>() / mass.max(f64::MIN_POSITIVE);
+            for &k in &points {
+                pt[k] -= mean;
             }
         }
         (pt, mid)
@@ -315,6 +370,7 @@ impl<'a> StructureProblem<'a> {
         let m = 0.5 * (self.m[k] + self.m[k + 1]);
         let comp = self.comp[k].lerp(&self.comp[k + 1], 0.5);
         let mid = |i: usize| 0.5 * (a[i] + b[i]);
+        let l = if self.staggered() { a[I_L] } else { mid(I_L) };
         let r = mid(I_LNR).exp();
         let j = 0.5 * (self.j_at(k) + self.j_at(k + 1));
         let s = evaluate_memo(
@@ -327,7 +383,7 @@ impl<'a> StructureProblem<'a> {
             r,
             mid(I_LNP).exp(),
             mid(I_LNT).exp(),
-            mid(I_L) * self.l_scale,
+            l * self.l_scale,
             centrifugal_factor(j, m, r),
         );
         let old = self.old_at(k, true);
@@ -398,7 +454,8 @@ impl BvpProblem for StructureProblem<'_> {
         let mut eps = self.physics.nuclear.eps_eta(eos.rho, t, eos.eta, comp).total()
             - self.physics.neutrino_losses(eos.rho, t, comp).total();
         eps += self.eps_grav(&eos, t, y0[I_LNP], y0[I_LNT], self.old_at(0, false));
-        out[1] = y0[I_L] - eps * m0 / self.l_scale;
+        let mass = if self.staggered() { self.cell_mass(0) } else { m0 };
+        out[1] = y0[I_L] - eps * mass / self.l_scale;
     }
 
     fn interval(&self, k: usize, a: &[f64], b: &[f64], out: &mut [f64]) {
@@ -408,7 +465,13 @@ impl BvpProblem for StructureProblem<'_> {
         let dlnp_dm = -G * s.m * s.f_p / (FOUR_PI * r.powi(4) * s.p);
         out[0] = (b[I_LNR] - a[I_LNR]) - dm / (FOUR_PI * r.powi(3) * s.rho());
         out[1] = (b[I_LNP] - a[I_LNP]) - dm * dlnp_dm;
-        out[2] = (b[I_L] - a[I_L]) - dm * (s.eps() - s.eps_nu() + eps_grav) / self.l_scale;
+        out[2] = (b[I_L] - a[I_L])
+            - if self.staggered() {
+                let (nuc, nu, grav) = self.sources_at(k + 1, b);
+                self.cell_mass(k + 1) * (nuc - nu + grav) / self.l_scale
+            } else {
+                dm * (s.eps() - s.eps_nu() + eps_grav) / self.l_scale
+            };
         out[3] = (b[I_LNT] - a[I_LNT]) - dm * s.nabla() * dlnp_dm;
     }
 
@@ -420,7 +483,8 @@ impl BvpProblem for StructureProblem<'_> {
     }
 
     fn midpoint_rows(&self) -> Option<&[usize]> {
-        Some(&[I_LNR, I_LNP, I_L, I_LNT])
+        // Not the staggered energy equation.
+        (!self.staggered()).then_some(&[I_LNR, I_LNP, I_L, I_LNT])
     }
 
     fn outer_bc(&self, yn: &[f64], out: &mut [f64]) {

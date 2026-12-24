@@ -921,11 +921,12 @@ pub struct StarModel {
     /// `None`: the point-wise criterion alone.
     #[serde(skip)]
     pub mix_core_end: Option<usize>,
-    /// Last point that may be mixed into a helium-burning core in this step
-    /// (plan P.9, [`super::evolve::helium_ingestion_limit`]), set like
-    /// `mix_core_end`; `None`: no limit.
+    /// Partial mixing of a helium-burning core with what overshoot, predictive
+    /// mixing or a neighbouring zone add to it (plan P.9,
+    /// [`super::evolve::helium_ingestion_limit`]), set like `mix_core_end`;
+    /// `None`: they mix completely.
     #[serde(skip)]
-    pub mix_core_max: Option<usize>,
+    pub partial_core: Option<super::evolve::PartialCore>,
 }
 
 impl StarModel {
@@ -1078,6 +1079,15 @@ pub(crate) fn build_model(
     // quadrature would mostly measure how well thin burning shells are sampled.)
     let (mut e_nuc_mid, mut e_nu_mid, mut e_grav) = (0.0, 0.0, 0.0);
     for k in 0..n - 1 {
+        if problem.staggered() {
+            // Its cells: here those of the points 1 to n − 1.
+            let (nuc, nu, grav) = problem.sources_at(k + 1, &y[(k + 1) * NVAR..(k + 2) * NVAR]);
+            let dm = problem.cell_mass(k + 1);
+            e_nuc_mid += dm * nuc;
+            e_nu_mid += dm * nu;
+            e_grav += dm * grav;
+            continue;
+        }
         let (s, eg) = problem.interval_state(k, &y[k * NVAR..(k + 1) * NVAR], &y[(k + 1) * NVAR..(k + 2) * NVAR]);
         let dm = problem.m[k + 1] - problem.m[k];
         e_nuc_mid += dm * s.eps();
@@ -1097,8 +1107,9 @@ pub(crate) fn build_model(
     // as a uniform sphere.
     let e_int = trap(&|k| u[k]) + u[0] * pr.m[0];
     let e_grav_total = -grav - 0.6 * G * pr.m[0] * pr.m[0] / pr.r[0];
-    let e_nuc = e_nuc_mid + pr.eps[0] * pr.m[0];
-    let e_nu = e_nu_mid + pr.eps_nu[0] * pr.m[0];
+    let m_centre = if problem.staggered() { problem.cell_mass(0) } else { pr.m[0] };
+    let e_nuc = e_nuc_mid + pr.eps[0] * m_centre;
+    let e_nu = e_nu_mid + pr.eps_nu[0] * m_centre;
     let screening = screening_diagnostic(problem.physics, &problem.comp, &pr, [e_pp, e_cno, e_3a, e_ca]);
 
     // Hydrogen-exhausted core: contiguous points from the centre with X < 10⁻³.
@@ -1187,7 +1198,7 @@ pub(crate) fn build_model(
         pulsation: None,
         overtones: Vec::new(),
         mix_core_end: None,
-        mix_core_max: None,
+        partial_core: None,
     }
 }
 

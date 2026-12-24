@@ -163,6 +163,10 @@ pub struct EvolutionOptions {
     /// shell sweeps outward through the mesh, so ln P and ln T at the points it
     /// passes change by much more than the star does. `None`: `dlog_target`.
     pub dlog_target_post_ms: Option<f64>,
+    /// Staggered form of the energy equation (luminosity at cell faces; module
+    /// docs of [`super::equations`]), without which a helium flash cannot be
+    /// followed (plan P.10). Off by default.
+    pub staggered: bool,
 }
 
 /// Initial ³He mass fraction of network runs (plan P.6): protosolar ³He plus
@@ -255,6 +259,7 @@ impl EvolutionOptions {
             full_network: true,
             dx_shell_max: Some(0.5),
             dlog_target_post_ms: Some(0.04),
+            staggered: true,
             max_steps: 20000,
             ..Self::default()
         }
@@ -287,6 +292,7 @@ impl Default for EvolutionOptions {
             full_network: false,
             dx_shell_max: None,
             dlog_target_post_ms: None,
+            staggered: false,
         }
     }
 }
@@ -614,7 +620,7 @@ impl Evolution {
             start_network(&mut self.model, physics);
         }
         self.model.mix_core_end = None;
-        self.model.mix_core_max = None;
+        self.model.partial_core = None;
         let old = &self.model;
         let age = old.globals.age_yr;
         let mass_old = old.globals.mass;
@@ -670,9 +676,9 @@ impl Evolution {
             // burns in the step (plan P.9).
             if self.opts.predictive_mixing {
                 self.model.mix_core_end = None;
-                self.model.mix_core_max = None;
+                self.model.partial_core = None;
                 self.model.mix_core_end = predictive_core_end(&self.model, physics, dt * YEAR);
-                self.model.mix_core_max = helium_ingestion_limit(&self.model, dt * YEAR);
+                self.model.partial_core = helium_ingestion_limit(&self.model, dt * YEAR);
             }
             let old = &self.model;
             let q_old = &old.profile.q;
@@ -712,11 +718,17 @@ impl Evolution {
             }
             prev.comp_old = comp_old;
             prev.l_peak = l_peak;
+            prev.staggered = self.opts.staggered;
             if prev.energy_form() {
                 // The mixed zones with the gas up to the neighbouring points, over
                 // which the mixing step and the remapping spread the change.
                 let n = q_old.len();
-                prev.mixed = mixed_runs(old)
+                let mut zones = mixed_runs(old);
+                if let Some(c) = old.partial_core {
+                    zones.retain(|z| z.0 > c.end);
+                    zones.insert(0, (0, c.end));
+                }
+                prev.mixed = zones
                     .iter()
                     .map(|&(a, b)| {
                         (if a == 0 { 0.0 } else { q_old[a - 1] }, q_old[(b + 1).min(n - 1)] * mass_old / mass_new)
@@ -1247,43 +1259,52 @@ pub fn predictive_core_end(model: &StarModel, physics: &Physics, dt_s: f64) -> O
     (b > start).then_some(b)
 }
 
-/// Last point that a helium-burning core may mix with in a step of `dt_s`
-/// seconds so that the helium brought in does not exceed what the core burns:
-/// Y_c does not rise (plan P.9). [`predictive_core_end`] obeys this for its own
-/// extension; here it is imposed on step overshoot and on the merging with other
-/// zones as well. With step
-/// overshoot a core reached a detached convective shell and swallowed it whole:
-/// Y_c rose from 0.030 to 0.048 within one step of any length, a core breathing
-/// pulse, and no model could be found (3, 5 and 15 M☉ runs with α_ov = 0.2).
-/// Larger growth is spread over the following steps. `None` outside core
-/// helium burning or when the core stays within the limit.
-pub fn helium_ingestion_limit(model: &StarModel, dt_s: f64) -> Option<usize> {
+/// A core that mixes only partly with its extension in one step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartialCore {
+    /// Last point of the convective core, which is mixed completely.
+    pub core: usize,
+    /// Last point of the extension.
+    pub end: usize,
+    /// Fraction of the way every point of core and extension moves to their
+    /// common mean composition (0 to 1).
+    pub fraction: f64,
+}
+
+/// Partial mixing of a helium-burning core in a step of `dt_s` seconds so that
+/// the helium brought in does not exceed what the core burns: Y_c does not
+/// rise (plan P.9). [`predictive_core_end`] obeys this for its own extension;
+/// here it is imposed on step overshoot and on the merging with other zones as
+/// well. With step overshoot a core reached a detached convective shell and
+/// swallowed it whole: Y_c rose from 0.030 to 0.048 within one step of any
+/// length, a core breathing pulse, and no model could be found (3, 5 and
+/// 15 M☉ runs with α_ov = 0.2).
+///
+/// The convective core always mixes completely. Core and extension then move by
+/// a common fraction towards their mean, chosen to bring in the helium burnt.
+/// (Leaving out whole cells instead does not work: a cell with more helium than
+/// one step may bring in is then never added.) `None` outside core helium
+/// burning, with the diffusion step, or where complete mixing stays within the
+/// limit.
+pub fn helium_ingestion_limit(model: &StarModel, dt_s: f64) -> Option<PartialCore> {
     let p = &model.profile;
-    if !(p.x[0] < X_EXHAUSTED && p.y[0] > 0.0) {
+    if !(p.x[0] < X_EXHAUSTED && p.y[0] > 0.0) || model.params.mixing.diffusive() {
         return None;
     }
-    let (a, b) = *mixed_runs(model).first()?;
-    if a != 0 {
+    let (a, end) = *mixed_runs(model).first()?;
+    let core = p.convective.iter().take_while(|&&c| c).count().checked_sub(1)?.min(end);
+    if a != 0 || core == end {
         return None;
     }
-    let r = burning_rates(model);
-    let allowed = p.y[0] + (r.he[0] + r.c[0] / 3.0) * dt_s;
     let dm = point_masses(&p.m);
-    let (mut mass, mut helium) = (0.0, 0.0);
-    // The convective core itself always mixes as a whole: cutting it would let
-    // its inner part burn alone and run short of helium, which cuts it deeper
-    // in the next step. The limit is on what overshoot and predictive mixing
-    // add, up to the last point that keeps the mean under the allowed value.
-    let mut last = p.convective.iter().take_while(|&&c| c).count().saturating_sub(1).min(b);
-    let core = last;
-    for k in 0..=b {
-        mass += dm[k];
-        helium += dm[k] * p.y[k];
-        if k > core && helium <= allowed * mass * (1.0 + 1e-12) {
-            last = k;
-        }
-    }
-    (last < b).then_some(last)
+    let mean = |b: usize| {
+        let mass: f64 = dm[..=b].iter().sum();
+        (0..=b).map(|k| dm[k] * p.y[k]).sum::<f64>() / mass
+    };
+    let r = burning_rates(model);
+    let burnt = (r.he[0] + r.c[0] / 3.0) * dt_s;
+    let rise = mean(end) - mean(core);
+    (rise > burnt).then(|| PartialCore { core, end, fraction: burnt / rise })
 }
 
 /// Index ranges [a, b] mixed as one unit: the convective runs, with a
@@ -1308,16 +1329,15 @@ pub(crate) fn mixed_runs(model: &StarModel) -> Vec<(usize, usize)> {
         }
         runs.splice(0..i, [(0, b)]);
     }
-    // A limited core: what is convective beyond the limit mixes on its own.
-    if let Some(max) = model.mix_core_max
+    // A partly mixed core: what is convective beyond it mixes on its own.
+    if let Some(partial) = model.partial_core
         && let Some(&(0, b)) = runs.first()
-        && max < b
+        && partial.core < b
     {
         let rest = convective_runs(&super::mixing::mixing_flags(p, &model.params))
             .into_iter()
-            .filter(|r| r.1 > max && r.0 <= b)
-            .map(|r| (r.0.max(max + 1), r.1));
-        let mut cut = vec![(0, max)];
+            .filter(|r| r.0 > partial.core && r.0 <= b);
+        let mut cut = vec![(0, partial.core)];
         cut.extend(rest);
         runs.splice(0..1, cut);
     }
@@ -1507,6 +1527,14 @@ pub fn instant_mixing(model: &StarModel) -> Vec<Composition> {
     let f_cno = model.params.f_cno;
     let dm = point_masses(&model.profile.m);
     let mut comps = model_compositions(model);
+    if let Some(c) = model.partial_core {
+        homogenise(&mut comps[..=c.core], &dm[..=c.core], f_cno);
+        let mut mean = comps[..=c.end].to_vec();
+        homogenise(&mut mean, &dm[..=c.end], f_cno);
+        for v in comps[..=c.end].iter_mut() {
+            *v = Composition::from_values(v.lerp(&mean[0], c.fraction).values(), f_cno);
+        }
+    }
     for (a, b) in mixed_runs(model) {
         homogenise(&mut comps[a..=b], &dm[a..=b], f_cno);
     }
@@ -1950,21 +1978,23 @@ mod tests {
         // Helium-rich gas inside the convective core: not cut.
         set(&mut m, &|k| if k < core / 2 { 0.1 } else { 0.4 });
         assert_eq!(helium_ingestion_limit(&m, 1e6), None);
-        // An extension of 20 points into gas of Y = 0.9: nothing in a short
-        // step, part of it in a longer one, all of it in a long one.
+        // An extension of 20 points into gas of Y = 0.9: partial mixing that
+        // brings in exactly what the core burns, complete mixing in a long step.
         set(&mut m, &|k| if k <= core { 0.1 } else { 0.9 });
         m.mix_core_end = Some(core + 20);
-        assert_eq!(helium_ingestion_limit(&m, 1e6), Some(core));
+        let dt = 1e-3 / burning_rates(&m).he[0];
+        assert_eq!(helium_ingestion_limit(&m, 1e6 * dt), None);
+        let partial = helium_ingestion_limit(&m, dt).unwrap();
+        assert!(partial.core == core && partial.end == core + 20 && partial.fraction > 0.0 && partial.fraction < 1.0);
         let dm = point_masses(&m.profile.m);
-        let (inner, added): (f64, f64) = (dm[..=core].iter().sum(), dm[core + 1..=core + 10].iter().sum());
-        let dy = 0.8 * added / (inner + added);
-        // The rate is averaged over the whole extension.
-        let dt = dy / burning_rates(&m).he[0];
-        assert_eq!(helium_ingestion_limit(&m, dt * (1.0 + 1e-6)), Some(core + 10));
-        assert_eq!(helium_ingestion_limit(&m, 1e3 * dt), None);
-        // The rest of the extension stays outside the mixed core.
-        m.mix_core_max = Some(core + 10);
-        assert_eq!(mixed_runs(&m)[0], (0, core + 10));
+        let helium = |y: &dyn Fn(usize) -> f64| (0..n).map(|k| y(k) * dm[k]).sum::<f64>();
+        let before = helium(&|k| m.profile.y[k]);
+        m.partial_core = Some(partial);
+        assert_eq!(mixed_runs(&m)[0], (0, core));
+        let mixed = instant_mixing(&m);
+        assert!((mixed[0].y - 0.101).abs() < 1e-9 && (mixed[core].y - mixed[0].y).abs() < 1e-14, "{}", mixed[0].y);
+        assert!(mixed[core + 20].y < 0.9 && mixed[core + 21].y == 0.9);
+        assert!((helium(&|k| mixed[k].y) / before - 1.0).abs() < 1e-13);
     }
 
     /// Plan 1.2: wherever ε_3α > 0 the helium consumption limits the step.
