@@ -635,12 +635,8 @@ impl Evolution {
         // the geometric mean of the two keeps both ends of the convergence test
         // meaningful (post-main-sequence options only).
         let l_surface = old.globals.luminosity * L_SUN;
-        let l_scale = if self.opts.dlog_target_post_ms.is_some() {
-            let peak = old.profile.l.iter().fold(l_surface, |a, l| a.max(l.abs()));
-            (l_surface * peak).sqrt()
-        } else {
-            l_surface
-        };
+        let l_peak = old.profile.l.iter().fold(l_surface, |a, l| a.max(l.abs()));
+        let l_scale = if self.opts.dlog_target_post_ms.is_some() { (l_surface * l_peak).sqrt() } else { l_surface };
         let mut y0 = old.solution.clone();
         for k in 0..old.profile.len() {
             y0[k * NVAR + I_L] *= old.l_scale / l_scale;
@@ -715,6 +711,7 @@ impl Evolution {
                 prev.ln_t = pt.iter().skip(1).step_by(2).copied().collect();
             }
             prev.comp_old = comp_old;
+            prev.l_peak = l_peak;
             if prev.energy_form() {
                 // The mixed zones with the gas up to the neighbouring points, over
                 // which the mixing step and the remapping spread the change.
@@ -732,7 +729,7 @@ impl Evolution {
             let mut opts = NewtonOptions::new(40, 1e-8);
             if self.opts.min_dt_yr < MIN_DT_YR {
                 opts.noise_tol = 1e-6;
-                opts.backtrack_from = 9;
+                opts.backtrack_from = 6;
             }
             match solve_structure_rotating(
                 &old.params,
@@ -1253,7 +1250,8 @@ pub fn predictive_core_end(model: &StarModel, physics: &Physics, dt_s: f64) -> O
 /// Last point that a helium-burning core may mix with in a step of `dt_s`
 /// seconds so that the helium brought in does not exceed what the core burns:
 /// Y_c does not rise (plan P.9). [`predictive_core_end`] obeys this for its own
-/// extension; here it is imposed on every way the core can grow. With step
+/// extension; here it is imposed on step overshoot and on the merging with other
+/// zones as well. With step
 /// overshoot a core reached a detached convective shell and swallowed it whole:
 /// Y_c rose from 0.030 to 0.048 within one step of any length, a core breathing
 /// pulse, and no model could be found (3, 5 and 15 M☉ runs with α_ov = 0.2).
@@ -1272,13 +1270,16 @@ pub fn helium_ingestion_limit(model: &StarModel, dt_s: f64) -> Option<usize> {
     let allowed = p.y[0] + (r.he[0] + r.c[0] / 3.0) * dt_s;
     let dm = point_masses(&p.m);
     let (mut mass, mut helium) = (0.0, 0.0);
-    // The point beyond which the mean first exceeds the allowed value and does
-    // not come back under it.
-    let mut last = 0;
+    // The convective core itself always mixes as a whole: cutting it would let
+    // its inner part burn alone and run short of helium, which cuts it deeper
+    // in the next step. The limit is on what overshoot and predictive mixing
+    // add, up to the last point that keeps the mean under the allowed value.
+    let mut last = p.convective.iter().take_while(|&&c| c).count().saturating_sub(1).min(b);
+    let core = last;
     for k in 0..=b {
         mass += dm[k];
         helium += dm[k] * p.y[k];
-        if helium <= allowed * mass * (1.0 + 1e-12) {
+        if k > core && helium <= allowed * mass * (1.0 + 1e-12) {
             last = k;
         }
     }
@@ -1920,6 +1921,50 @@ mod tests {
         let cell = (m.profile.q[k + 1] - m.profile.q[k]) * m.globals.mass;
         assert!((above - below).abs() < 1e-6 * cell, "{above} vs {below}");
         assert!((above - m.profile.q[k] * m.globals.mass).abs() < 1e-6 * cell);
+    }
+
+    /// Plan P.9: a helium-burning core never mixes less than its convective
+    /// region, whatever the helium in it, and takes no more helium from beyond
+    /// it than it burns.
+    #[test]
+    fn helium_ingestion_is_limited_outside_the_convective_core_only() {
+        let mut m = solve_model(
+            &StarParams { mass: 3.0, n_points: 300, ..StarParams::sun() },
+            &Physics::analytic(),
+            None,
+            &mut NoControl,
+        )
+        .unwrap();
+        let n = m.profile.len();
+        let core = m.profile.convective.iter().take_while(|&&c| c).count() - 1;
+        let set = |m: &mut StarModel, y: &dyn Fn(usize) -> f64| {
+            for k in 0..n {
+                m.profile.x[k] = 0.0;
+                m.profile.y[k] = y(k);
+                m.profile.x_c[k] = 0.98 - y(k);
+                m.profile.eps_pp[k] = 0.0;
+                m.profile.eps_cno[k] = 0.0;
+                m.profile.eps_3a[k] = if k <= core { 1e3 } else { 0.0 };
+            }
+        };
+        // Helium-rich gas inside the convective core: not cut.
+        set(&mut m, &|k| if k < core / 2 { 0.1 } else { 0.4 });
+        assert_eq!(helium_ingestion_limit(&m, 1e6), None);
+        // An extension of 20 points into gas of Y = 0.9: nothing in a short
+        // step, part of it in a longer one, all of it in a long one.
+        set(&mut m, &|k| if k <= core { 0.1 } else { 0.9 });
+        m.mix_core_end = Some(core + 20);
+        assert_eq!(helium_ingestion_limit(&m, 1e6), Some(core));
+        let dm = point_masses(&m.profile.m);
+        let (inner, added): (f64, f64) = (dm[..=core].iter().sum(), dm[core + 1..=core + 10].iter().sum());
+        let dy = 0.8 * added / (inner + added);
+        // The rate is averaged over the whole extension.
+        let dt = dy / burning_rates(&m).he[0];
+        assert_eq!(helium_ingestion_limit(&m, dt * (1.0 + 1e-6)), Some(core + 10));
+        assert_eq!(helium_ingestion_limit(&m, 1e3 * dt), None);
+        // The rest of the extension stays outside the mixed core.
+        m.mix_core_max = Some(core + 10);
+        assert_eq!(mixed_runs(&m)[0], (0, core + 10));
     }
 
     /// Plan 1.2: wherever ε_3α > 0 the helium consumption limits the step.

@@ -45,6 +45,11 @@ pub trait BvpProblem {
     fn max_correction(&self, _var: usize) -> f64 {
         f64::INFINITY
     }
+    /// Weight of a correction of variable `var` in the noise-floor test
+    /// ([`NewtonOptions::noise_tol`]).
+    fn noise_weight(&self, _var: usize) -> f64 {
+        1.0
+    }
     /// Finite-difference step for variable `var` at its current value.
     fn fd_step(&self, _var: usize, value: f64) -> f64 {
         1e-7 * value.abs().max(1.0)
@@ -80,7 +85,7 @@ pub struct NewtonOptions {
 pub const MAX_HALVINGS: usize = 6;
 
 /// Largest residual of a solution accepted at the noise floor.
-pub const NOISE_RESIDUAL: f64 = 1e-8;
+pub const NOISE_RESIDUAL: f64 = 1e-7;
 
 /// Required drop of the largest residual per iteration to keep a Jacobian.
 pub const REUSE_FACTOR: f64 = 0.1;
@@ -412,10 +417,15 @@ impl<'a, P: BvpProblem + ?Sized> HenyeyNewton<'a, P> {
         }
 
         let info = IterInfo { iter: self.iter, max_correction, residual, damping };
-        let at_floor = max_correction < self.opts.noise_tol
-            && residual < NOISE_RESIDUAL
-            && max_correction > self.last_correction / 3.0;
-        self.last_correction = max_correction;
+        let weighted = (0..self.nv)
+            .map(|j| {
+                let biggest = (0..self.np).fold(0.0_f64, |a, k| a.max(dy[self.nv * k + j].abs()));
+                biggest * self.problem.noise_weight(j)
+            })
+            .fold(0.0_f64, f64::max);
+        let at_floor =
+            weighted < self.opts.noise_tol && residual < NOISE_RESIDUAL && weighted > self.last_correction / 3.0;
+        self.last_correction = weighted;
         if (max_correction < self.opts.tol || at_floor) && damping == 1.0 {
             StepOutcome::Converged(info)
         } else {

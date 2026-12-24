@@ -66,12 +66,16 @@ pub struct PrevStep {
     /// P.5): the composition part of Δh is spread over each (see
     /// [`StructureProblem`]'s `mixing_heat`).
     pub mixed: Vec<(f64, f64)>,
+    /// Largest |L(m)| of the previous model [erg s⁻¹], the measure of
+    /// corrections of L in the noise-floor test of the solver (0 = the
+    /// luminosity scale).
+    pub l_peak: f64,
 }
 
 impl PrevStep {
     /// Previous step for the c_P form of ε_grav.
     pub fn new(ln_p: Vec<f64>, ln_t: Vec<f64>, dt: f64) -> Self {
-        Self { ln_p, ln_t, dt, comp_old: Vec::new(), mltpp_alpha: 0.0, mixed: Vec::new() }
+        Self { ln_p, ln_t, dt, comp_old: Vec::new(), mltpp_alpha: 0.0, mixed: Vec::new(), l_peak: 0.0 }
     }
 
     /// Whether ε_grav takes the energy form (plan P.5).
@@ -408,6 +412,13 @@ impl BvpProblem for StructureProblem<'_> {
         out[3] = (b[I_LNT] - a[I_LNT]) - dm * s.nabla() * dlnp_dm;
     }
 
+    fn noise_weight(&self, var: usize) -> f64 {
+        match &self.prev {
+            Some(p) if var == I_L && p.l_peak > self.l_scale => self.l_scale / p.l_peak,
+            _ => 1.0,
+        }
+    }
+
     fn midpoint_rows(&self) -> Option<&[usize]> {
         Some(&[I_LNR, I_LNP, I_L, I_LNT])
     }
@@ -437,7 +448,9 @@ impl BvpProblem for StructureProblem<'_> {
             I_LNR => 0.2,
             I_LNP => 0.5,
             I_LNT => 0.2,
-            _ => 0.5,
+            // Half the largest luminosity in the star (in a flash L in the core is
+            // far above the scale).
+            _ => 0.5 / self.noise_weight(I_L),
         }
     }
 
