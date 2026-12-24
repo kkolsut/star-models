@@ -320,6 +320,8 @@ pub const HELIUM_FLASH_ETA: f64 = 3.0;
 /// Largest mass of the helium layer above the C/O core, as a fraction of the
 /// helium core, for which a helium-shell flash counts as a thermal pulse.
 pub const THIN_INTERSHELL: f64 = 0.1;
+/// Factor on [`EvolutionOptions::dlog_target_post_ms`] during a helium flash.
+pub const FLASH_DLOG_FACTOR: f64 = 3.0;
 /// Helium-burning luminosity [L☉] that marks helium ignition in a degenerate
 /// core (η_c > [`DEGENERATE_CORE_ETA`]), where runs with the red-giant core
 /// physics stop: the helium flash itself is not modelled. 10 L☉ is the MESA
@@ -772,6 +774,10 @@ impl Evolution {
                     });
                     let change = max_change(&y_old, shifted.as_deref(), old.globals.luminosity, &m);
                     let dlog_target = match self.opts.dlog_target_post_ms {
+                        // In a flash the limit on L_He measures the change of the
+                        // star; the steep front below the convective shell would
+                        // otherwise tie the step to its few points.
+                        Some(d) if old.globals.phase == Phase::HeliumFlash => FLASH_DLOG_FACTOR * d,
                         Some(d) if old.globals.x_c < X_EXHAUSTED => d,
                         _ => self.opts.dlog_target,
                     };
