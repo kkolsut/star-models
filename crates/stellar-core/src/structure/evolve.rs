@@ -1711,7 +1711,11 @@ fn interpolate_solution(q: &[f64], y: &[f64], at: &[f64]) -> Vec<f64> {
 /// Largest |r̈| r²/(G m) at fixed m from three models (plan P.10): the
 /// model before the previous one (`m_b`, `r_b` at `age_b`), the previous and
 /// the new one, r̈ ≈ 2 (v₂ − v₁)/(Δt₁ + Δt₂) with the velocities over the two
-/// steps; r interpolated linearly in m. The central point is skipped.
+/// steps; r interpolated linearly in m. The central point is skipped, and so
+/// are layers whose dynamical time √(r³/Gm) exceeds a tenth of the step: they
+/// cannot follow changes that fast, do not move, and the second difference
+/// would only measure the tolerance of the solver (the envelope of a giant,
+/// with a dynamical time of days, during a helium flash with steps of hours).
 pub fn acceleration_ratio(m_b: &[f64], r_b: &[f64], age_b: f64, old: &StarModel, new: &StarModel) -> f64 {
     let at = |m: &[f64], r: &[f64], x: f64| -> f64 {
         let n = m.len();
@@ -1729,6 +1733,9 @@ pub fn acceleration_ratio(m_b: &[f64], r_b: &[f64], age_b: f64, old: &StarModel,
     for k in 1..p.len() {
         let x = p.m[k];
         let (r0, r1, r2) = (at(m_b, r_b, x), at(&old.profile.m, &old.profile.r, x), p.r[k]);
+        if r2 * r2 * r2 / (crate::constants::G * x) > (0.1 * dt1.min(dt2)).powi(2) {
+            continue;
+        }
         let acc = 2.0 * ((r2 - r1) / dt2 - (r1 - r0) / dt1) / (dt1 + dt2);
         worst = worst.max(acc.abs() * r2 * r2 / (crate::constants::G * x));
     }
@@ -1949,6 +1956,30 @@ mod tests {
         let cell = (m.profile.q[k + 1] - m.profile.q[k]) * m.globals.mass;
         assert!((above - below).abs() < 1e-6 * cell, "{above} vs {below}");
         assert!((above - m.profile.q[k] * m.globals.mass).abs() < 1e-6 * cell);
+    }
+
+    /// Plan P.10: the acceleration of a homologous expansion with constant r̈/r,
+    /// where the layers can follow it, and nothing from layers that cannot.
+    #[test]
+    fn acceleration_of_a_homologous_expansion() {
+        let m0 = sun();
+        let at = |factor: f64, age_s: f64| {
+            let mut m = m0.clone();
+            m.profile.r.iter_mut().for_each(|r| *r *= factor);
+            m.globals.age_yr = age_s / YEAR;
+            m
+        };
+        // r = r₀ (1 + ½ a t²): r̈ = a r₀; the Sun's dynamical time is 1600 s.
+        let (a, dt) = (1e-14, 1e5);
+        let ratio = |dt: f64| {
+            let (m1, m2) = (at(1.0 + 0.5 * a * dt * dt, dt), at(1.0 + 0.5 * a * 4.0 * dt * dt, 2.0 * dt));
+            acceleration_ratio(&m0.profile.m, &m0.profile.r, 0.0, &m1, &m2)
+        };
+        let p = &m0.profile;
+        let expected = (1..p.len()).map(|k| a * p.r[k].powi(3) / (G * p.m[k])).fold(0.0, f64::max);
+        assert!((ratio(dt) / expected - 1.0).abs() < 1e-3, "{:e} vs {expected:e}", ratio(dt));
+        // Steps of a second: no layer can follow.
+        assert_eq!(ratio(1.0), 0.0);
     }
 
     /// Plan P.9: a helium-burning core never mixes less than its convective
