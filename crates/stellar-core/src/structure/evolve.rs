@@ -381,8 +381,8 @@ pub struct Evolution {
     agb_lhe_min: f64,
     /// A thermal pulse has occurred.
     pulsing: bool,
-    /// The model before the current one.
-    before: Option<Before>,
+    /// The last [`DRIFT_MODELS`] models before the current one, oldest first.
+    before: std::collections::VecDeque<Before>,
     /// Why the last failed attempt of the latest step failed (`None`: every
     /// attempt converged), for diagnosis.
     pub last_failure: Option<String>,
@@ -391,7 +391,7 @@ pub struct Evolution {
     pub mesh_capped: bool,
 }
 
-/// What is kept of the model before the current one: for the acceleration
+/// What is kept of the models before the current one: for the acceleration
 /// check (plan P.10) and the drift of ρ and T (plan P.6).
 struct Before {
     m: Vec<f64>,
@@ -401,15 +401,24 @@ struct Before {
     age_yr: f64,
 }
 
+/// Number of steps over which the drift of ρ and T is measured. Measured over
+/// one step it is unstable: T rises too much in one step and falls in the next,
+/// ³He follows, and since the extrapolated amount does not shrink with Δt the
+/// time-step control cannot damp it (1 M☉ on the main sequence at 4 × 10⁶
+/// instead of 10⁸ yr per step).
+const DRIFT_MODELS: usize = 5;
+/// The drift is used only if it was measured over at least this many times the
+/// step it is extrapolated to.
+const DRIFT_BASELINE: f64 = 2.0;
 /// Largest |Δ ln ρ| and |Δ ln T| by which the burning step extrapolates the state
 /// of a point to the end of the step.
 const MAX_DRIFT: f64 = 0.1;
 
 /// d ln ρ/dt and d ln T/dt at fixed mass between two models of a run [s⁻¹].
-fn drift(before: &Before, now: &StarModel) -> Option<Vec<[f64; 2]>> {
+fn drift(before: &Before, now: &StarModel, step_yr: f64) -> Option<Vec<[f64; 2]>> {
     let p = &now.profile;
     let dt = (now.globals.age_yr - before.age_yr) * YEAR;
-    if !(dt > 0.0) {
+    if !(dt > 0.0 && dt >= DRIFT_BASELINE * step_yr * YEAR) {
         return None;
     }
     let n = before.m.len();
@@ -446,7 +455,7 @@ impl Evolution {
             finished: None,
             agb_lhe_min: f64::INFINITY,
             pulsing: false,
-            before: None,
+            before: std::collections::VecDeque::new(),
             last_failure: None,
             mesh_capped: false,
         }
@@ -476,7 +485,7 @@ impl Evolution {
             finished: None,
             agb_lhe_min: f64::INFINITY,
             pulsing: false,
-            before: None,
+            before: std::collections::VecDeque::new(),
             last_failure: None,
             mesh_capped: false,
         }
@@ -506,7 +515,7 @@ impl Evolution {
             finished: None,
             agb_lhe_min: f64::INFINITY,
             pulsing,
-            before: None,
+            before: std::collections::VecDeque::new(),
             last_failure: None,
             mesh_capped: false,
         }
@@ -656,12 +665,6 @@ impl Evolution {
         }
         self.model.mix_core_end = None;
         self.model.partial_core = None;
-        // Slow, steady burning in the core only: elsewhere the change of the last
-        // step says little about the next.
-        self.model.drift = match (&self.before, self.model.globals.phase) {
-            (Some(b), Phase::MainSequence | Phase::CoreHelium) if self.opts.full_network => drift(b, &self.model),
-            _ => None,
-        };
         let old = &self.model;
         let age = old.globals.age_yr;
         let mass_old = old.globals.mass;
@@ -676,6 +679,13 @@ impl Evolution {
             _ => self.opts.max_age_yr,
         };
         dt = dt.min(target_age - age).max(1e-6);
+        // Slow, steady burning in the core only: elsewhere the change of the last
+        // steps says little about the next.
+        self.model.drift = match (self.before.front(), self.model.globals.phase) {
+            (Some(b), Phase::MainSequence | Phase::CoreHelium) if self.opts.full_network => drift(b, &self.model, dt),
+            _ => None,
+        };
+        let old = &self.model;
 
         // Re-normalise the luminosity unknown to the current luminosity.
         // In a helium flash L(m) in the core reaches 10⁵ times the surface value;
@@ -838,7 +848,7 @@ impl Evolution {
                         let p = classify(&m, self.r_zams);
                         Self::thermal_pulse_check(&mut self.agb_lhe_min, &mut self.pulsing, p, &m)
                     };
-                    if let Some(b) = &self.before {
+                    if let Some(b) = self.before.back() {
                         m.globals.accel_ratio = acceleration_ratio(&b.m, &b.r, b.age_yr, old, &m);
                     }
                     m.globals.run = Some(accumulate_run(
@@ -858,7 +868,10 @@ impl Evolution {
                     let grow = (1.0 / ratio.max(1e-9)).clamp(0.5, 2.0);
                     self.dt_yr = dt * grow;
                     self.steps += 1;
-                    self.before = Some(Before {
+                    if self.before.len() == DRIFT_MODELS {
+                        self.before.pop_front();
+                    }
+                    self.before.push_back(Before {
                         m: old.profile.m.clone(),
                         r: old.profile.r.clone(),
                         rho: old.profile.rho.clone(),

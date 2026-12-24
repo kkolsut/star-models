@@ -625,7 +625,8 @@ $`2\times10^{-3}`$ at $`X(^{22}\mathrm{Ne}) = 0.02`$, which is neglected.
 where a species above $`10^{-4}`$ would change by more than a fifth in one. While the core burns quietly (main
 sequence, core helium burning) the rate coefficients change through the step, $`\ln k`$ linear in time from the
 state of the previous model to that extrapolated to the end of the step with the drift of ρ and T at fixed mass
-between the last two models; otherwise they are those of the previous model. Mixing comes first, then burning; a mixed zone burns as one unit (uniform composition, mass
+over the last five models (used only if these span twice the step; measured over one step the extrapolation is
+unstable: $`T_c`$ rises and falls in turn and ³He follows); otherwise they are those of the previous model. Mixing comes first, then burning; a mixed zone burns as one unit (uniform composition, mass
 average of the rate coefficients). Hydrogen reactions move whole nuclei with their atomic masses and put
 the mass defect into ⁴He, so CNO nuclei are conserved exactly and $`\sum X`$ to rounding. The hydrogen
 shell is burnt in its own moving frame ([page 7](07-evolution.md#after-the-main-sequence-stage-9-plans-p3-p4-p8-p10p12-p16)).
@@ -650,7 +651,7 @@ sequence of 1 M☉ lasted 10.40 Gyr with the default steps, 10.07 with half and,
 with very short ones. Three first-order errors add up: hydrogen burnt at its abundance of the end of the step
 (cured by the sub-steps), at the temperature of its beginning, and ³He left behind in equilibrium with that
 temperature, so that the structure equations, at the new one, overestimate $`\varepsilon_{pp}`$ by 1.4%. With the
-changing rates default and half steps give the same lifetime to 0.3%.
+changing rates it is 9.86 Gyr with default and 9.79 Gyr with half steps.
 
 ---
 Previous: [Opacity](03-opacity.md) · [Contents](README.md) · Next: [Convection and mixing](05-convection-and-mixing.md)

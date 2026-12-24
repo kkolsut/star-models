@@ -119,7 +119,7 @@ fn helium_flash_of_one_solar_mass() {
     pin("helium-core mass [M☉]", m_c, 0.4704, 2e-3);
     pin("peak L_He [L☉]", peak, 3.06e9, 0.05);
     pin("mass of the ignition layer [M☉]", m_ignition, 0.17767, 0.02);
-    pin("outer edge of the convective shell [m/M]", shell.1, 0.414, 0.02);
+    pin("outer edge of the convective shell [m/M]", shell.1, 0.4443, 0.02);
 }
 
 /// Regression pin (plan P.18): 3 M☉ with step overshoot α_ov = 0.2 from the ZAMS
