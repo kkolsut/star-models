@@ -921,6 +921,11 @@ pub struct StarModel {
     /// `None`: the point-wise criterion alone.
     #[serde(skip)]
     pub mix_core_end: Option<usize>,
+    /// Last point that may be mixed into a helium-burning core in this step
+    /// (plan P.9, [`super::evolve::helium_ingestion_limit`]), set like
+    /// `mix_core_end`; `None`: no limit.
+    #[serde(skip)]
+    pub mix_core_max: Option<usize>,
 }
 
 impl StarModel {
@@ -1182,6 +1187,7 @@ pub(crate) fn build_model(
         pulsation: None,
         overtones: Vec::new(),
         mix_core_end: None,
+        mix_core_max: None,
     }
 }
 

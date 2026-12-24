@@ -614,6 +614,7 @@ impl Evolution {
             start_network(&mut self.model, physics);
         }
         self.model.mix_core_end = None;
+        self.model.mix_core_max = None;
         let old = &self.model;
         let age = old.globals.age_yr;
         let mass_old = old.globals.mass;
@@ -664,7 +665,9 @@ impl Evolution {
             // burns in the step (plan P.9).
             if self.opts.predictive_mixing {
                 self.model.mix_core_end = None;
+                self.model.mix_core_max = None;
                 self.model.mix_core_end = predictive_core_end(&self.model, physics, dt * YEAR);
+                self.model.mix_core_max = helium_ingestion_limit(&self.model, dt * YEAR);
             }
             let old = &self.model;
             let q_old = &old.profile.q;
@@ -703,6 +706,17 @@ impl Evolution {
                 prev.ln_t = pt.iter().skip(1).step_by(2).copied().collect();
             }
             prev.comp_old = comp_old;
+            if prev.energy_form() {
+                // The mixed zones with the gas up to the neighbouring points, over
+                // which the mixing step and the remapping spread the change.
+                let n = q_old.len();
+                prev.mixed = mixed_runs(old)
+                    .iter()
+                    .map(|&(a, b)| {
+                        (if a == 0 { 0.0 } else { q_old[a - 1] }, q_old[(b + 1).min(n - 1)] * mass_old / mass_new)
+                    })
+                    .collect();
+            }
             if self.opts.mlt_plus_plus {
                 prev.mltpp_alpha = mltpp_boost(old);
             }
@@ -933,7 +947,21 @@ fn fraction_limit(v: f64, dx_max: f64) -> f64 {
 fn burn_limit_s(model: &StarModel, dx_max: f64, dx_shell: Option<f64>) -> f64 {
     let r = burning_rates(model);
     let p = &model.profile;
-    let x_c: Vec<f64> = (0..p.len()).map(|k| p.c_o_at(k).0).collect();
+    let mut x_c: Vec<f64> = (0..p.len()).map(|k| p.c_o_at(k).0).collect();
+    let (mut x, mut y) = (p.x.clone(), p.y.clone());
+    if dx_shell.is_some() {
+        // A mixed zone burns as one unit at its mean rate: hold that against its
+        // mean abundance, not against that of the gas it is about to take in (a
+        // trace of carbon at the edge of the core held the 5 M☉ run at 200 yr).
+        let dm = point_masses(&p.m);
+        for (a, b) in mixed_runs(model) {
+            let mass: f64 = dm[a..=b].iter().sum::<f64>().max(f64::MIN_POSITIVE);
+            for v in [&mut x, &mut y, &mut x_c] {
+                let mean = (a..=b).map(|k| v[k] * dm[k]).sum::<f64>() / mass;
+                v[a..=b].iter_mut().for_each(|e| *e = mean);
+            }
+        }
+    }
     let limit = |rates: &[f64], v: &[f64], dx_shell: Option<f64>| {
         let centre = v[0];
         rates
@@ -947,7 +975,7 @@ fn burn_limit_s(model: &StarModel, dx_max: f64, dx_shell: Option<f64>) -> f64 {
             .fold(f64::INFINITY, f64::min)
     };
     // Carbon is made and burnt in the same gas: always the general rule.
-    limit(&r.h, &p.x, dx_shell).min(limit(&r.he, &p.y, dx_shell)).min(limit(&r.c, &x_c, None))
+    limit(&r.h, &x, dx_shell).min(limit(&r.he, &y, dx_shell)).min(limit(&r.c, &x_c, None))
 }
 
 /// ∫X_C dm and ∫X_O dm of the produced carbon and oxygen [g].
@@ -1209,6 +1237,41 @@ pub fn predictive_core_end(model: &StarModel, physics: &Physics, dt_s: f64) -> O
     (b > start).then_some(b)
 }
 
+/// Last point that a helium-burning core may mix with in a step of `dt_s`
+/// seconds so that the helium brought in does not exceed what the core burns:
+/// Y_c does not rise (plan P.9). [`predictive_core_end`] obeys this for its own
+/// extension; here it is imposed on every way the core can grow. With step
+/// overshoot a core reached a detached convective shell and swallowed it whole:
+/// Y_c rose from 0.030 to 0.048 within one step of any length, a core breathing
+/// pulse, and no model could be found (3, 5 and 15 M☉ runs with α_ov = 0.2).
+/// Larger growth is spread over the following steps. `None` outside core
+/// helium burning or when the core stays within the limit.
+pub fn helium_ingestion_limit(model: &StarModel, dt_s: f64) -> Option<usize> {
+    let p = &model.profile;
+    if !(p.x[0] < X_EXHAUSTED && p.y[0] > 0.0) {
+        return None;
+    }
+    let (a, b) = *mixed_runs(model).first()?;
+    if a != 0 {
+        return None;
+    }
+    let r = burning_rates(model);
+    let allowed = p.y[0] + (r.he[0] + r.c[0] / 3.0) * dt_s;
+    let dm = point_masses(&p.m);
+    let (mut mass, mut helium) = (0.0, 0.0);
+    // The point beyond which the mean first exceeds the allowed value and does
+    // not come back under it.
+    let mut last = 0;
+    for k in 0..=b {
+        mass += dm[k];
+        helium += dm[k] * p.y[k];
+        if helium <= allowed * mass * (1.0 + 1e-12) {
+            last = k;
+        }
+    }
+    (last < b).then_some(last)
+}
+
 /// Index ranges [a, b] mixed as one unit: the convective runs, with a
 /// convective core extended by step overshoot and predictive mixing (runs it
 /// reaches are merged).
@@ -1230,6 +1293,19 @@ pub(crate) fn mixed_runs(model: &StarModel) -> Vec<(usize, usize)> {
             i += 1;
         }
         runs.splice(0..i, [(0, b)]);
+    }
+    // A limited core: what is convective beyond the limit mixes on its own.
+    if let Some(max) = model.mix_core_max
+        && let Some(&(0, b)) = runs.first()
+        && max < b
+    {
+        let rest = convective_runs(&super::mixing::mixing_flags(p, &model.params))
+            .into_iter()
+            .filter(|r| r.1 > max && r.0 <= b)
+            .map(|r| (r.0.max(max + 1), r.1));
+        let mut cut = vec![(0, max)];
+        cut.extend(rest);
+        runs.splice(0..1, cut);
     }
     runs
 }
@@ -1700,7 +1776,7 @@ pub fn classify(m: &StarModel, r_zams: f64) -> Phase {
         Phase::EarlyAgb
     } else if g.eta_c > HELIUM_FLASH_ETA && g.l_he_lsun >= HELIUM_IGNITION_LSUN {
         Phase::HeliumFlash
-    } else if g.frac_3a > 0.1 {
+    } else if g.frac_3a + g.frac_ca + g.frac_aa > 0.1 {
         Phase::CoreHelium
     } else if g.x_c >= X_EXHAUSTED {
         if g.age_yr > 0.0 { Phase::MainSequence } else { Phase::Zams }

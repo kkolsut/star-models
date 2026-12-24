@@ -62,12 +62,16 @@ pub struct PrevStep {
     pub comp_old: Vec<Composition>,
     /// MLT++ boost fraction of this step (plan P.17; 0 = plain MLT).
     pub mltpp_alpha: f64,
+    /// Ranges of m/M that were mixed in this step, for the energy form (plan
+    /// P.5): the composition part of Δh is spread over each (see
+    /// [`StructureProblem`]'s `mixing_heat`).
+    pub mixed: Vec<(f64, f64)>,
 }
 
 impl PrevStep {
     /// Previous step for the c_P form of ε_grav.
     pub fn new(ln_p: Vec<f64>, ln_t: Vec<f64>, dt: f64) -> Self {
-        Self { ln_p, ln_t, dt, comp_old: Vec::new(), mltpp_alpha: 0.0 }
+        Self { ln_p, ln_t, dt, comp_old: Vec::new(), mltpp_alpha: 0.0, mixed: Vec::new() }
     }
 
     /// Whether ε_grav takes the energy form (plan P.5).
@@ -85,6 +89,9 @@ struct OldEnergy {
     v_pt: Vec<f64>,
     u_mid: Vec<f64>,
     v_mid: Vec<f64>,
+    /// Heat carried by mixing [erg g⁻¹] (see [`StructureProblem::mixing_heat`]).
+    heat_pt: Vec<f64>,
+    heat_mid: Vec<f64>,
 }
 
 /// The previous model's reference values for ε_grav at one point.
@@ -92,8 +99,8 @@ struct OldEnergy {
 enum Old {
     /// (ln P, ln T): c_P form.
     Pt(f64, f64),
-    /// (u, 1/ρ): energy form.
-    Energy(f64, f64),
+    /// (u, 1/ρ), and the heat brought by mixing: energy form.
+    Energy(f64, f64, f64),
 }
 
 pub struct StructureProblem<'a> {
@@ -205,8 +212,57 @@ impl<'a> StructureProblem<'a> {
                     )
                 })
                 .unzip();
-            OldEnergy { u_pt, v_pt, u_mid, v_mid }
+            let (heat_pt, heat_mid) = self.mixing_heat(prev);
+            OldEnergy { u_pt, v_pt, u_mid, v_mid, heat_pt, heat_mid }
         })
+    }
+
+    /// Heat that mixing brings to each gram during the step [erg g⁻¹], at the
+    /// points and at the interval midpoints (energy form of ε_grav, plan P.5).
+    ///
+    /// Mixing helium into a carbon–oxygen core changes the enthalpy of every
+    /// layer at fixed P, T: the layers that receive helium gain, those that lose
+    /// it lose. Convection, which does the mixing, exchanges this energy within
+    /// the zone. Booked layer by layer it would be a source −Δh_comp/Δt with
+    /// opposite signs across the edge of the core, without limit for small Δt,
+    /// that radiation would have to carry: no model exists then, and shorter
+    /// steps make it worse (the 3, 5 and 15 M☉ runs stopped there). So each
+    /// mixed zone shares its mean, Δh_k → ⟨Δh⟩: the heat Δh_comp,k − ⟨Δh_comp⟩ is
+    /// added, which sums to zero over the zone.
+    fn mixing_heat(&self, prev: &PrevStep) -> (Vec<f64>, Vec<f64>) {
+        let n = prev.ln_p.len();
+        let (mut pt, mut mid) = (vec![0.0; n], vec![0.0; n.saturating_sub(1)]);
+        let eos = &self.physics.eos;
+        let dh = |ln_p: f64, ln_t: f64, new: &Composition, old: &Composition| {
+            let (p, t) = (ln_p.exp(), ln_t.exp());
+            eos.eval(p, t, new).h() - eos.eval(p, t, old).h()
+        };
+        for &(lo, hi) in &prev.mixed {
+            let (lo, hi) = (lo * self.mass, hi * self.mass);
+            // Intervals that touch the zone.
+            let inside: Vec<usize> = (0..n - 1).filter(|&k| self.m[k + 1] > lo && self.m[k] < hi).collect();
+            let (mut sum, mut weight) = (0.0, 0.0);
+            for &k in &inside {
+                let new = self.comp[k].lerp(&self.comp[k + 1], 0.5);
+                let old = prev.comp_old[k].lerp(&prev.comp_old[k + 1], 0.5);
+                mid[k] =
+                    dh(0.5 * (prev.ln_p[k] + prev.ln_p[k + 1]), 0.5 * (prev.ln_t[k] + prev.ln_t[k + 1]), &new, &old);
+                let dm = self.m[k + 1] - self.m[k];
+                sum += mid[k] * dm;
+                weight += dm;
+            }
+            if !(weight > 0.0) {
+                continue;
+            }
+            let mean = sum / weight;
+            for &k in &inside {
+                mid[k] -= mean;
+            }
+            for k in (0..n).filter(|&k| self.m[k] >= lo && self.m[k] <= hi) {
+                pt[k] = dh(prev.ln_p[k], prev.ln_t[k], &self.comp[k], &prev.comp_old[k]) - mean;
+            }
+        }
+        (pt, mid)
     }
 
     /// ε_grav for a state against the previous model at the same mass.
@@ -220,9 +276,9 @@ impl<'a> StructureProblem<'a> {
     ///   c_P T (4∇_ad − 1)/τ (0 when static).
     fn eps_grav(&self, eos: &EosState, t: f64, ln_p: f64, ln_t: f64, old: Option<Old>) -> f64 {
         match (&self.prev, old) {
-            (Some(prev), Some(Old::Energy(u_old, v_old))) => {
+            (Some(prev), Some(Old::Energy(u_old, v_old, heat))) => {
                 let p = eos.p_gas + eos.p_rad;
-                -((eos.u - u_old) + p * (1.0 / eos.rho - v_old)) / prev.dt
+                -((eos.u - u_old) + p * (1.0 / eos.rho - v_old) - heat) / prev.dt
             }
             (Some(prev), Some(Old::Pt(old_ln_p, old_ln_t))) => {
                 -eos.cp * t * ((ln_t - old_ln_t) - eos.nabla_ad * (ln_p - old_ln_p)) / prev.dt
@@ -237,7 +293,11 @@ impl<'a> StructureProblem<'a> {
         let prev = self.prev.as_ref()?;
         Some(if prev.energy_form() {
             let o = self.old_energy();
-            if mid { Old::Energy(o.u_mid[k], o.v_mid[k]) } else { Old::Energy(o.u_pt[k], o.v_pt[k]) }
+            if mid {
+                Old::Energy(o.u_mid[k], o.v_mid[k], o.heat_mid[k])
+            } else {
+                Old::Energy(o.u_pt[k], o.v_pt[k], o.heat_pt[k])
+            }
         } else if mid {
             Old::Pt(0.5 * (prev.ln_p[k] + prev.ln_p[k + 1]), 0.5 * (prev.ln_t[k] + prev.ln_t[k + 1]))
         } else {
