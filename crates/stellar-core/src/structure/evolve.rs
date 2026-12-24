@@ -364,6 +364,9 @@ pub struct Evolution {
     /// (m, r) [g, cm] and age [yr] of the model before the current one, for
     /// the acceleration check (plan P.10).
     before: Option<(Vec<f64>, Vec<f64>, f64)>,
+    /// Why the last failed attempt of the latest step failed (`None`: every
+    /// attempt converged), for diagnosis.
+    pub last_failure: Option<String>,
 }
 
 impl Evolution {
@@ -388,6 +391,7 @@ impl Evolution {
             agb_lhe_min: f64::INFINITY,
             pulsing: false,
             before: None,
+            last_failure: None,
         }
     }
 
@@ -416,6 +420,7 @@ impl Evolution {
             agb_lhe_min: f64::INFINITY,
             pulsing: false,
             before: None,
+            last_failure: None,
         }
     }
 
@@ -444,6 +449,7 @@ impl Evolution {
             agb_lhe_min: f64::INFINITY,
             pulsing,
             before: None,
+            last_failure: None,
         }
     }
 
@@ -629,6 +635,7 @@ impl Evolution {
         let comps_old = if self.opts.eps_grav_energy { model_compositions(old) } else { Vec::new() };
 
         let mut attempts = 0;
+        self.last_failure = None;
         loop {
             attempts += 1;
             // The wind: explicit, with the rate of the previous model; never
@@ -735,6 +742,7 @@ impl Evolution {
                 }
                 Err(SolveError::Cancelled) => return Err(SolveError::Cancelled),
                 Err(e) => {
+                    self.last_failure = Some(format!("Δt = {dt:.3e} yr: {e}"));
                     dt /= 3.0;
                     if dt < self.opts.min_dt_yr || attempts >= 12 {
                         let reason = format!("the solver could not continue ({e})");

@@ -122,6 +122,9 @@ struct Args {
     /// Blöcker η_B of the AGB wind (with --wind-evolved); a choice, 0.02–0.1 is used in published runs
     #[arg(long, default_value_t = 0.05)]
     blocker_eta: f64,
+    /// Vassiliadis & Wood (1993) instead of Blöcker on the AGB (with --wind-evolved)
+    #[arg(long)]
+    vw_wind: bool,
     /// Keep the base mesh during --evolve (no refinement of burning shells and composition steps)
     #[arg(long)]
     no_remesh: bool,
@@ -673,6 +676,7 @@ fn evolve(args: &Args, base: &StarParams, physics: &Physics, ctl: &mut Printer) 
             efficiency: args.wind_efficiency,
             reimers_eta: args.reimers_eta,
             blocker_eta: args.blocker_eta,
+            vassiliadis_wood: args.vw_wind,
         }
     } else if args.wind {
         stellar_core::Wind::Standard { efficiency: args.wind_efficiency, reimers_eta: args.reimers_eta }

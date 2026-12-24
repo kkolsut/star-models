@@ -18,13 +18,15 @@
 //! * `fca=<f>`: multiplier of the ¹²C(α,γ) rate (1: CF88);
 //! * `keep=<dir>`: store a checkpoint at the start of every phase there;
 //! * `grey`: integrated grey atmosphere instead of Krishna Swamy (plan P.7);
-//! * `wind`: the evolved-star wind (plans P.12, P.16);
+//! * `wind`: the evolved-star wind (plans P.12, P.16); `vw`: with Vassiliadis &
+//!   Wood instead of Blöcker on the AGB;
 //! * `mltpp`: MLT++ (plan P.17);
 //! * `nopred`, `cpform`: without predictive mixing, with the c_P form of
 //!   ε_grav (diagnostics); `maxsteps=<n>`: step limit;
 //! * `dx=<ΔX>`, `dlog=<Δ ln>`: time-step targets (defaults 0.01, 0.02; Δ ln is
 //!   doubled after the main sequence);
 //! * `dxs=<ΔX>`: limit in burning shells (default 0.1; 0: `dx` everywhere);
+//! * `verbose`: print every Newton iteration;
 //! * `ckpt=<file.json>`: write a checkpoint every 25 steps and resume from it
 //!   if it exists (the solution is rebuilt from the profile).
 
@@ -36,8 +38,8 @@ use stellar_core::physics::nuclear::AnalyticNuclear;
 use stellar_core::physics::options::{AtmosphereChoice, PhysicsOptions};
 use stellar_core::structure::evolve::FlashTreatment;
 use stellar_core::{
-    Evolution, EvolutionOptions, EvolutionStep, NoControl, Phase, Physics, StarModel, StarParams, StopCondition,
-    solve_model,
+    Evolution, EvolutionOptions, EvolutionStep, NoControl, Phase, Physics, SolveControl, SolveEvent, StarModel,
+    StarParams, StopCondition, solve_model,
 };
 
 /// SSE reference values at Z = 0.02 (tools/sse_reference, driver output of
@@ -54,6 +56,21 @@ const SSE: [(f64, f64, f64, f64, f64, f64); 9] = [
     (10.0, 24.288, 25126.0, 14488.0, 2.7565, 2.1960),
     (15.0, 12.600, 69862.0, 81305.0, 1.3823, 3.7969),
 ];
+
+/// Prints every Newton iteration (option `verbose`).
+struct Verbose(bool);
+
+impl SolveControl for Verbose {
+    fn report(&mut self, e: SolveEvent) {
+        if self.0
+            && let SolveEvent::Iteration { iter, max_correction, residual, damping } = e
+        {
+            println!(
+                "#   iteration {iter}: correction {max_correction:.2e}, residual {residual:.2e}, damping {damping:.2}"
+            );
+        }
+    }
+}
 
 fn cpu_s() -> f64 {
     let s = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
@@ -111,7 +128,12 @@ fn main() {
         opts.max_steps = n;
     }
     if wind {
-        opts.wind = Wind::Evolved { efficiency: 1.0, reimers_eta: REIMERS_ETA_DEFAULT, blocker_eta: 0.05 };
+        opts.wind = Wind::Evolved {
+            efficiency: 1.0,
+            reimers_eta: REIMERS_ETA_DEFAULT,
+            blocker_eta: 0.05,
+            vassiliadis_wood: args.iter().any(|a| a == "vw"),
+        };
     }
     if args.iter().any(|a| a == "eqnet" || a == "he3net") {
         opts.full_network = false;
@@ -152,9 +174,10 @@ fn main() {
         .unwrap();
         (evo, vec![zams], csv)
     };
+    let mut verbose = Verbose(args.iter().any(|a| a == "verbose"));
     let reason = loop {
         let c = cpu_s();
-        match evo.step(&physics, &mut NoControl) {
+        match evo.step(&physics, &mut verbose) {
             Ok(EvolutionStep::Advanced { dt_yr, .. }) => {
                 let m = evo.model.clone();
                 let g = &m.globals;
@@ -203,6 +226,9 @@ fn main() {
                     g.energy_check().map(|e| e.residual).unwrap_or(0.0)
                 );
                 writeln!(csv, "{line}").unwrap();
+                if let Some(e) = &evo.last_failure {
+                    println!("# step {}: a failed attempt, {e}", evo.steps);
+                }
                 if evo.steps.is_multiple_of(10) || g.phase != track.last().unwrap().globals.phase {
                     println!("{line}");
                 }

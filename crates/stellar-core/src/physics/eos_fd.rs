@@ -327,6 +327,13 @@ impl FermiDiracEos {
 
     /// Solve P(η, T) = P for η.
     pub fn solve_eta(&self, p: f64, t: f64, c: &Composition) -> Result<(f64, Point), String> {
+        // Start from the last state's η where that is close. That start can fail
+        // (the secant slope of a root already met to rounding is noise), which
+        // says nothing about the state: only a cold start decides.
+        self.solve_eta_from(p, t, c, true).or_else(|_| self.solve_eta_from(p, t, c, false))
+    }
+
+    fn solve_eta_from(&self, p: f64, t: f64, c: &Composition, use_last: bool) -> Result<(f64, Point), String> {
         let p_rad = A_RAD * t.powi(4) / 3.0;
         if !(t > 0.0 && p > p_rad) {
             return Err(format!("P = {p:e} not above the radiation pressure {p_rad:e} at T = {t:e}"));
@@ -340,7 +347,7 @@ impl FermiDiracEos {
         let n0 = rho0 / M_U * c.electrons_per_mu();
         let flags = self.flags();
         let warm = LAST_ETA.with(|cell| {
-            cell.get().and_then(|(f, lp0, lt0, x0, z0, eta0)| {
+            cell.get().filter(|_| use_last).and_then(|(f, lp0, lt0, x0, z0, eta0)| {
                 ((f == flags)
                     && (lp - lp0).abs() < 0.1
                     && (lt - lt0).abs() < 0.1
@@ -613,6 +620,31 @@ mod tests {
                 assert!((a / b - 1.0).abs() < tol + 1e-6, "{name} at ({p:e}, {t:e}): {a} vs {b}");
             }
         }
+    }
+
+    /// A state is valid or not whatever was evaluated before it. At the top of
+    /// the atmosphere of a 15 M☉ supergiant P_rad is 0.999 of P; the start from
+    /// the last η then failed for a valid state, the solver took it for one
+    /// outside the EOS and the run stalled (plan P.12). States from that run.
+    #[test]
+    fn a_warm_start_never_decides() {
+        let c = Composition { y: 0.280_000_003_929, x: 0.699_999_996_071, ..sun() };
+        let eos = FermiDiracEos::ionising(true, true);
+        let mut warm_failures = 0;
+        for (p, t, lp0, lt0, eta0) in [
+            (12.287_770_456_982_37, 8_354.645_084_940_996, 2.508_537_383_453_598, 9.030_572_960_766, -32.598_186_607),
+            (12.070_758_671_174_46, 8_317.504_493_527_43, 2.490_715_797_060_357, 9.026_117_548_142, -32.593_579_944),
+            (12.068_018_283_828_96, 8_317.032_295_043_158, 2.490_488_704_900_595, 9.026_060_774_877, -32.593_505_061),
+        ] {
+            let last = Some((eos.flags(), lp0, lt0, c.x, c.z, eta0));
+            LAST_ETA.with(|l| l.set(last));
+            warm_failures += usize::from(eos.solve_eta_from(p, t, &c, true).is_err());
+            LAST_ETA.with(|l| l.set(last));
+            let (eta, _) = eos.solve_eta(p, t, &c).unwrap();
+            let (cold, _) = eos.solve_eta_from(p, t, &c, false).unwrap();
+            assert!((eta - cold).abs() < 1e-6, "{eta} vs {cold}");
+        }
+        assert!(warm_failures > 0, "the states no longer exercise the fallback");
     }
 
     /// The solar centre: compare with the ideal gas and report the departure

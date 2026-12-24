@@ -129,6 +129,27 @@ pub fn blocker(l_lsun: f64, r_rsun: f64, m_msun: f64, eta_b: f64) -> f64 {
     eta_b * 4.83e-9 * m_msun.powf(-2.1) * l_lsun.powf(2.7) * reimers(l_lsun, r_rsun, m_msun, 1.0)
 }
 
+/// Pulsation period [d] of the fundamental mode of an AGB star, Vassiliadis &
+/// Wood (1993), eq. 4: log P = −2.07 + 1.94 log R − 0.9 log M (solar units).
+pub fn vw_period(r_rsun: f64, m_msun: f64) -> f64 {
+    10f64.powf(-2.07 + 1.94 * r_rsun.log10() - 0.9 * m_msun.log10())
+}
+
+/// Vassiliadis & Wood (1993) AGB rate −Ṁ [M☉ yr⁻¹] (plan P.16):
+/// log(−Ṁ) = −11.4 + 0.0123 P, limited by the radiation-driven superwind
+/// −Ṁ = L/(c v_exp) with v_exp = −13.5 + 0.056 P km/s kept between 3 and
+/// 15 km/s. The formulas are taken from Marigo (2001, arXiv:astro-ph/0109168,
+/// eqs. for ΔM_agb) and from arXiv:2410.21972, which quote the paper; the second
+/// gives 0.0125 for the coefficient. The paper's own variant for M > 2.5 M☉
+/// (its eq. 5, a later onset of the superwind) is not included.
+pub fn vassiliadis_wood(l_lsun: f64, r_rsun: f64, m_msun: f64) -> f64 {
+    let p = vw_period(r_rsun, m_msun);
+    let v = (-13.5 + 0.056 * p).clamp(3.0, 15.0) * 1e5;
+    let l = l_lsun * crate::constants::L_SUN;
+    let superwind = l / (crate::constants::C * v) * crate::constants::YEAR / crate::constants::M_SUN;
+    10f64.powf(-11.4 + 0.0123 * p).min(superwind)
+}
+
 /// Surface and evolutionary state needed by the evolved-star wind.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindState {
@@ -147,14 +168,19 @@ pub struct WindState {
 /// The evolved-star scheme (plans P.12, P.16), the "Dutch" combination of
 /// MESA with an AGB branch: above 11 000 K Vink et al. (2001), or Nugis &
 /// Lamers (2000) where the surface X < 0.4; below 10 000 K the larger of
-/// Reimers and, on the AGB, Blöcker (1995); linear in T_eff between.
-pub fn evolved_rate(s: &WindState, reimers_eta: f64, blocker_eta: f64) -> f64 {
+/// Reimers and, on the AGB, Blöcker (1995) or (`vassiliadis_wood_agb`)
+/// Vassiliadis & Wood (1993); linear in T_eff between.
+pub fn evolved_rate(s: &WindState, reimers_eta: f64, blocker_eta: f64, vassiliadis_wood_agb: bool) -> f64 {
     let hot = || {
         if s.x_surf < 0.4 { nugis_lamers(s.l_lsun, s.y_surf, s.z) } else { vink(s.l_lsun, s.m_msun, s.teff, s.z) }
     };
     let cool = || {
         let r = reimers(s.l_lsun, s.r_rsun, s.m_msun, reimers_eta);
-        if s.agb { r.max(blocker(s.l_lsun, s.r_rsun, s.m_msun, blocker_eta)) } else { r }
+        match (s.agb, vassiliadis_wood_agb) {
+            (false, _) => r,
+            (true, false) => r.max(blocker(s.l_lsun, s.r_rsun, s.m_msun, blocker_eta)),
+            (true, true) => r.max(vassiliadis_wood(s.l_lsun, s.r_rsun, s.m_msun)),
+        }
     };
     let (t_low, t_high) = (10000.0, 11000.0);
     if s.teff >= t_high {
@@ -189,6 +215,8 @@ pub enum Wind {
         reimers_eta: f64,
         /// Blöcker η_B (MESA's test suite uses 0.02–0.1; a choice).
         blocker_eta: f64,
+        /// Vassiliadis & Wood (1993) instead of Blöcker on the AGB (plan P.16).
+        vassiliadis_wood: bool,
     },
 }
 
@@ -212,8 +240,8 @@ impl Wind {
     /// other winds use [`Wind::mdot`]).
     pub fn mdot_state(&self, s: &WindState) -> f64 {
         match *self {
-            Wind::Evolved { efficiency, reimers_eta, blocker_eta } => {
-                let loss = efficiency.max(0.0) * evolved_rate(s, reimers_eta, blocker_eta);
+            Wind::Evolved { efficiency, reimers_eta, blocker_eta, vassiliadis_wood } => {
+                let loss = efficiency.max(0.0) * evolved_rate(s, reimers_eta, blocker_eta, vassiliadis_wood);
                 if loss.is_finite() { -loss } else { 0.0 }
             }
             _ => self.mdot(s.l_lsun, s.r_rsun, s.m_msun, s.teff, s.z),
@@ -229,9 +257,9 @@ impl Wind {
                 efficiency.max(0.0) * loss_rate(l_lsun, r_rsun, m_msun, teff, z, reimers_eta)
             }
             Wind::Constant { loss_msun_yr } => loss_msun_yr.max(0.0),
-            Wind::Evolved { efficiency, reimers_eta, blocker_eta } => {
+            Wind::Evolved { efficiency, reimers_eta, blocker_eta, vassiliadis_wood } => {
                 let s = WindState { l_lsun, r_rsun, m_msun, teff, z, x_surf: 0.7, y_surf: 1.0 - 0.7 - z, agb: false };
-                efficiency.max(0.0) * evolved_rate(&s, reimers_eta, blocker_eta)
+                efficiency.max(0.0) * evolved_rate(&s, reimers_eta, blocker_eta, vassiliadis_wood)
             }
         };
         if loss.is_finite() { -loss } else { 0.0 }
@@ -250,7 +278,7 @@ impl Wind {
                 }
                 Ok(())
             }
-            Wind::Evolved { efficiency, reimers_eta, blocker_eta } => {
+            Wind::Evolved { efficiency, reimers_eta, blocker_eta, .. } => {
                 Wind::Standard { efficiency, reimers_eta }.validate()?;
                 if !(0.0..=1.0).contains(&blocker_eta) {
                     return Err("Blöcker η must be in [0, 1]".into());
@@ -302,13 +330,24 @@ mod tests {
             y_surf: 0.28,
             agb: false,
         };
-        assert_eq!(evolved_rate(&s, 0.5, 0.05), reimers(1e4, 300.0, 1.0, 0.5));
+        assert_eq!(evolved_rate(&s, 0.5, 0.05, false), reimers(1e4, 300.0, 1.0, 0.5));
         s.agb = true;
-        assert_eq!(evolved_rate(&s, 0.5, 0.05), b);
+        assert_eq!(evolved_rate(&s, 0.5, 0.05, false), b);
+        // Vassiliadis & Wood: P = 543 d here, above the 508 d where the
+        // expansion velocity reaches 15 km/s: the superwind L/(c v).
+        assert!((vw_period(300.0, 1.0) - 10f64.powf(-2.07 + 1.94 * 300f64.log10())).abs() < 1e-9);
+        let vw = vassiliadis_wood(1e4, 300.0, 1.0);
+        // L/(c v) = 6.07023e−3 L/(299792 × 15) M☉/yr (the number of Marigo 2001).
+        let superwind = 6.07023e-3 * 1e4 / (299_792.458 * 15.0);
+        assert!((vw / superwind - 1.0).abs() < 2e-2, "{vw:e} vs {superwind:e}");
+        assert_eq!(evolved_rate(&s, 0.5, 0.05, true), vw.max(reimers(1e4, 300.0, 1.0, 0.5)));
+        // P = 100 d or so: the exponential rate.
+        let p = vw_period(130.0, 1.0);
+        assert!((vassiliadis_wood(3e3, 130.0, 1.0) / 10f64.powf(-11.4 + 0.0123 * p) - 1.0).abs() < 1e-12);
         let hot = WindState { l_lsun: 1e5, m_msun: 20.0, r_rsun: 20.0, teff: 3e4, x_surf: 0.2, y_surf: 0.78, ..s };
-        assert_eq!(evolved_rate(&hot, 0.5, 0.05), nugis_lamers(1e5, 0.78, 0.02));
+        assert_eq!(evolved_rate(&hot, 0.5, 0.05, false), nugis_lamers(1e5, 0.78, 0.02));
         let e = 1e-6;
-        let at = |t: f64| evolved_rate(&WindState { teff: t, ..hot }, 0.5, 0.05);
+        let at = |t: f64| evolved_rate(&WindState { teff: t, ..hot }, 0.5, 0.05, false);
         assert!((at(10000.0 + e) / at(10000.0 - e) - 1.0).abs() < 1e-6);
         assert!((at(11000.0 + e) / at(11000.0 - e) - 1.0).abs() < 1e-6);
     }
