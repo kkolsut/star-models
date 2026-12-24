@@ -23,6 +23,8 @@ const TIGHT: RemeshOptions = RemeshOptions {
     max_extra: 1.0,
     dy: f64::INFINITY,
     dlnrho: f64::INFINITY,
+    separate_shells: false,
+    max_points: None,
 };
 
 fn compositions(m: &StarModel) -> Vec<stellar_core::Composition> {
@@ -40,8 +42,12 @@ fn remeshing_a_converged_model() {
         let q_old = &m.profile.q;
         // Loose criteria leave the mesh alone.
         let loose = RemeshOptions { dlnp: 10.0, dlnt: 10.0, dx: 10.0, dl: 10.0, ..TIGHT };
-        assert_eq!(refine_mesh(&m, q_old, &loose), *q_old);
-        let q_new = refine_mesh(&m, q_old, &TIGHT);
+        assert_eq!(refine_mesh(&m, q_old, &loose), (q_old.clone(), false));
+        // A cap on the points is kept and reported (plan P.3).
+        let cap = RemeshOptions { max_points: Some(q_old.len() + 50), ..TIGHT };
+        let (q_cap, capped) = refine_mesh(&m, q_old, &cap);
+        assert!(capped && q_cap.len() == q_old.len() + 50, "{} {capped}", q_cap.len());
+        let (q_new, _) = refine_mesh(&m, q_old, &TIGHT);
         assert!(q_new.len() > q_old.len() + 200, "{} → {} points", q_old.len(), q_new.len());
         assert!(q_new.windows(2).all(|w| w[1] > w[0]));
         assert!(q_old.iter().all(|q| q_new.contains(q)), "base points kept");
@@ -71,7 +77,7 @@ fn remap_conserves_species_of_an_evolved_model() {
     while let EvolutionStep::Advanced { .. } = evo.step(&physics, &mut NoControl).unwrap() {}
     let m = evo.model;
     let mass_g = m.mass_g();
-    let q_new = refine_mesh(&m, &m.profile.q, &TIGHT);
+    let (q_new, _) = refine_mesh(&m, &m.profile.q, &TIGHT);
     let m_old: Vec<f64> = m.profile.q.iter().map(|q| q * mass_g).collect();
     let m_new: Vec<f64> = q_new.iter().map(|q| q * mass_g).collect();
     let old = compositions(&m);
@@ -120,6 +126,8 @@ fn shell_luminosity_converges_with_refinement() {
         max_extra: 4.0,
         dy: f64::INFINITY,
         dlnrho: f64::INFINITY,
+        separate_shells: false,
+        max_points: None,
     };
     let finer = RemeshOptions {
         dlnp: 0.025,
@@ -130,6 +138,8 @@ fn shell_luminosity_converges_with_refinement() {
         max_extra: 8.0,
         dy: f64::INFINITY,
         dlnrho: f64::INFINITY,
+        separate_shells: false,
+        max_points: None,
     };
     let step = |remesh: Option<RemeshOptions>| {
         let mut e = Evolution::resume(start.clone(), dt, r_zams, EvolutionOptions { remesh, ..opts });

@@ -367,6 +367,9 @@ pub struct Evolution {
     /// Why the last failed attempt of the latest step failed (`None`: every
     /// attempt converged), for diagnosis.
     pub last_failure: Option<String>,
+    /// Remeshing hit its limit on the number of points in some step of the
+    /// run (plan P.3): burning shells or steps were not resolved as asked.
+    pub mesh_capped: bool,
 }
 
 impl Evolution {
@@ -392,6 +395,7 @@ impl Evolution {
             pulsing: false,
             before: None,
             last_failure: None,
+            mesh_capped: false,
         }
     }
 
@@ -421,6 +425,7 @@ impl Evolution {
             pulsing: false,
             before: None,
             last_failure: None,
+            mesh_capped: false,
         }
     }
 
@@ -450,6 +455,7 @@ impl Evolution {
             pulsing,
             before: None,
             last_failure: None,
+            mesh_capped: false,
         }
     }
 
@@ -618,10 +624,11 @@ impl Evolution {
         let ln_t: Vec<f64> = (0..old.profile.len()).map(|k| old.solution[k * NVAR + I_LNT]).collect();
         // The mesh of this step (the old one without remeshing).
         let q_old = &old.profile.q;
-        let q_new = match &self.opts.remesh {
+        let (q_new, capped) = match &self.opts.remesh {
             Some(o) => refine_mesh(old, &make_mesh(old.params.n_points), o),
-            None => q_old.clone(),
+            None => (q_old.clone(), false),
         };
+        self.mesh_capped |= capped;
         let remeshed = q_new != *q_old;
         // The old solution on the new mesh: the starting guess, and the
         // reference of the structural change per step.
@@ -693,7 +700,18 @@ impl Evolution {
                 Ok(mut m) => {
                     // Largest change relative to its target: the structure
                     // (dlog_target) and the post-main-sequence limits (plan P.4).
-                    let change = max_change(&y_old, old.globals.luminosity, &m);
+                    // With a shell criterion of its own (post-main-sequence
+                    // options) the change is that seen from the moving shell.
+                    let shift = if self.opts.dlog_target_post_ms.is_some() && old.globals.x_c < X_EXHAUSTED {
+                        he_core_mass_interpolated(&m) - he_core_mass_interpolated(old)
+                    } else {
+                        0.0
+                    };
+                    let shifted = (shift > 0.0).then(|| {
+                        let q: Vec<f64> = q_new.iter().map(|q| (q - shift / m.globals.mass).max(q_old[0])).collect();
+                        interpolate_solution(q_old, &old.solution, &q)
+                    });
+                    let change = max_change(&y_old, shifted.as_deref(), old.globals.luminosity, &m);
                     let dlog_target = match self.opts.dlog_target_post_ms {
                         Some(d) if old.globals.x_c < X_EXHAUSTED => d,
                         _ => self.opts.dlog_target,
@@ -1417,14 +1435,35 @@ pub(crate) fn normalised(x: f64, y: f64, z: f64, x_c: f64, x_o: f64, f_cno: f64)
 /// Largest change of ln r, ln P, ln T over the star, and of ln L at the
 /// surface, from the old solution `y_old` (on the new model's mesh) and
 /// luminosity `l_old` to the new model `b`.
-fn max_change(y_old: &[f64], l_old: f64, b: &StarModel) -> f64 {
+///
+/// `shifted`: the old solution at the mass coordinates less the growth of the
+/// core. A burning shell carries its steep profile outward through the mesh, so
+/// at a fixed mass ln P changes by the profile of the shell even when the star
+/// does not change; a point near the shell is then compared with the old point
+/// at the same distance from the shell. The smaller of the two changes counts
+/// (plan P.4).
+fn max_change(y_old: &[f64], shifted: Option<&[f64]>, l_old: f64, b: &StarModel) -> f64 {
     let mut d: f64 = 0.0;
     for k in 0..b.profile.len() {
-        for j in [I_LNR, I_LNP, I_LNT] {
-            d = d.max((b.solution[k * NVAR + j] - y_old[k * NVAR + j]).abs());
-        }
+        let change = |y: &[f64]| {
+            [I_LNR, I_LNP, I_LNT].iter().map(|j| (b.solution[k * NVAR + j] - y[k * NVAR + j]).abs()).fold(0.0, f64::max)
+        };
+        let here = change(y_old);
+        d = d.max(shifted.map_or(here, |s| here.min(change(s))));
     }
     d.max((b.globals.luminosity / l_old).ln().abs())
+}
+
+/// The solution vector `y` on the mesh `q`, linear in q, at the points `at`.
+fn interpolate_solution(q: &[f64], y: &[f64], at: &[f64]) -> Vec<f64> {
+    let n = q.len();
+    let mut out = Vec::with_capacity(at.len() * NVAR);
+    for &x in at {
+        let i = q.partition_point(|&v| v < x).clamp(1, n - 1);
+        let w = ((x - q[i - 1]) / (q[i] - q[i - 1])).clamp(0.0, 1.0);
+        out.extend((0..NVAR).map(|j| y[(i - 1) * NVAR + j] + w * (y[i * NVAR + j] - y[(i - 1) * NVAR + j])));
+    }
+    out
 }
 
 /// Largest |r̈| r²/(G m) at fixed m from three models (plan P.10): the

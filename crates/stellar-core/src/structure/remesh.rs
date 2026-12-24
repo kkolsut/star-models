@@ -56,7 +56,20 @@ pub struct RemeshOptions {
     /// Largest change of ln ρ across an interval (core–envelope transition of
     /// a giant; plan P.3). ∞: not used (the default).
     pub dlnrho: f64,
+    /// Apply `dl` also to the hydrogen-burning and to the helium-burning
+    /// luminosity on their own, each where it supplies at least
+    /// [`MIN_CHANNEL_SHARE`] of L_nuc: a weak shell next to a strong one is then
+    /// resolved as well (AGB; plan P.3). false: not used (the default).
+    pub separate_shells: bool,
+    /// Largest number of points of the mesh, replacing `max_extra` (plan P.3;
+    /// `None`: `max_extra` decides, the default). A mesh that hits its limit
+    /// before every criterion is met is reported by [`refine_mesh`].
+    pub max_points: Option<usize>,
 }
+
+/// Smallest share of the nuclear luminosity of a channel that is resolved on
+/// its own ([`RemeshOptions::separate_shells`]).
+pub const MIN_CHANNEL_SHARE: f64 = 1e-3;
 
 impl Default for RemeshOptions {
     fn default() -> Self {
@@ -69,16 +82,19 @@ impl Default for RemeshOptions {
             max_extra: 1.0,
             dy: f64::INFINITY,
             dlnrho: f64::INFINITY,
+            separate_shells: false,
+            max_points: None,
         }
     }
 }
 
 impl RemeshOptions {
     /// Criteria for evolved stars (plan P.3): the defaults plus ΔY ≤ 0.05 and
-    /// Δ ln ρ ≤ 0.2 per interval, up to 12 bisections of a base interval and up
-    /// to three times the base points added.
+    /// Δ ln ρ ≤ 0.2 per interval, the hydrogen and helium shells resolved
+    /// separately (at least 50 intervals each), up to 12 bisections of a base
+    /// interval and 3000 points.
     pub fn evolved() -> Self {
-        Self { dy: 0.05, dlnrho: 0.2, max_depth: 12, max_extra: 3.0, ..Self::default() }
+        Self { dy: 0.05, dlnrho: 0.2, max_depth: 12, separate_shells: true, max_points: Some(3000), ..Self::default() }
     }
 }
 
@@ -92,22 +108,38 @@ struct Fields {
     l_nuc: Vec<f64>,
     y: Vec<f64>,
     ln_rho: Vec<f64>,
+    /// As `l_nuc` for hydrogen and helium burning alone (0 where not resolved
+    /// on their own).
+    l_h: Vec<f64>,
+    l_he: Vec<f64>,
 }
 
 /// Number of quantities the criteria look at.
-const NQ: usize = 6;
+const NQ: usize = 8;
 
 impl Fields {
     fn from_model(model: &StarModel) -> Self {
         let p = &model.profile;
         let n = p.len();
-        let mut l = vec![0.0; n];
-        l[0] = p.eps[0].max(0.0) * p.m[0];
-        for k in 1..n {
-            l[k] = l[k - 1] + 0.5 * (p.eps[k].max(0.0) + p.eps[k - 1].max(0.0)) * (p.m[k] - p.m[k - 1]);
-        }
+        let cumulative = |e: &dyn Fn(usize) -> f64| {
+            let mut l = vec![0.0; n];
+            l[0] = e(0).max(0.0) * p.m[0];
+            for k in 1..n {
+                l[k] = l[k - 1] + 0.5 * (e(k).max(0.0) + e(k - 1).max(0.0)) * (p.m[k] - p.m[k - 1]);
+            }
+            l
+        };
+        let l = cumulative(&|k| p.eps[k]);
         let total = l[n - 1];
-        let l_nuc = if total > 0.0 { l.iter().map(|v| v / total).collect() } else { vec![0.0; n] };
+        // Normalised to its own total, or 0 if that is below `min`.
+        let share = |l: Vec<f64>, min: f64| {
+            let own = l[n - 1];
+            if own > min { l.iter().map(|v| v / own).collect() } else { vec![0.0; n] }
+        };
+        let l_nuc = share(l, 0.0);
+        let min = MIN_CHANNEL_SHARE * total;
+        let l_h = share(cumulative(&|k| p.eps_pp[k] + p.eps_cno[k]), min);
+        let l_he = share(cumulative(&|k| p.eps_3a[k] + p.eps_ca_at(k) + p.eps_aa_at(k)), min);
         Self {
             q: p.q.clone(),
             ln_p: p.p.iter().map(|v| v.ln()).collect(),
@@ -116,16 +148,27 @@ impl Fields {
             l_nuc,
             y: p.y.clone(),
             ln_rho: p.rho.iter().map(|v| v.ln()).collect(),
+            l_h,
+            l_he,
         }
     }
 
-    /// (ln P, ln T, X, L_nuc, Y, ln ρ) at q, linear in q between the old points.
+    /// (ln P, ln T, X, L_nuc, Y, ln ρ, L_H, L_He) at q, linear in q between the old points.
     fn at(&self, q: f64) -> [f64; NQ] {
         let n = self.q.len();
         let i = self.q.partition_point(|&v| v < q).clamp(1, n - 1);
         let w = ((q - self.q[i - 1]) / (self.q[i] - self.q[i - 1])).clamp(0.0, 1.0);
         let l = |v: &[f64]| v[i - 1] + w * (v[i] - v[i - 1]);
-        [l(&self.ln_p), l(&self.ln_t), l(&self.x), l(&self.l_nuc), l(&self.y), l(&self.ln_rho)]
+        [
+            l(&self.ln_p),
+            l(&self.ln_t),
+            l(&self.x),
+            l(&self.l_nuc),
+            l(&self.y),
+            l(&self.ln_rho),
+            l(&self.l_h),
+            l(&self.l_he),
+        ]
     }
 }
 
@@ -158,17 +201,22 @@ impl Ord for Interval {
 
 /// Largest ratio of a change across an interval to its limit.
 fn excess(a: &[f64; NQ], b: &[f64; NQ], o: &RemeshOptions) -> f64 {
-    let lim = [o.dlnp, o.dlnt, o.dx, o.dl, o.dy, o.dlnrho];
+    let shell = if o.separate_shells { o.dl } else { f64::INFINITY };
+    let lim = [o.dlnp, o.dlnt, o.dx, o.dl, o.dy, o.dlnrho, shell, shell];
     // An infinite limit gives 0 (a criterion that is off).
     (0..NQ).map(|i| (b[i] - a[i]).abs() / lim[i]).fold(0.0, f64::max)
 }
 
 /// The mesh for the next step: `base` with the intervals that the previous
 /// model `model` does not resolve bisected. Returns `base` itself when
-/// nothing needs refining.
-pub fn refine_mesh(model: &StarModel, base: &[f64], opts: &RemeshOptions) -> Vec<f64> {
+/// nothing needs refining. The second value: whether the limit on the number
+/// of points stopped the refinement with criteria still violated.
+pub fn refine_mesh(model: &StarModel, base: &[f64], opts: &RemeshOptions) -> (Vec<f64>, bool) {
     let f = Fields::from_model(model);
-    let budget = (opts.max_extra * base.len() as f64) as usize;
+    let budget = match opts.max_points {
+        Some(n) => n.saturating_sub(base.len()),
+        None => (opts.max_extra * base.len() as f64) as usize,
+    };
     let mut heap = BinaryHeap::new();
     let mut done: Vec<(f64, f64)> = Vec::with_capacity(base.len() + budget);
     let vals: Vec<[f64; NQ]> = base.iter().map(|&q| f.at(q)).collect();
@@ -178,8 +226,10 @@ pub fn refine_mesh(model: &StarModel, base: &[f64], opts: &RemeshOptions) -> Vec
         if e > 1.0 { heap.push(iv) } else { done.push((iv.lo, iv.hi)) }
     }
     let mut inserted = 0;
+    let mut capped = false;
     while let Some(iv) = heap.pop() {
         let mid = 0.5 * (iv.lo + iv.hi);
+        capped |= inserted >= budget;
         if inserted >= budget || iv.depth >= opts.max_depth || !(mid > iv.lo && mid < iv.hi) {
             done.push((iv.lo, iv.hi));
             continue;
@@ -193,13 +243,13 @@ pub fn refine_mesh(model: &StarModel, base: &[f64], opts: &RemeshOptions) -> Vec
         }
     }
     if inserted == 0 {
-        return base.to_vec();
+        return (base.to_vec(), capped);
     }
     let mut q: Vec<f64> = done.iter().map(|d| d.0).collect();
     q.push(*base.last().unwrap());
     q.sort_by(f64::total_cmp);
     q.dedup();
-    q
+    (q, capped)
 }
 
 /// Boundaries of the cells of the points `m`: 0, the midpoints, m_{n−1}.
