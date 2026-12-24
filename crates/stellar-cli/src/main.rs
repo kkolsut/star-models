@@ -61,6 +61,10 @@ struct Args {
     /// Exponential overshoot f at every convective boundary (Herwig 2000; implies --diffusion; 0 = off)
     #[arg(long, default_value_t = 0.0)]
     f_ov: f64,
+    /// Exponential overshoot f below the convective envelope only (plan P.16; implies --diffusion; 0 = as --f-ov).
+    /// The third dredge-up on the AGB depends on it; a choice (Herwig 2000: 0.016)
+    #[arg(long, default_value_t = 0.0)]
+    f_ov_env: f64,
     /// Reference point of the exponential overshoot, f₀ H_P inside the convective zone
     #[arg(long, default_value_t = 0.005)]
     f0_ov: f64,
@@ -472,6 +476,9 @@ fn print_summary(m: &StarModel) {
         if mx.f_ov > 0.0 {
             parts.push(format!("exponential overshoot f = {}, f₀ = {}", mx.f_ov, mx.f0_ov));
         }
+        if mx.f_ov_env > mx.f_ov {
+            parts.push(format!("overshoot below the envelope f = {}", mx.f_ov_env));
+        }
         if mx.ledoux {
             parts.push(format!("Ledoux, α_sc = {}", mx.alpha_sc));
         }
@@ -553,6 +560,7 @@ fn main() -> Result<()> {
             f_mu: args.f_mu,
             settling: args.settling,
             alpha_th: args.thermohaline,
+            f_ov_env: args.f_ov_env,
         },
     };
     base.validate().map_err(anyhow::Error::msg)?;

@@ -353,8 +353,19 @@ $`n = n_p - n_g`$, $`n = 0`$ is the f mode. Radial modes are numbered from 1 (fu
 zero). Consecutive modes must have consecutive $`n`$ (this holds in the Cowling approximation;
 Scuflaire 1974, Osaki 1975). Where $`n`$ jumps by more than one, the interval is re-scanned with steps
 5 and 25 times smaller; orders still missing, and orders found twice, are reported
-(`ModeSpectrum::missing`, `duplicates`). In the full problem the scheme is known to fail for low-order
-dipole modes (Takata 2006 gives a replacement); there it is a label, not a guarantee.
+(`ModeSpectrum::missing`, `duplicates`).
+
+*Dipole modes of the full problem* (plan P.15). There the scheme fails for the mixed modes of centrally
+condensed stars, and the labels are those of Takata (2006, PASJ 58, 893): the same rule applied to
+
+```math
+\mathcal{Y}_1 = \left(1 - \frac U3\right) y_1 + \frac{y_3 - y_4}{3}, \qquad \mathcal{Y}_2 = y_2 - y_3 - y_1
+```
+
+(his eqs. 69 and 70 as written in GYRE 7.0, `gyre_wave.fpp`, read 2026-12-24; both vanish for a rigid
+displacement of the star, the check used here), counted from the inner turning point outward, with
+$`n = n_p - n_g + 1`$ for $`n_p \ge n_g`$ and $`n_p - n_g`$ otherwise: there is no dipole f mode. Test
+`dipole_labels_of_a_subgiant`: consecutive labels through the avoided crossings.
 
 *Default range* (app, CLI): from the asymptotic frequency of the g mode of order 20,
 $`\nu = 1/(20\,\Delta\Pi_l)`$ (or $`\Delta\nu/4`$ without g modes), to the acoustic cut-off at the

@@ -83,6 +83,7 @@ pub const GRID_PARAMS: &[GridParam] = &[
     GridParam { name: "omega", kind: ParamKind::Number, description: "initial Ω/Ω_crit" },
     GridParam { name: "diffusion", kind: ParamKind::Bool, description: "mixing by diffusion" },
     GridParam { name: "f_ov", kind: ParamKind::Number, description: "exponential overshoot f" },
+    GridParam { name: "f_ov_env", kind: ParamKind::Number, description: "exponential overshoot f below the envelope" },
     GridParam { name: "f0_ov", kind: ParamKind::Number, description: "overshoot reference f₀" },
     GridParam { name: "d_ov_min", kind: ParamKind::Number, description: "overshoot cut-off D_min [cm² s⁻¹]" },
     GridParam { name: "ledoux", kind: ParamKind::Bool, description: "Ledoux criterion, semiconvection" },
@@ -379,7 +380,7 @@ pub fn fmt_value(v: &Value) -> String {
 /// made from the current model of the app).
 pub fn fixed_values(params: &StarParams, physics: &PhysicsOptions) -> serde_json::Map<String, Value> {
     let mx = &params.mixing;
-    let entries: [(&str, Value); 22] = [
+    let entries: [(&str, Value); 23] = [
         ("mass", params.mass.into()),
         ("x", params.x.into()),
         ("z", params.z.into()),
@@ -390,6 +391,7 @@ pub fn fixed_values(params: &StarParams, physics: &PhysicsOptions) -> serde_json
         ("omega", params.omega.into()),
         ("diffusion", mx.diffusion.into()),
         ("f_ov", mx.f_ov.into()),
+        ("f_ov_env", mx.f_ov_env.into()),
         ("f0_ov", mx.f0_ov.into()),
         ("d_ov_min", mx.d_ov_min.into()),
         ("ledoux", mx.ledoux.into()),
@@ -431,6 +433,7 @@ fn apply(
         "omega" => params.omega = num(),
         "diffusion" => mx.diffusion = flag(),
         "f_ov" => mx.f_ov = num(),
+        "f_ov_env" => mx.f_ov_env = num(),
         "f0_ov" => mx.f0_ov = num(),
         "d_ov_min" => mx.d_ov_min = num(),
         "ledoux" => mx.ledoux = flag(),

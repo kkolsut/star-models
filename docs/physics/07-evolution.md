@@ -524,45 +524,69 @@ analytic physics, to 2 Gyr): c_P form residual $`-4.38\times10^{-4}`$ (compositi
 $`-4.37\times10^{-4}`$); energy form $`1.80\times10^{-6}`$, $`9.4\times10^{-7}`$ with halved steps
 (first order). $`L`$ changes by $`-1.2\times10^{-4}`$, $`R`$ by $`+5\times10^{-5}`$.
 
+*Heat carried by mixing* (`StructureProblem::mixing_heat`). When a helium-burning core takes in helium,
+the enthalpy at fixed $`P`$, $`T`$ rises in the layers that receive it and falls in those that lose it.
+Convection, which does the mixing, exchanges this energy within the zone. Booked layer by layer it is a
+source $`-\Delta h_{\mathrm{comp}}/\Delta t`$ of opposite signs across the edge of the core, without limit for
+small $`\Delta t`$, that radiation would have to carry. So every mixed zone shares its mean: the heat
+$`\Delta h_{\mathrm{comp},k} - \langle\Delta h_{\mathrm{comp}}\rangle`$, which sums to zero over the zone, is added to
+$`\varepsilon_{\mathrm{grav}}\,\Delta t`$.
+
 ### After the main sequence (stage 9, plans P.3, P.4, P.8, P.10–P.12, P.16)
 
 *Post-main-sequence options* (`EvolutionOptions::post_main_sequence`, CLI `--post-ms`, app *Evolution ›
-Post-main-sequence options*; off by default): the remeshing, time-step and $`\varepsilon_{\mathrm{grav}}`$
-settings below, steps down to $`10^{-6}`$ yr, at most 20000 steps, and the helium flash followed instead
-of stopping at helium ignition.
+Post-main-sequence options*; off by default): the mesh, time-step and $`\varepsilon_{\mathrm{grav}}`$ settings below,
+the full reaction network ([page 4](04-nuclear-burning.md#reaction-network-plan-p6-implemented-as-an-option)),
+predictive mixing ([page 5](05-convection-and-mixing.md)), the staggered energy equation
+([page 10](10-numerics-and-checks.md#staggered-energy-equation-plan-p10)), steps down to $`10^{-6}`$ yr, at most
+20000 steps, and the helium flash followed instead of stopping at helium ignition. The matching physics is
+`PhysicsOptions::post_main_sequence` (CLI `--post-ms-physics`, app *Physics › Post-main sequence*): the
+red-giant physics with the Coulomb corrections. Results against published tracks:
+[`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md).
 
 *Mesh (P.3, implemented).* A red giant at the tip has a degenerate helium core of $`0.47\,M_\odot`$ with
 radius $`\sim 0.03\,R_\odot`$ under an envelope of $`\sim 100\,R_\odot`$, and a hydrogen shell of
 $`\sim 10^{-3}\,M_\odot`$. The remeshing of plan 5.R already starts from the base mesh every step, so
-refinement that is no longer needed disappears (the "merging" of the plan). `RemeshOptions` gained two
-criteria, off by default: $`|\Delta Y| \le`$ `dy` (helium-burning shell, edge of the C/O core) and
-$`|\Delta\ln\rho| \le`$ `dlnrho` (core–envelope transition). `RemeshOptions::evolved()` sets
-$`\Delta Y \le 0.05`$, $`\Delta\ln\rho \le 0.2`$, up to 12 bisections of a base interval and up to three
-times the base points added. The width criterion on the $`\varepsilon_{\mathrm{nuc}}`$ peak of the plan is
-covered by the existing 2%-of-$`L_{\mathrm{nuc}}`$ limit per interval (at least 50 intervals across the
-burning region). Convergence at the bump, tip, clump and first pulse: not measured yet.
+refinement that is no longer needed disappears (the "merging" of the plan). `RemeshOptions::evolved()` adds,
+all off by default: $`|\Delta Y| \le 0.05`$ (helium-burning shell, edge of the C/O core) and
+$`|\Delta\ln\rho| \le 0.2`$ (core–envelope transition) per interval; at most 2% of the hydrogen-burning and of
+the helium-burning luminosity per interval, each on its own where it supplies more than $`10^{-3}`$ of
+$`L_{\mathrm{nuc}}`$ (`separate_shells`), so at least 50 intervals across each shell; up to 12 bisections of a base
+interval; at most 3000 points (`max_points`). `Evolution::mesh_capped` tells whether a run hit that limit.
 
-*Time steps (P.4, implemented).* After a step converges, the largest of the structural change
-(relative to `dlog_target`) and of
+*Time steps (P.4, implemented).* After a step converges, the largest of the following, each relative to its
+limit, rejects the step above `reject_factor` and sets the next one:
 
 | Quantity | Option | Post-MS value |
 |---|---|---|
+| structural change, seen from the moving shell | `dlog_target_post_ms` | 0.04 (0.02 on the main sequence) |
 | $`|\Delta \ln L_{\mathrm{He}}|`$ where $`L_{\mathrm{He}} > 10^{-3}L`$ | `dlog_lhe` | 0.1 |
 | change of the helium-core mass, edge $`X = 10^{-3}`$ interpolated between points | `dm_core_max` | $`10^{-3}\,M_\odot`$ |
 | $`|\Delta\eta_c|`$ | `deta_max` | 0.5 |
 
-each relative to its limit, rejects the step above `reject_factor` and sets the next step as before.
-The core mass of the limit is interpolated (`he_core_mass_interpolated`): the first 1 M☉ run with the
-point-wise value (the output `he_core_q`, which jumps by a whole cell, here 0.004 M☉, when a point
-crosses the threshold) stalled at 12.30 Gyr on the subgiant branch: every step that contained a jump was
-rejected, every step that ended just before it accepted, and the step shrank geometrically
-(7×10⁶ yr → 10² yr in eight steps) as the crossing approached **[measured]**. The limit applies only
-while a helium core exists in both models: at the end of the main sequence of a star with a convective
-core the whole mixed core (uniform X) crosses X = 10⁻³ in one step, and a limit on that event stalled the
-5 M☉ run at X_c = 10⁻³ (step 4×10³ yr → 0.5 yr) **[measured]**.
-$`\Delta Y`$ per cell is limited before the step by the helium burning limit of plan 1.2. The smallest
-step is `min_dt_yr` (1 yr by default, $`10^{-6}`$ yr in the post-MS options). Time-step convergence on the
-red-giant branch: not measured yet.
+Before the step, the fuel burnt in a shell is limited to 0.5 in $`X`$ or $`Y`$ (`dx_shell_max`); cells that hold
+less than that do not limit it, since the network burns them implicitly. The general rule (`dx_max` and 30% of
+the local value) stays where the centre still has the fuel; a mixed zone counts with its mean abundance.
+
+*The hydrogen shell in its own frame.* A burning shell sweeps outward in mass and takes its profile along. Two
+consequences made the first runs need $`10^4`$ steps and more up the giant branch:
+
+* At a fixed mass $`\ln P`$ and $`\ln T`$ change by the profile of the shell even when the star does not change.
+  The structural change of a point is therefore the smaller of the change at fixed $`m`$ and that against the old
+  model at $`m - \Delta M_c`$, with $`\Delta M_c`$ the growth of the core (`evolve::max_change`).
+* Burning at the old temperature profile held fixed in mass is wrong once the shell moves by a good part of its
+  thickness. The network therefore takes the hydrogen-burning rates at mass $`m`$ and time $`t`$ into the step from
+  the old model at $`m - \Delta M\,t/\Delta t`$, $`\Delta M = \Delta t \int \dot X\,dm / X_{\mathrm{env}}`$, in 8 stages
+  (`evolve::MovingShell`).
+
+**[measured]** 1 M☉ at $`L = 135\,L_\odot`$: $`L`$ at a given age agrees to 0.04% between steps of
+$`3\times10^4`$ and $`1.7\times10^5`$ yr; without the moving frame it was 0.8% off at the shorter steps and 25% at
+twice their length.
+
+*Two traps of the core-mass limit.* It uses the interpolated edge (`he_core_mass_interpolated`): with the
+point-wise value, which jumps by a whole cell when a point crosses the threshold, the first 1 M☉ run stalled,
+the step shrinking from 7×10⁶ to 10² yr **[measured]**. And it applies only while a helium core exists in both
+models: when a convective core runs out of hydrogen the whole mixed core crosses $`X = 10^{-3}`$ at once.
 
 *Phases and core masses (P.8, implemented).* New global outputs: the C/O-core mass fraction
 `co_core_q` (contiguous points from the centre with $`X, Y < 10^{-3}`$; the helium core keeps its
@@ -571,34 +595,33 @@ definition $`X < 10^{-3}`$), $`L_{\mathrm{He}}`$ and $`L_{\mathrm{H}}`$ in L☉.
 | Phase | Condition |
 |---|---|
 | Early AGB | $`X_c, Y_c < 10^{-3}`$ and a C/O core |
-| Helium flash | $`\eta_c > 1`$ and $`L_{\mathrm{He}} \ge 10\,L_\odot`$ |
-| Core helium burning | triple-α more than 10% of the nuclear energy |
+| Helium flash | $`\eta_c > 3`$ and $`L_{\mathrm{He}} \ge 10\,L_\odot`$ (ignition at $`\eta_c`$ of 1 to 3, as at 3 M☉, is quiet) |
+| Core helium burning | helium burning more than 10% of the nuclear energy |
 | (main sequence, H-shell burning, red giant as before) | |
-| Thermally pulsing AGB | on the early AGB, $`L_{\mathrm{He}}`$ above 10× its minimum since the start of the early AGB and above $`L_{\mathrm{H}}`$; every later model (needs the run's history) |
+| Thermally pulsing AGB | on the early AGB with less than 10% of the helium core between the two shells, $`L_{\mathrm{He}}`$ above 10× its minimum since then and above $`L_{\mathrm{H}}`$; every later model (needs the run's history) |
 
 The red-giant bump is not a phase label (it needs the history of $`L`$); it is to be read from the
 track (plan P.11). New stop conditions (CLI `--until he-end | tp | c-ign`, grid specs the same, app
-*End of core helium burning*): end of core helium burning, first thermal pulse, carbon ignition at
+*Stop at*): end of core helium burning, first thermal pulse, carbon ignition at
 $`T_c \ge 6\times10^8`$ K **[check source]** (`CARBON_IGNITION_TC`; with the red-giant physics also the
 end of "as far as possible" runs). The safety stops at 2600 K and $`T_c > 3\times10^8`$ K now apply only
 without the red-giant core physics.
 
 *Helium flash (P.10).* Followed hydrostatically. The "Not planned" entry of the plan ("needs a
 hydrodynamic term") was wrong: one-dimensional hydrostatic codes follow the flash and its sub-flashes
-(Serenelli & Weiss 2005, A&A 442, 1041; Bildsten et al. 2012, ApJ 744, L6 **[check source]**), since the
+(Serenelli & Weiss 2005, A&A 442, 1041; Bildsten et al. 2012, ApJ 744, L6; both read 2026-12-24), since the
 heating time stays far above the dynamical time. As a check every model of a run reports the neglected
 acceleration, `Globals::accel_ratio` = max $`|\ddot r|\,r^2/(Gm)`$ at fixed $`m`$ from three successive
-models (`evolve::acceleration_ratio`, implemented); the plan's threshold of $`10^{-3}`$ is reported by
+models (`evolve::acceleration_ratio`); the plan's threshold of $`10^{-3}`$ is reported by
 `examples/post_ms_validation.rs`, not enforced. The flash is followed when `FlashTreatment::Follow` is set
-(the post-main-sequence options); not yet run through (see
-[`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md)). Reference values for 1 M☉ near solar metallicity (Bildsten et al. 2012, quoted from
-memory **[check source]**): ignition off-centre, a main flash and several sub-flashes moving inward
-over about 2 Myr, peak $`L_{\mathrm{He}} \approx 10^{9.5}\,L_\odot`$, then the zero-age horizontal branch.
-*Fallback* (labelled): the zero-age horizontal-branch model built directly from the pre-flash model,
-with the same $`M`$, helium-core mass and envelope, the core's helium turned to carbon by the few per
-cent burnt in the flash (about 3–5%, Serenelli & Weiss 2005 **[check source]**), obtained by
-continuation from the helium-star model of the core mass with the envelope accreted through the
-moving mesh of [Mass loss](#mass-loss-e1-plans-41-43) at negative $`\dot M`$.
+(the post-main-sequence options). It needs the staggered energy equation and the Newton options of
+[page 10](10-numerics-and-checks.md#newton-iterations-in-fast-phases-plan-p10). The fallback of the plan (a
+zero-age horizontal-branch model built from the pre-flash one) was for the case that the flash cannot be
+followed; it was not built. Reference values:
+Bildsten et al. (2012), MESA, 1 M☉: initiating flash off-centre at $`L = 10^{3.4}\,L_\odot`$ with
+$`L_{\mathrm{He}} \approx 10^{9.3}\,L_\odot`$, five sub-flashes moving inward, convective helium burning for about 10%
+of the time, about 2 Myr until the core burns quietly; Serenelli & Weiss (2005): up to $`10^{10}\,L_\odot`$, central
+carbon 0.043 afterwards. Our flashes: @@FLASH@@
 
 *Helium burning, AGB and massive stars (P.11, P.16, P.12).* No new structure equations beyond the
 boundary treatment (page 5) and the winds below; mostly runs and measurements against the reference set
@@ -617,9 +640,12 @@ branch. The formulas were transcribed from MESA's implementation (`star/private/
 | between | linear in $`T_{\mathrm{eff}}`$ |
 
 Log of the hot-side Vink rate at its reference point ($`L = 10^5`$, $`M = 30`$, 40 kK, $`Z_\odot`$):
-$`-6.697 - 1.226\log 1.3 = -6.837`$ (test `mass_loss::tests::evolved_star_rates`). The Vassiliadis & Wood
-(1993) rate of the plan is not coded (Blöcker covers the AGB; one AGB rate suffices for the first
-pulses). $`\eta_B`$ (default 0.05) is a calibration, not a prediction.
+$`-6.697 - 1.226\log 1.3 = -6.837`$ (test `mass_loss::tests::evolved_star_rates`). $`\eta_B`$ (default 0.05) is a calibration, not a prediction.
+Instead of Blöcker, Vassiliadis & Wood (1993) can be chosen on the AGB (CLI `--vw-wind`):
+$`\log(-\dot M) = -11.4 + 0.0123\,P`$ with $`\log P = -2.07 + 1.94\log R - 0.9\log M`$ (days, solar units), at most
+$`L/(c\,v_{\mathrm{exp}})`$ with $`v_{\mathrm{exp}} = -13.5 + 0.056\,P`$ km/s between 3 and 15 km/s. Taken from two papers that
+quote it (Marigo 2001, arXiv:astro-ph/0109168; arXiv:2410.21972, which has 0.0125 for the coefficient); its
+variant for M > 2.5 M☉ is not included.
 
 ---
 Previous: [Boundary conditions](06-boundary-conditions.md) · [Contents](README.md) · Next: [Rotation](08-rotation.md)

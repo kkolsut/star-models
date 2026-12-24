@@ -407,8 +407,22 @@ the Ledoux criterion is the same. While the core burns helium the extension also
   `predictive_avoid_reversal`): this suppresses the core breathing pulses. Whether those are real is
   open; suppressing them is a choice.
 
-The extended core is mixed as one unit, with step overshoot on top if that is on; with the diffusion step
-the extension gets the mean $`D_{\mathrm{conv}}`$ of the core. The boundary between points is not
+*The same rule for overshoot and merging zones* (`evolve::helium_ingestion_limit`). With step overshoot a core
+reached a detached convective shell and swallowed it whole: $`Y_c`$ rose from 0.030 to 0.048 within one step
+of any length, and the run stopped **[measured]**. So the convective core of a helium-burning star always mixes
+completely, but it mixes with its extension (overshoot, predictive mixing, a neighbouring zone) only by the
+fraction $`f`$ of the way to their common mean,
+
+```math
+X_i \to X_i + f\,(\langle X_i\rangle - X_i), \qquad f = \min\!\left(1, \frac{\Delta Y_{\mathrm{burnt}}}{\langle Y\rangle - Y_{\mathrm{core}}}\right)
+```
+
+that brings in the helium burnt in the step. Leaving out whole cells instead does not work: a cell with more
+helium than one step may bring in is never added, and the core stops growing (helium-burning lifetime of 5 M☉
+9.8 instead of 13.6 Myr **[measured]**). Not applied with the diffusion step.
+
+Otherwise the extended core is mixed as one unit, with step overshoot on top if that is on; with the diffusion
+step the extension gets the mean $`D_{\mathrm{conv}}`$ of the core. The boundary between points is not
 interpolated: with $`|\Delta Y| \le 0.05`$ per interval the mesh is fine at the edge of the core. Lifetimes
 and C/O of helium-burning cores: [`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md).
 

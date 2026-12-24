@@ -265,8 +265,54 @@ points (`examples/evolve_cost.rs`; the machine was shared, load ~17 on 3 cores):
 | one evolution step (3 Newton iterations) | 34 s | 6.8 s | 3.1 s |
 
 The coloured finite differences proposed in the plan would not reduce the work: the Jacobian is
-already built from local evaluations of one interval at a time (17 per interval and iteration with
-central differences). Not done.
+already built from local evaluations of one interval at a time. Three later changes (2026-12-24):
+
+* *Midpoint Jacobian* (`BvpProblem::midpoint_rows`). Every difference equation has the form
+  $`(y_{k+1} - y_k)_j - G\big(\tfrac12(y_k + y_{k+1})\big) = 0`$, so the blocks of both ends of an interval are
+  $`\mp\delta + \tfrac12\,\partial G`$: one set of derivatives of $`G`$ instead of two (test
+  `midpoint_jacobian_is_the_jacobian`). Not for the staggered form below.
+* *Atmosphere* (`atmosphere::surface_from`). One evaluation of the outer boundary cost 94 ms, against 25 ms
+  for a sweep over 860 points of the interior: the height $`\Delta r`$ of the atmosphere was found by six
+  substitutions, each a full integration, and every Jacobian needs four evaluations. A secant iteration
+  from the last known $`\Delta r`$ needs two or three.
+* *Fewer steps*: the burning shell in its own frame
+  ([page 7](07-evolution.md#after-the-main-sequence-stage-9-plans-p3-p4-p8-p10p12-p16)).
+
+### Newton iterations in fast phases (plan P.10)
+
+Options of the solver used by the post-main-sequence runs only:
+
+* *Noise floor* (`NewtonOptions::noise_tol` = $`10^{-6}`$). With steps of days $`\varepsilon_{\mathrm{grav}} = -\Delta u/\Delta t`$
+  turns the rounding of $`u`$ into corrections of $`L`$ that never reach the tolerance of $`10^{-8}`$. A solution is also
+  accepted when its corrections have stopped falling (by less than ×3 from one full step to the next) below
+  `noise_tol` with every residual below $`10^{-7}`$; corrections of $`L`$ are measured against the largest
+  $`|L(m)|`$ in the star.
+* *Luminosity unit*: $`\sqrt{L_{\mathrm{surface}}\,\max|L(m)|}`$ instead of the surface value; in a helium flash the two
+  differ by up to $`10^6`$.
+* *Backtracking* (`backtrack_from` = 6). Newton can cycle where a layer changes between convective and
+  radiative transport, a kink of the equations. From the sixth iteration the Jacobian is fresh every time and
+  a step is halved until the norm of the residuals falls.
+
+### Staggered energy equation (plan P.10)
+
+*Problem.* The scheme of this page evaluates every source at the interval midpoints. A pattern in $`T`$ and
+$`L`$ that alternates in sign from point to point averages to zero there: the equations do not see it, and
+nothing damps it. With long steps it stays at rounding level. When $`\Delta t`$ is far below the time heat takes
+to cross a cell, the energy equation only fixes the midpoint temperatures, and the pattern grows: in the
+helium flash of 1 M☉ $`L`$ alternated between $`+61`$ and $`-61\,L_\odot`$ over the whole degenerate core, every
+second point was "convective", and the run stopped **[measured]**.
+
+*Staggered form* (`PrevStep::staggered`, `EvolutionOptions::staggered`; on in the post-main-sequence options,
+off by default). $`L_k`$ is the luminosity at the face between the points $`k`$ and $`k+1`$, and the energy
+equation is the balance of the cell around a point:
+
+```math
+L_k - L_{k-1} = \Delta m_k\,(\varepsilon_{\mathrm{nuc}} - \varepsilon_\nu + \varepsilon_{\mathrm{grav}})_k, \qquad \Delta m_k = \tfrac12 (m_{k+1} - m_{k-1})
+```
+
+The temperature equation between $`k`$ and $`k+1`$ uses $`L_k`$; the other two equations are unchanged. This is the
+arrangement of variables of MESA. The system keeps its banded form, since the energy equation of cell $`k`$ still
+couples neighbouring points only.
 
 ---
 Previous: [Pulsations](09-pulsations.md) · [Contents](README.md) · Next: [Validity, limits and order of work](11-validity-and-roadmap.md)

@@ -1411,10 +1411,19 @@ impl eframe::App for StarApp {
     }
 }
 
-/// Why post-main-sequence models are only qualitative.
+/// Why post-main-sequence models are only qualitative without the physics for them.
 pub const POST_MS_NOTE: &str = "With the default (analytic) physics, not modelled: electron degeneracy, H/He ionization, \
-     conductive opacity and molecular opacities; neutrino losses are missing with any physics. Thin burning shells are \
-     resolved by remeshing.";
+     conductive opacity, molecular opacities and thermal neutrinos. Physics › Post-main sequence has all of them; its \
+     runs are checked against published tracks.";
+
+/// Whether a model comes from a run with the physics and the options for the
+/// phases after the main sequence (plan P.18).
+fn has_post_ms_physics(m: &StarModel) -> bool {
+    m.physics.contains("Fermi–Dirac")
+        && m.physics.contains("conduction")
+        && m.physics.contains("thermal neutrinos")
+        && m.profile.net_at(0).iter().any(|v| *v > 0.0)
+}
 
 /// Compact phase name for the results table.
 fn short_phase(p: stellar_core::Phase) -> &'static str {
@@ -1451,12 +1460,19 @@ fn mixing_panel(ui: &mut egui::Ui, params: &mut StarParams) {
         let (lo, hi) = MixingParams::F_OV_RANGE;
         ui.add(egui::Slider::new(&mut m.f_ov, lo..=hi).max_decimals(3));
         ui.end_row();
+        ui.label("Overshoot below the envelope f").on_hover_text(
+            "exponential overshoot at the base of the convective envelope only (at least f). The third dredge-up of \
+                 thermally pulsing AGB stars depends on it: a choice (Herwig 2000: 0.016). 0 = as f",
+        );
+        let (lo, hi) = MixingParams::F_OV_RANGE;
+        ui.add(egui::Slider::new(&mut m.f_ov_env, lo..=hi).max_decimals(3));
+        ui.end_row();
         ui.label("Overshoot f₀").on_hover_text(
             "distance of the reference point r₀ inside the convective zone, in H_P. No source fixes it; \
                  keep it small compared with f",
         );
         let (lo, hi) = MixingParams::F0_OV_RANGE;
-        ui.add_enabled(m.f_ov > 0.0, egui::Slider::new(&mut m.f0_ov, lo..=hi).max_decimals(4));
+        ui.add_enabled(m.f_ov.max(m.f_ov_env) > 0.0, egui::Slider::new(&mut m.f0_ov, lo..=hi).max_decimals(4));
         ui.end_row();
         ui.label("Ledoux criterion").on_hover_text(
             "convective only where ∇_rad > ∇_L = ∇_ad + B/δ; layers with ∇_ad < ∇_rad ≤ ∇_L are \
@@ -1608,12 +1624,20 @@ fn results_overview(ui: &mut egui::Ui, model: &StarModel) {
                 | stellar_core::Phase::ThermallyPulsingAgb
         ) {
             ui.add_space(4.0);
-            ui_kit::note(
-                ui,
-                "After the main sequence: qualitative only (see About › Accuracy & limitations)",
-                theme::warning(dark),
-            )
-            .on_hover_text(POST_MS_NOTE);
+            if has_post_ms_physics(model) {
+                ui_kit::note(
+                    ui,
+                    "After the main sequence: accuracy by phase in About › Accuracy & limitations",
+                    theme::secondary(dark),
+                );
+            } else {
+                ui_kit::note(
+                    ui,
+                    "After the main sequence: qualitative only (see About › Accuracy & limitations)",
+                    theme::warning(dark),
+                )
+                .on_hover_text(POST_MS_NOTE);
+            }
         }
     });
 }

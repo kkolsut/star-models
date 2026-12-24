@@ -1497,9 +1497,9 @@ fn burn_network(
         }
         let c = comps[k];
         let mut mean = [0.0; NR];
-        for i in k..=end {
+        for (i, w) in dm.iter().enumerate().take(end + 1).skip(k) {
             for (m, v) in mean.iter_mut().zip(coefficients(i, &c)) {
-                *m += v * dm[i] / mass.max(f64::MIN_POSITIVE);
+                *m += v * w / mass.max(f64::MIN_POSITIVE);
             }
         }
         let (x, counts) = match &shell {

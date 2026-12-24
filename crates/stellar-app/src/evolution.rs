@@ -562,12 +562,23 @@ pub fn controls(
             .on_hover_text("stop when the central hydrogen is exhausted (X_c < 0.001)");
         ui.radio_value(&mut settings.stop, StopChoice::AsFarAsPossible, "As far as possible").on_hover_text(
             "continue after the main sequence until the analytic physics or the solver gives out. \
-             Results after the main sequence are qualitative only.",
+             With the analytic physics, results after the main sequence are qualitative only; for numbers use \
+             Physics › Post-main sequence.",
         );
         ui.radio_value(&mut settings.stop, StopChoice::EndOfCoreHelium, "End of core helium burning").on_hover_text(
-            "stop when the central helium is exhausted (Y_c < 0.001). Needs the full physics (Physics › Red giants) \
-             and, for low-mass stars, the post-main-sequence options, which follow the helium flash.",
+            "stop when the central helium is exhausted (Y_c < 0.001). Needs Physics › Post-main sequence, \
+             which also switches on the evolution options that follow the helium flash of low-mass stars.",
         );
+        if settings.post_ms {
+            ui.radio_value(&mut settings.stop, StopChoice::FirstThermalPulse, "First thermal pulse").on_hover_text(
+                "stop at the first helium-shell flash on the asymptotic giant branch (stars below about 8 M☉)",
+            );
+            ui.radio_value(&mut settings.stop, StopChoice::CarbonIgnition, "Carbon ignition").on_hover_text(
+                "stop when the centre reaches 6 × 10⁸ K (stars above about 8 M☉); carbon burning is not modelled",
+            );
+        } else if matches!(settings.stop, StopChoice::FirstThermalPulse | StopChoice::CarbonIgnition) {
+            settings.stop = StopChoice::EndOfCoreHelium;
+        }
         ui.horizontal(|ui| {
             ui.radio_value(&mut settings.stop, StopChoice::Age, "Age");
             ui.add(
@@ -578,7 +589,7 @@ pub fn controls(
                     .suffix(" Gyr"),
             );
         });
-        if settings.stop == StopChoice::AsFarAsPossible {
+        if settings.stop == StopChoice::AsFarAsPossible && !settings.post_ms {
             ui_kit::note(ui, "After the main sequence the results are qualitative only.", theme::warning(dark))
                 .on_hover_text(crate::app::POST_MS_NOTE);
         }
@@ -610,10 +621,12 @@ pub fn controls(
             });
         }
         ui.checkbox(&mut settings.post_ms, "Post-main-sequence options").on_hover_text(
-            "plans P.3–P.5 and P.10: remeshing also on Y and ln ρ with a larger point budget, the energy form of \
-             ε_grav (includes the composition term), time-step limits on L_He, the helium-core mass and η_c, and the \
-             helium flash followed with small steps instead of stopping at helium ignition. Use with Physics › Red \
-             giants. Off by default. Applies to the next run or Continue.",
+            "for runs past the main sequence: the full reaction network (³He, CNO out of equilibrium, ¹⁴N → ²²Ne), \
+             remeshing also on Y, ln ρ and each burning shell, the energy form of ε_grav (includes the composition \
+             term), time-step limits on L_He, the helium-core mass and η_c with the hydrogen shell burnt in its own \
+             moving frame, predictive mixing of growing cores, luminosities at cell faces, and the helium flash \
+             followed with small steps instead of stopping at helium ignition. Use with Physics › Post-main sequence, \
+             which switches this on. Off by default. Applies to the next run or Continue.",
         );
         ui.checkbox(&mut settings.remesh, "Remesh during evolution").on_hover_text(
             "before every step, intervals of the base mesh are bisected where ln P, ln T, X or the nuclear \
