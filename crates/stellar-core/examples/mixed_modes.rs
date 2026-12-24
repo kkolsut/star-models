@@ -42,23 +42,65 @@ fn main() {
     for m in &modes {
         println!("  {:>5}  ν = {:9.3} μHz  P = {:9.1} s  inertia {:.3e}", m.label(), m.freq_uhz, m.period_s, m.inertia);
     }
-    // Period spacing of the g-dominated modes (inertia above the median),
-    // per radial order: (P_j − P_i)/(n_i − n_j) for pairs of such modes with
-    // labels n < 0, so that orders the scan missed do not count.
-    let mut inertia: Vec<f64> = modes.iter().map(|m| m.inertia).collect();
-    inertia.sort_by(f64::total_cmp);
-    let median = inertia.get(inertia.len() / 2).copied().unwrap_or(0.0);
-    let g: Vec<_> = modes.iter().filter(|m| m.inertia > median && m.n < 0).collect();
-    let mut dps: Vec<f64> = g
-        .windows(2)
-        .filter(|w| w[0].n != w[1].n)
-        .map(|w| (w[1].period_s - w[0].period_s) / f64::from(w[0].n - w[1].n))
-        .collect();
-    dps.sort_by(f64::total_cmp);
-    let top = dps.len().div_ceil(4).max(1);
-    let est = if dps.is_empty() { f64::NAN } else { dps[dps.len() - top..].iter().sum::<f64>() / top as f64 };
-    println!(
-        "period spacing of g-dominated modes (mean of the largest quarter of {} spacings): {est:.1} s; asymptotic ΔΠ₁ {asym:.1} s",
-        dps.len()
-    );
+    let periods: Vec<f64> = modes.iter().map(|m| m.period_s).collect();
+    match fit(&periods, g.delta_nu_uhz) {
+        Some(f) => println!(
+            "fit of the mixed-mode relation: ΔΠ₁ {:.1} s (asymptotic {asym:.1} s), coupling q {:.3}, Δν {:.3} μHz, rms {:.1} s",
+            f.delta_pi, f.q, f.delta_nu, f.rms
+        ),
+        None => println!("too few modes for a fit"),
+    }
+}
+
+struct Fit {
+    delta_pi: f64,
+    q: f64,
+    delta_nu: f64,
+    rms: f64,
+}
+
+/// Fit of the asymptotic relation of mixed dipole modes (Shibahashi 1979;
+/// Mosser et al. 2012), tan θ_p = q tan θ_g with θ_p = π(ν/Δν − ε_p) and
+/// θ_g = π(P/ΔΠ₁ − ε_g), to consecutive modes (periods increasing). Taking the
+/// arctangent on its continuous branch, the j-th mode has
+/// P_j = ΔΠ₁ [j + const + φ_j/π], φ = arctan(tan θ_p/q), which is linear in ΔΠ₁
+/// for given q, ε_p, Δν; those three are searched on a grid.
+fn fit(p: &[f64], delta_nu: f64) -> Option<Fit> {
+    use std::f64::consts::PI;
+    let n = p.len();
+    if n < 6 {
+        return None;
+    }
+    let mut best: Option<Fit> = None;
+    for i in 0..=16 {
+        let dnu = delta_nu * (0.92 + 0.01 * i as f64);
+        for j in 0..100 {
+            let eps = 0.01 * j as f64;
+            for k in 0..50 {
+                let q = 0.01 * 1.09f64.powi(k);
+                if q > 0.6 {
+                    break;
+                }
+                let f: Vec<f64> = p
+                    .iter()
+                    .enumerate()
+                    .map(|(j, p)| {
+                        let t = 1e6 / p / dnu - eps;
+                        let near = t.round();
+                        j as f64 + near + ((PI * (t - near)).tan() / q).atan() / PI
+                    })
+                    .collect();
+                let (mf, mp) = (f.iter().sum::<f64>() / n as f64, p.iter().sum::<f64>() / n as f64);
+                let sxy: f64 = f.iter().zip(p).map(|(f, p)| (f - mf) * (p - mp)).sum();
+                let sxx: f64 = f.iter().map(|f| (f - mf).powi(2)).sum();
+                let slope = sxy / sxx;
+                let ss: f64 = f.iter().zip(p).map(|(f, p)| (p - mp - slope * (f - mf)).powi(2)).sum();
+                let rms = (ss / n as f64).sqrt();
+                if slope > 0.0 && best.as_ref().is_none_or(|b| rms < b.rms) {
+                    best = Some(Fit { delta_pi: slope, q, delta_nu: dnu, rms });
+                }
+            }
+        }
+    }
+    best
 }

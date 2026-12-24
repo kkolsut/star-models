@@ -176,3 +176,35 @@ fn eigenfunction_and_splitting() {
         assert!(m.ledoux_c > -1.0 && m.ledoux_c < 1.0);
     }
 }
+
+/// Plan P.15: dipole modes of an evolved, centrally condensed star with the
+/// full equations. Takata's (2006) labels are unique and without gaps through
+/// the avoided crossings, and there is no f mode; on the ZAMS they agree with
+/// the Eckart–Scuflaire–Osaki labels of the Cowling approximation (which has
+/// a spurious dipole f mode).
+#[test]
+fn dipole_labels_of_a_subgiant() {
+    use stellar_core::{Evolution, EvolutionOptions, EvolutionStep, StopCondition};
+    let physics = Physics::analytic();
+    let zams = solve_model(&StarParams { n_points: 600, ..StarParams::sun() }, &physics, None, &mut NoControl).unwrap();
+    let full = ModeSolver::new(&zams.profile, 1, Approximation::Full).unwrap().scan(120.0, 2500.0);
+    let cowling = ModeSolver::new(&zams.profile, 1, Approximation::Cowling).unwrap().scan(120.0, 2500.0);
+    for n in [-1, 2, 5, 10, 18] {
+        let (a, b) = (find(&full, n).freq_uhz, find(&cowling, n).freq_uhz);
+        assert!((a / b - 1.0).abs() < 0.1, "n = {n}: {a} vs {b}");
+    }
+    let opts = EvolutionOptions { stop: StopCondition::AsFarAsPossible, pulsation: false, ..Default::default() };
+    let mut evo = Evolution::new(zams, opts);
+    while evo.model.globals.he_core_q < 0.05 {
+        let step = evo.step(&physics, &mut NoControl).unwrap();
+        assert!(matches!(step, EvolutionStep::Advanced { .. }), "{step:?}");
+    }
+    let m = &evo.model;
+    let g = &m.globals;
+    let spec =
+        ModeSolver::new(&m.profile, 1, Approximation::Full).unwrap().scan(0.5 * g.nu_max_uhz, 1.3 * g.nu_max_uhz);
+    let orders: Vec<i32> = spec.modes.iter().map(|m| m.n).collect();
+    eprintln!("subgiant (q_He {:.3}, ν_max {:.0} μHz): dipole orders {orders:?}", g.he_core_q, g.nu_max_uhz);
+    assert!(spec.modes.len() > 8 && !orders.contains(&0));
+    assert!(spec.missing.is_empty() && spec.duplicates.is_empty(), "{:?} {:?}", spec.missing, spec.duplicates);
+}

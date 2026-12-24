@@ -22,7 +22,9 @@
 //! * `mltpp`: MLT++ (plan P.17);
 //! * `nopred`, `cpform`: without predictive mixing, with the c_P form of
 //!   ε_grav (diagnostics); `maxsteps=<n>`: step limit;
-//! * `dx=<ΔX>`, `dlog=<Δ ln>`: time-step targets (defaults 0.01, 0.02);
+//! * `dx=<ΔX>`, `dlog=<Δ ln>`: time-step targets (defaults 0.01, 0.02; Δ ln is
+//!   doubled after the main sequence);
+//! * `dxs=<ΔX>`: limit in burning shells (default 0.1; 0: `dx` everywhere);
 //! * `ckpt=<file.json>`: write a checkpoint every 25 steps and resume from it
 //!   if it exists (the solution is rebuilt from the profile).
 
@@ -90,6 +92,10 @@ fn main() {
     }
     if let Some(v) = dlog {
         opts.dlog_target = v;
+        opts.dlog_target_post_ms = Some(2.0 * v);
+    }
+    if let Some(v) = kv("dxs").and_then(|v| v.parse::<f64>().ok()) {
+        opts.dx_shell_max = (v > 0.0).then_some(v);
     }
     if args.iter().any(|a| a == "mltpp") {
         opts.mlt_plus_plus = true;

@@ -148,6 +148,17 @@ pub struct EvolutionOptions {
     /// equilibrium where that takes less than the Kelvin–Helmholtz time
     /// ([`start_network`]). Off by default.
     pub full_network: bool,
+    /// Largest change of X or Y per step in a burning shell, where the centre is
+    /// already free of that fuel (plan P.4). Cells that hold less than this do
+    /// not limit the step: the network burns them implicitly. `None` (the
+    /// default): `dx_max` and 30% of the local value everywhere, which on the
+    /// red-giant branch ties the step to the traces of hydrogen at the inner
+    /// edge of the shell. Needs `full_network`.
+    pub dx_shell_max: Option<f64>,
+    /// `dlog_target` once the centre has run out of hydrogen (plan P.4). A thin
+    /// shell sweeps outward through the mesh, so ln P and ln T at the points it
+    /// passes change by much more than the star does. `None`: `dlog_target`.
+    pub dlog_target_post_ms: Option<f64>,
 }
 
 /// Initial ³He mass fraction of network runs (plan P.6): protosolar ³He plus
@@ -238,6 +249,8 @@ impl EvolutionOptions {
             predictive_mixing: true,
             he3_network: true,
             full_network: true,
+            dx_shell_max: Some(0.1),
+            dlog_target_post_ms: Some(0.04),
             max_steps: 20000,
             ..Self::default()
         }
@@ -268,6 +281,8 @@ impl Default for EvolutionOptions {
             mlt_plus_plus: false,
             he3_network: false,
             full_network: false,
+            dx_shell_max: None,
+            dlog_target_post_ms: None,
         }
     }
 }
@@ -361,7 +376,7 @@ impl Evolution {
         zams.globals.run = Some(RunTotals::start(&zams.globals));
         zams.globals.mdot_msun_yr = wind_mdot(&opts.wind, &zams);
         start_modes(&mut zams, &opts);
-        let dt = (0.1 * burn_limit_s(&zams, opts.dx_max) / YEAR).clamp(MIN_DT_YR, 1e6);
+        let dt = (0.1 * burn_limit_s(&zams, opts.dx_max, None) / YEAR).clamp(MIN_DT_YR, 1e6);
         Self {
             model: zams,
             dt_yr: dt,
@@ -568,7 +583,7 @@ impl Evolution {
             start_network(&mut self.model, physics);
         }
         self.model.mix_core_end = if self.opts.predictive_mixing && !self.model.params.mixing.diffusive() {
-            predictive_core_end(&self.model, physics)
+            predictive_core_end(&self.model, physics, self.dt_yr * YEAR)
         } else {
             None
         };
@@ -578,7 +593,7 @@ impl Evolution {
         let mdot = wind_mdot(&self.opts.wind, old);
         let mut dt = self
             .dt_yr
-            .min(burn_limit_s(old, self.opts.dx_max) / YEAR)
+            .min(burn_limit_s(old, self.opts.dx_max, self.opts.dx_shell_max.filter(|_| self.opts.full_network)) / YEAR)
             .min(wind_limit_yr(mass_old, mdot, self.opts.dm_max))
             .max(self.opts.min_dt_yr);
         let target_age = match self.opts.stop {
@@ -672,7 +687,11 @@ impl Evolution {
                     // Largest change relative to its target: the structure
                     // (dlog_target) and the post-main-sequence limits (plan P.4).
                     let change = max_change(&y_old, old.globals.luminosity, &m);
-                    let ratio = (change / self.opts.dlog_target).max(phase_change_ratio(old, &m, &self.opts));
+                    let dlog_target = match self.opts.dlog_target_post_ms {
+                        Some(d) if old.globals.x_c < X_EXHAUSTED => d,
+                        _ => self.opts.dlog_target,
+                    };
+                    let ratio = (change / dlog_target).max(phase_change_ratio(old, &m, &self.opts));
                     if ratio > self.opts.reject_factor && dt > self.opts.min_dt_yr && attempts < 12 {
                         dt *= 0.5;
                         continue;
@@ -861,20 +880,25 @@ fn fraction_limit(v: f64, dx_max: f64) -> f64 {
 }
 
 /// Largest time step [s] keeping the hydrogen, helium and carbon consumption
-/// per shell within limits.
-fn burn_limit_s(model: &StarModel, dx_max: f64) -> f64 {
+/// per shell within limits; `dx_shell`: see [`EvolutionOptions::dx_shell_max`].
+fn burn_limit_s(model: &StarModel, dx_max: f64, dx_shell: Option<f64>) -> f64 {
     let r = burning_rates(model);
     let p = &model.profile;
     let x_c: Vec<f64> = (0..p.len()).map(|k| p.c_o_at(k).0).collect();
-    let limit = |rates: &[f64], v: &[f64]| {
+    let limit = |rates: &[f64], v: &[f64], dx_shell: Option<f64>| {
+        let centre = v[0];
         rates
             .iter()
             .zip(v)
             .filter(|(rate, v)| **rate > 0.0 && **v > 1e-8)
-            .map(|(rate, v)| fraction_limit(*v, dx_max) / rate)
+            .filter_map(|(rate, v)| match dx_shell.filter(|_| centre < X_EXHAUSTED) {
+                Some(dx) => (*v > dx).then(|| dx / rate),
+                None => Some(fraction_limit(*v, dx_max) / rate),
+            })
             .fold(f64::INFINITY, f64::min)
     };
-    limit(&r.h, &p.x).min(limit(&r.he, &p.y)).min(limit(&r.c, &x_c))
+    // Carbon is made and burnt in the same gas: always the general rule.
+    limit(&r.h, &p.x, dx_shell).min(limit(&r.he, &p.y, dx_shell)).min(limit(&r.c, &x_c, None))
 }
 
 /// ∫X_C dm and ∫X_O dm of the produced carbon and oxygen [g].
@@ -1047,16 +1071,32 @@ pub fn core_overshoot(p: &Profile, zones: &[ConvectiveZone], alpha_ov: f64) -> O
     Some(CoreOvershoot { r_cc, r_ov, q_ov: at(&p.q, r_ov), k_ov })
 }
 
+/// Smallest superadiabaticity ∇_rad/∇_ad − 1 that predictive mixing leaves
+/// anywhere inside a helium-burning core (Paxton et al. 2018, §2.4: 0.005).
+pub const PREDICTIVE_SUPERAD_THRESHOLD: f64 = 0.005;
+
 /// Last point of the convective core extended by predictive mixing (plan P.9,
-/// after Paxton et al. 2018, ApJS 234, 34, §2): the next point outside the core
-/// is mixed into it tentatively (mass average of X, Y, Z₀, C, O); if it is then
-/// convective (∇_rad > ∇_ad, or ∇_L with the Ledoux option, evaluated with the
-/// EOS and opacity at its P, T, L, m and the mixed composition), the core
-/// grows by that point and the test is repeated. Growing helium-burning cores,
-/// whose edge becomes convective only once carbon and oxygen raise the
-/// opacity, then grow continuously instead of splitting. `None` without a
-/// convective core or when nothing is added.
-pub fn predictive_core_end(model: &StarModel, physics: &Physics) -> Option<usize> {
+/// after Paxton et al. 2018, ApJS 234, 34, §2, read 2026-12-24): the next point
+/// outside the core is mixed into it tentatively (mass average of every
+/// species); if it is then convective (∇_rad > ∇_ad, evaluated with the EOS and
+/// opacity at its P, T, L, m and the mixed composition; the mixed gas has no
+/// composition gradient, so the Ledoux criterion is the same), the core grows
+/// by that point and the test is repeated. Growing helium-burning cores, whose
+/// edge becomes convective only once carbon and oxygen raise the opacity, then
+/// grow continuously.
+///
+/// While the core burns helium (X_c < 10⁻³) the extension is also given up
+///
+/// * where it would lower ∇_rad/∇_ad − 1 below
+///   [`PREDICTIVE_SUPERAD_THRESHOLD`] at any point it makes part of the core,
+///   which would split the core at the minimum of ∇_rad (§2.4);
+/// * where the helium it brings in exceeds what the core burns in the coming
+///   step of `dt_s` seconds, so that Y_c never rises: this suppresses the
+///   core breathing pulses (their `predictive_avoid_reversal`). Whether these
+///   pulses are real is open; suppressing them is a choice.
+///
+/// `None` without a convective core or when nothing is added.
+pub fn predictive_core_end(model: &StarModel, physics: &Physics, dt_s: f64) -> Option<usize> {
     use crate::constants::{A_RAD, C as C_LIGHT, FOUR_PI as PI4, G as G_N};
     let p = &model.profile;
     let n = p.len();
@@ -1070,31 +1110,47 @@ pub fn predictive_core_end(model: &StarModel, physics: &Physics) -> Option<usize
     let mut mass: f64 = dm[..=b].iter().sum();
     let mut acc = [0.0; N_VALUES];
     for (k, &dmk) in dm.iter().enumerate().take(b + 1) {
-        let c = comp_k(k);
-        for (a, v) in acc.iter_mut().zip(c.values()) {
+        for (a, v) in acc.iter_mut().zip(comp_k(k).values()) {
             *a += dmk * v;
         }
     }
+    // ∇_rad/∇_ad − 1 of point k with composition c.
+    let excess = |k: usize, c: &Composition| {
+        let eos = physics.eos.eval(p.p[k], p.t[k], c);
+        let kappa = physics.opacity.kappa(eos.rho, p.t[k], c);
+        let nabla_rad = 3.0 * kappa * p.l[k] * p.p[k] / (4.0 * PI4 * A_RAD * C_LIGHT * G_N * p.m[k] * p.t[k].powi(4));
+        nabla_rad / eos.nabla_ad - 1.0
+    };
+    let helium_core = p.x[0] < X_EXHAUSTED && p.y[0] > 0.0;
+    // Helium the core burns in the step, per gram.
+    let y_core = acc[1] / mass;
+    let burnt = if helium_core {
+        let r = burning_rates(model);
+        (r.he[0] + r.c[0] / 3.0) * dt_s
+    } else {
+        f64::INFINITY
+    };
     // At most half of the remaining points: a guard, not a physical limit.
     let limit = b + (n - b) / 2;
     while b + 1 < limit {
         let k = b + 1;
-        let c = comp_k(k);
         let mut trial = acc;
-        for (a, v) in trial.iter_mut().zip(c.values()) {
+        for (a, v) in trial.iter_mut().zip(comp_k(k).values()) {
             *a += dm[k] * v;
         }
         let m_tot = mass + dm[k];
         let mixed = Composition::from_values(trial.map(|v| v / m_tot), model.params.f_cno);
-        let eos = physics.eos.eval(p.p[k], p.t[k], &mixed);
-        let kappa = physics.opacity.kappa(eos.rho, p.t[k], &mixed);
-        let nabla_rad = 3.0 * kappa * p.l[k] * p.p[k] / (4.0 * PI4 * A_RAD * C_LIGHT * G_N * p.m[k] * p.t[k].powi(4));
-        let nabla_crit = if model.params.mixing.ledoux && p.nabla_l.len() == n {
-            eos.nabla_ad + (p.nabla_l[k] - p.nabla_ad[k])
-        } else {
-            eos.nabla_ad
-        };
-        if !(nabla_rad > nabla_crit) {
+        if !(excess(k, &mixed) > 0.0) || mixed.y - y_core > burnt {
+            break;
+        }
+        // The core must stay convective behind its edge. Points that are
+        // already below the threshold do not count against the extension.
+        if helium_core
+            && (0..b).any(|i| {
+                let now = p.nabla_rad[i] / p.nabla_ad[i] - 1.0;
+                now > PREDICTIVE_SUPERAD_THRESHOLD && excess(i, &mixed) < PREDICTIVE_SUPERAD_THRESHOLD
+            })
+        {
             break;
         }
         acc = trial;
@@ -1597,9 +1653,9 @@ mod tests {
         m.profile.eps_pp = vec![0.0; n];
         m.profile.eps_cno = vec![0.0; n];
         m.profile.eps_3a = vec![0.0; n];
-        assert_eq!(burn_limit_s(&m, 0.01), f64::INFINITY);
+        assert_eq!(burn_limit_s(&m, 0.01, None), f64::INFINITY);
         m.profile.eps_3a[0] = 1e3;
-        let limit = burn_limit_s(&m, 0.01);
+        let limit = burn_limit_s(&m, 0.01, None);
         assert!(limit.is_finite() && limit > 0.0);
         // ΔY = min(0.01, 0.3 Y) at the rate ε_3α / Q_He.
         let expected = 0.01 / (1e3 / Q_HE);

@@ -32,7 +32,8 @@
 //! (Gram–Schmidt, positive factors) on the way, so D is continuous for ω̄ > 0
 //! and has no poles. Roots are bracketed by a scan whose step follows the local
 //! asymptotic mode spacing, refined by Brent's method, and labelled by the
-//! Eckart–Scuflaire–Osaki scheme; a jump of the order between neighbouring modes
+//! Eckart–Scuflaire–Osaki scheme (dipole modes of the full problem by Takata's
+//! 2006 form of it); a jump of the order between neighbouring modes
 //! triggers a finer scan of that interval, and whatever is still missing is
 //! reported. The eigenfunction is the null vector of the banded system of the
 //! same difference equations ([`NonRadialBvp`]), found by inverse iteration.
@@ -527,7 +528,8 @@ fn null_vector(p: &dyn BvpProblem) -> Result<Vec<f64>, String> {
 pub struct NonRadialMode {
     pub l: u32,
     /// Radial order n = n_p − n_g (Eckart–Scuflaire–Osaki): n > 0 p modes,
-    /// n = 0 the f mode, n < 0 g modes.
+    /// n = 0 the f mode, n < 0 g modes. Dipole modes of the full problem: Takata
+    /// (2006), n = n_p − n_g + 1 for n_p ≥ n_g and n_p − n_g otherwise (no f mode).
     pub n: i32,
     pub n_p: u32,
     pub n_g: u32,
@@ -775,12 +777,16 @@ impl<'a> ModeSolver<'a> {
         let num = integrate(&|k| 2.0 * xi_r[k] * xi_h[k] + xi_h[k] * xi_h[k]);
         let ledoux_c = if self.l == 0 { 0.0 } else { num }; // the denominator is 1 now
         let inertia = 1.0 / (xi_r[n - 1] * xi_r[n - 1]);
-        let (n_p, n_g) = eso_nodes(&y1, &y2);
+        let dipole = self.l == 1 && self.approximation == Approximation::Full;
+        let (n_p, n_g) = if dipole { self.takata_nodes(&y, w2) } else { eso_nodes(&y1, &y2) };
+        // Radial modes of the full problem count the centre; dipole modes have
+        // no f mode (Takata 2006).
+        let shift = i32::from(self.l == 0 && self.approximation == Approximation::Full || dipole && n_p >= n_g);
         let omega = omega_bar * c.omega_unit();
         let freq_uhz = omega / std::f64::consts::TAU * 1e6;
         Ok(NonRadialMode {
             l: self.l,
-            n: n_p as i32 - n_g as i32 + i32::from(self.l == 0 && self.approximation == Approximation::Full),
+            n: n_p as i32 - n_g as i32 + shift,
             n_p,
             n_g,
             omega2: w2,
@@ -793,6 +799,37 @@ impl<'a> ModeSolver<'a> {
             xi_r,
             xi_h,
         })
+    }
+
+    /// Node counts of a dipole mode of the full problem after Takata (2006,
+    /// PASJ 58, 893): the Eckart–Scuflaire–Osaki rule, which fails for the mixed
+    /// dipole modes of centrally condensed stars, applied to
+    ///
+    ///   𝒴₁ = (1 − U/3) y₁ + (y₃ − y₄)/3,  𝒴₂ = y₂ − y₃ − y₁
+    ///
+    /// (eqs. 69, 70 as in GYRE 7.0, `gyre_wave.fpp`; both vanish for a rigid
+    /// displacement of the star). The count starts at the inner turning point:
+    /// below it the solution is evanescent and 𝒴₁ is a small difference.
+    fn takata_nodes(&self, y: &[f64], w2: f64) -> (u32, u32) {
+        let c = &self.coeffs;
+        let n = c.len();
+        let inside = |k: usize| {
+            let (w, ll) = (c.c1[k] * w2, 2.0);
+            (ll / w - c.vg[k]) * (w - c.astar[k]) < 0.0
+        };
+        let start = (0..n).find(|&k| inside(k)).unwrap_or(0);
+        let (a, b): (Vec<f64>, Vec<f64>) = (start..n)
+            .map(|k| {
+                let v = &y[4 * k..4 * k + 4];
+                ((1.0 - c.u[k] / 3.0) * v[0] + (v[2] - v[3]) / 3.0, v[1] - v[2] - v[0])
+            })
+            .unzip();
+        eso_nodes(&a, &b)
+    }
+
+    /// Order following `n` (dipole modes of the full problem have no n = 0).
+    fn next_order(&self, n: i32) -> i32 {
+        if n == -1 && self.l == 1 && self.approximation == Approximation::Full { 1 } else { n + 1 }
     }
 
     fn uhz_to_omega_bar(&self, f: f64) -> f64 {
@@ -846,7 +883,7 @@ impl<'a> ModeSolver<'a> {
         for frac in [0.05, 0.01] {
             let gaps: Vec<(f64, f64)> = modes
                 .windows(2)
-                .filter(|p| p[1].n - p[0].n > 1)
+                .filter(|p| p[1].n > self.next_order(p[0].n))
                 .map(|p| (p[0].omega2.sqrt(), p[1].omega2.sqrt()))
                 .collect();
             if gaps.is_empty() {
@@ -871,7 +908,7 @@ impl<'a> ModeSolver<'a> {
             if p[1].n == p[0].n {
                 duplicates.push(p[0].n);
             }
-            missing.extend(p[0].n + 1..p[1].n);
+            missing.extend(self.next_order(p[0].n)..p[1].n);
         }
         ModeSpectrum {
             l: self.l,
