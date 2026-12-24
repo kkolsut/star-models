@@ -149,9 +149,12 @@ pub struct EvolutionOptions {
     /// equilibrium where that takes less than the Kelvin–Helmholtz time
     /// ([`start_network`]). Off by default.
     pub full_network: bool,
-    /// Largest change of X or Y per step in a burning shell, where the centre is
-    /// already free of that fuel (plan P.4). Cells that hold less than this do
-    /// not limit the step: the network burns them implicitly. `None` (the
+    /// Largest consumption of X or Y per step (at the starting rate) in a
+    /// burning shell, where the centre is already free of that fuel (plan P.4).
+    /// Cells that hold less than this do not limit the step: the network burns
+    /// them implicitly. The hydrogen shell is burnt in the frame of the moving
+    /// shell, so 0.5 is accurate: L at a given age within 0.04% of steps six
+    /// times shorter (1 M☉, L = 135 L☉). `None` (the
     /// default): `dx_max` and 30% of the local value everywhere, which on the
     /// red-giant branch ties the step to the traces of hydrogen at the inner
     /// edge of the shell. Needs `full_network`.
@@ -250,7 +253,7 @@ impl EvolutionOptions {
             predictive_mixing: true,
             he3_network: true,
             full_network: true,
-            dx_shell_max: Some(0.1),
+            dx_shell_max: Some(0.5),
             dlog_target_post_ms: Some(0.04),
             max_steps: 20000,
             ..Self::default()
@@ -308,6 +311,9 @@ pub const DEGENERATE_CORE_ETA: f64 = 1.0;
 /// star ignites at η_c ≈ 1.7 without L_He ever exceeding L, a core built up on
 /// the red-giant branch of a 1–2 M☉ star at η_c ≳ 10 (measured, plan P.10).
 pub const HELIUM_FLASH_ETA: f64 = 3.0;
+/// Largest mass of the helium layer above the C/O core, as a fraction of the
+/// helium core, for which a helium-shell flash counts as a thermal pulse.
+pub const THIN_INTERSHELL: f64 = 0.1;
 /// Helium-burning luminosity [L☉] that marks helium ignition in a degenerate
 /// core (η_c > [`DEGENERATE_CORE_ETA`]), where runs with the red-giant core
 /// physics stop: the helium flash itself is not modelled. 10 L☉ is the MESA
@@ -565,7 +571,10 @@ impl Evolution {
     /// early AGB the smallest L_He is tracked; a helium-shell flash, L_He above
     /// 10× that minimum and above the hydrogen-burning luminosity, marks the
     /// first thermal pulse, and every later model is on the thermally pulsing
-    /// AGB.
+    /// AGB. Both count only while the helium layer between the two shells is
+    /// thin ([`THIN_INTERSHELL`]): the ignition of the helium shell at the end of
+    /// core helium burning also raises L_He tenfold, but the layer is then
+    /// still most of the core (found in the 3 M☉ run).
     fn thermal_pulse_check(lhe_min: &mut f64, pulsing: &mut bool, phase: Phase, m: &StarModel) -> Phase {
         if *pulsing {
             return Phase::ThermallyPulsingAgb;
@@ -574,6 +583,10 @@ impl Evolution {
             return phase;
         }
         let g = &m.globals;
+        if g.he_core_q - g.co_core_q > THIN_INTERSHELL * g.he_core_q {
+            *lhe_min = f64::INFINITY;
+            return phase;
+        }
         *lhe_min = lhe_min.min(g.l_he_lsun);
         if g.l_he_lsun > 10.0 * *lhe_min && g.l_he_lsun > g.l_h_lsun {
             *pulsing = true;
@@ -1241,6 +1254,103 @@ pub fn advance_composition(model: &StarModel, physics: &Physics, dt_s: f64) -> (
     }
 }
 
+/// A hydrogen-burning shell during one step (plan P.4). The shell sweeps outward
+/// in mass and takes its temperature and density profile along; burning at the
+/// old profile held fixed in mass is wrong as soon as the shell moves by a good
+/// part of its thickness, which forced very short steps on the red-giant
+/// branch. Instead the hydrogen-burning rate coefficients at mass m and time t
+/// into the step are those of the old model at m − ΔM t/Δt, with the growth of the
+/// core ΔM = Δt ∫(dX/dt) dm / X_env from the old model.
+struct MovingShell {
+    /// ΔM / M.
+    dq: f64,
+    /// First and last point (with hydrogen) whose rates are shifted.
+    first: usize,
+    last: usize,
+    /// m/M of the points the coefficients are kept for: up to `last`, from ΔM
+    /// below `first`.
+    q: Vec<f64>,
+    /// ln k of the hydrogen reactions there, as if a trace of hydrogen were
+    /// present everywhere.
+    ln_k: Vec<[f64; 6]>,
+}
+
+/// Growth of the hydrogen-exhausted core in a step, in units of M: the
+/// hydrogen burnt at the rates of `model` over the envelope's X. 0 while there
+/// is hydrogen in the centre.
+fn shell_advance(model: &StarModel, dt_s: f64) -> f64 {
+    let p = &model.profile;
+    if !(p.x[0] < X_EXHAUSTED) {
+        return 0.0;
+    }
+    let rates = burning_rates(model).h;
+    let burnt: f64 = rates.iter().zip(&point_masses(&p.m)).map(|(r, d)| r * d).sum::<f64>() * dt_s;
+    burnt / p.x[p.len() - 1].max(X_EXHAUSTED) / model.mass_g()
+}
+
+impl MovingShell {
+    /// Stages of the step: the shell moves by ΔM/`STAGES` in each.
+    const STAGES: usize = 8;
+
+    fn new(model: &StarModel, physics: &Physics, dt_s: f64) -> Option<Self> {
+        let p = &model.profile;
+        let n = p.len();
+        let dq = shell_advance(model, dt_s);
+        if !(dq > 0.0) {
+            return None;
+        }
+        let first = (0..n).find(|&k| p.x[k] > 0.0)?;
+        let rates = burning_rates(model).h;
+        // Outward to where the rate has fallen to 10⁻⁶ of its peak, displaced.
+        let peak = rates.iter().copied().fold(0.0, f64::max);
+        let top = (0..n).rev().find(|&k| rates[k] > 1e-6 * peak)?;
+        let last = p.q.partition_point(|&q| q < p.q[top] + dq).min(n - 1);
+        let lo = p.q.partition_point(|&q| q < p.q[first] - dq).saturating_sub(1);
+        let ln_k = (lo..=last)
+            .map(|k| {
+                let c = p.composition_at(k, model.params.f_cno);
+                let c = Composition { x: c.x.max(1e-20), ..c };
+                let v = physics.nuclear.network_coefficients(p.rho[k], p.t[k], p.eta[k], &c);
+                std::array::from_fn(|r| v.map_or(0.0, |v| v[r]).max(1e-300).ln())
+            })
+            .collect();
+        Some(Self { dq, first, last, q: p.q[lo..=last].to_vec(), ln_k })
+    }
+
+    fn reaches(&self, k: usize) -> bool {
+        (self.first..=self.last).contains(&k)
+    }
+
+    /// The network at mass coordinate `q` over the step; `fixed`: the
+    /// coefficients of the point itself, used for the helium reactions.
+    fn integrate(
+        &self,
+        q: f64,
+        fixed: &crate::physics::network::Coefficients,
+        c: &Composition,
+        dt_s: f64,
+    ) -> ([f64; 8], [f64; 10]) {
+        use crate::physics::network;
+        let mut x = network::species(c);
+        let mut counts = [0.0; network::NR];
+        for i in 0..Self::STAGES {
+            let at = q - self.dq * (i as f64 + 0.5) / Self::STAGES as f64;
+            let j = self.q.partition_point(|&v| v < at).clamp(1, self.q.len() - 1);
+            let w = ((at - self.q[j - 1]) / (self.q[j] - self.q[j - 1])).clamp(0.0, 1.0);
+            let mut k = *fixed;
+            for (r, k) in k.iter_mut().enumerate().take(6) {
+                *k = (self.ln_k[j - 1][r] + w * (self.ln_k[j][r] - self.ln_k[j - 1][r])).exp();
+            }
+            let (new, n) = network::integrate(&k, x, dt_s / Self::STAGES as f64);
+            x = new;
+            for (a, b) in counts.iter_mut().zip(&n) {
+                *a += b;
+            }
+        }
+        (x, counts)
+    }
+}
+
 /// Burn the mixed composition with the full network (plan P.6) at the
 /// previous model's ρ, T: a mixed zone as one unit, with uniform composition and
 /// the mass average of its rate coefficients, every other point on its own.
@@ -1258,6 +1368,7 @@ fn burn_network(
     let coefficients = |k: usize, c: &Composition| {
         physics.nuclear.network_coefficients(p.rho[k], p.t[k], p.eta[k], c).unwrap_or([0.0; NR])
     };
+    let shell = MovingShell::new(model, physics, dt_s);
     let mut fuel = [0.0; 3];
     let mut zones = mixed_runs(model).into_iter().peekable();
     let mut k = 0;
@@ -1277,7 +1388,10 @@ fn burn_network(
                 *m += v * dm[i] / mass.max(f64::MIN_POSITIVE);
             }
         }
-        let (x, counts) = network::integrate(&mean, network::species(&c), dt_s);
+        let (x, counts) = match &shell {
+            Some(s) if end == k && c.x > 0.0 && s.reaches(k) => s.integrate(p.q[k], &mean, &c, dt_s),
+            _ => network::integrate(&mean, network::species(&c), dt_s),
+        };
         let e = |r: std::ops::Range<usize>| r.map(|r| counts[r] * ENERGY[r]).sum::<f64>() * mass;
         fuel[0] += e(0..6);
         fuel[1] += e(6..7);
@@ -1645,13 +1759,30 @@ mod tests {
         // A thermal pulse: L_He ten times its early-AGB minimum and above L_H.
         let (mut lmin, mut pulsing) = (f64::INFINITY, false);
         let quiet = with(&|g| {
+            g.he_core_q = 0.55;
+            g.co_core_q = 0.53;
             g.l_he_lsun = 10.0;
             g.l_h_lsun = 100.0;
         });
         let pulse = with(&|g| {
+            g.he_core_q = 0.55;
+            g.co_core_q = 0.53;
             g.l_he_lsun = 1e5;
             g.l_h_lsun = 100.0;
         });
+        // The helium shell igniting around a small C/O core is not a pulse.
+        let thick = |l_he: f64| {
+            with(&|g| {
+                g.he_core_q = 0.55;
+                g.co_core_q = 0.2;
+                g.l_he_lsun = l_he;
+                g.l_h_lsun = 10.0;
+            })
+        };
+        for l_he in [1.0, 100.0] {
+            let m = thick(l_he);
+            assert_eq!(Evolution::thermal_pulse_check(&mut lmin, &mut pulsing, Phase::EarlyAgb, &m), Phase::EarlyAgb);
+        }
         assert_eq!(Evolution::thermal_pulse_check(&mut lmin, &mut pulsing, Phase::EarlyAgb, &quiet), Phase::EarlyAgb);
         assert_eq!(
             Evolution::thermal_pulse_check(&mut lmin, &mut pulsing, Phase::EarlyAgb, &pulse),

@@ -175,6 +175,10 @@ struct Args {
     /// (hours to days for a run to helium ignition)
     #[arg(long)]
     red_giant: bool,
+    /// The physics for runs past the main sequence (plan P.18): --red-giant with the Coulomb corrections of the
+    /// ions in the EOS. Use with --evolve --post-ms
+    #[arg(long)]
+    post_ms_physics: bool,
     /// Non-radial (and radial) oscillation modes of the static model: comma-separated degrees, e.g. 0,1,2.
     /// The range runs from the g mode of order ~20 to the acoustic cut-off. l = 0 uses the full equations
     #[arg(long, value_delimiter = ',')]
@@ -264,6 +268,9 @@ struct Args {
 
 /// Physics options from the command line.
 fn physics_options(args: &Args) -> Result<PhysicsOptions> {
+    if args.post_ms_physics {
+        return Ok(PhysicsOptions::post_main_sequence());
+    }
     if args.red_giant {
         return Ok(PhysicsOptions::red_giant());
     }

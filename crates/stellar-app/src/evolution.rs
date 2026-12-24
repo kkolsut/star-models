@@ -392,6 +392,10 @@ pub enum StopChoice {
     AsFarAsPossible,
     /// End of core helium burning (plan P.8).
     EndOfCoreHelium,
+    /// First thermal pulse on the AGB (plans P.8, P.16).
+    FirstThermalPulse,
+    /// Carbon ignition (plans P.8, P.12).
+    CarbonIgnition,
 }
 
 pub struct EvolutionSettings {
@@ -437,6 +441,8 @@ impl EvolutionSettings {
             StopChoice::Age => StopCondition::Age(self.target_age_gyr * 1e9),
             StopChoice::AsFarAsPossible => StopCondition::AsFarAsPossible,
             StopChoice::EndOfCoreHelium => StopCondition::EndOfCoreHelium,
+            StopChoice::FirstThermalPulse => StopCondition::FirstThermalPulse,
+            StopChoice::CarbonIgnition => StopCondition::CarbonIgnition,
         };
         let wind = if self.wind {
             Wind::Standard { efficiency: self.wind_efficiency, reimers_eta: self.reimers_eta }

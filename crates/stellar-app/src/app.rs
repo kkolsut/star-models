@@ -947,6 +947,20 @@ impl StarApp {
                     o = PhysicsOptions::red_giant();
                 }
                 if ui
+                    .button("Post-main sequence")
+                    .on_hover_text(
+                        "The red-giant physics with the Coulomb corrections of the ions, and the evolution options for \
+                         runs past the main sequence (Evolution › Post-main-sequence options: full reaction network, \
+                         energy form of ε_grav, predictive mixing, finer mesh and time-step control, helium flash \
+                         followed). About a second per model at 400 points and 1000–4000 models per run on a \
+                         desktop (asks before switching on)",
+                    )
+                    .clicked()
+                {
+                    o = PhysicsOptions::post_main_sequence();
+                    self.evo_settings.post_ms = true;
+                }
+                if ui
                     .button("Calibrated Sun")
                     .on_hover_text(
                         "All upgrades with the solar calibration (plan 8.6): Y₀ = 0.2929, Z₀ = 0.01967 \
