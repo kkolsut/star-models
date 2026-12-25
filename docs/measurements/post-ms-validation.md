@@ -184,8 +184,8 @@ said that `fenv=0.016` gave the same as no overshoot through five pulses; that c
 the option.)
 
 2 M☉ ov: nine pulses without wind and overshoot, then six with both (0.126, 0.008); L_He 4 × 10⁴ to 1.3 × 10⁶ L☉, core
-0.497 to 0.533 M☉, no dredge-up yet (λ ≤ 0.08). 5 M☉ ov with wind, no overshoot at the pulses: six pulses, T = 4.4 × 10⁷ K at the base of the envelope:
-*hot-bottom burning*, surface C/O falls from 0.322 to 0.302 and N/O rises from 0.581 to 0.602, without dredge-up.
+0.497 to 0.533 M☉, no dredge-up yet (λ ≤ 0.08). 5 M☉ ov with wind, no overshoot at the pulses: six pulses, T = 4 to 7 × 10⁷ K at the base of the envelope:
+*hot-bottom burning*, surface C/O falls from 0.322 to 0.298 and N/O rises from 0.581 to 0.606, without dredge-up.
 
 Against the NuGrid models at Z = 0.02 (Pignatari et al. 2016, arXiv:1307.6961, Table 1, read 2026-12-25; f = 0.126 and
 0.008):
