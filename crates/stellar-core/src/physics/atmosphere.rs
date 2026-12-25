@@ -357,6 +357,9 @@ pub fn integrate(
     sol
 }
 
+/// Relative accuracy of the photospheric radius, far below that of the solver.
+const SURFACE_TOL: f64 = 1e-11;
+
 /// Surface conditions for a star of mass `m` whose last mesh point is at
 /// radius `r_n` with luminosity `l`: the photospheric radius R = r_n + Δr, Δr the
 /// height of the atmosphere at the gravity and T_eff that follow from R
@@ -395,7 +398,7 @@ pub fn surface_from(
     for _ in 0..12 {
         sol = integrate(phys, a, alpha, comp, G * m / (r * r), effective_temperature(l, r));
         let miss = r_n + sol.dr - r;
-        if !(miss.abs() > 1e-13 * r) {
+        if !(miss.abs() > SURFACE_TOL * r) {
             break;
         }
         // d(miss)/dR ≈ −1: substitution is the first step.

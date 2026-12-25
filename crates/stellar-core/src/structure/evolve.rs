@@ -386,6 +386,8 @@ pub struct Evolution {
     /// Why the last failed attempt of the latest step failed (`None`: every
     /// attempt converged), for diagnosis.
     pub last_failure: Option<String>,
+    /// Derivatives of the atmosphere, reused from step to step (plan P.1).
+    atm_slopes: super::equations::SharedSlopes,
     /// Remeshing hit its limit on the number of points in some step of the
     /// run (plan P.3): burning shells or steps were not resolved as asked.
     pub mesh_capped: bool,
@@ -457,6 +459,7 @@ impl Evolution {
             pulsing: false,
             before: std::collections::VecDeque::new(),
             last_failure: None,
+            atm_slopes: Default::default(),
             mesh_capped: false,
         }
     }
@@ -487,6 +490,7 @@ impl Evolution {
             pulsing: false,
             before: std::collections::VecDeque::new(),
             last_failure: None,
+            atm_slopes: Default::default(),
             mesh_capped: false,
         }
     }
@@ -517,6 +521,7 @@ impl Evolution {
             pulsing,
             before: std::collections::VecDeque::new(),
             last_failure: None,
+            atm_slopes: Default::default(),
             mesh_capped: false,
         }
     }
@@ -770,6 +775,7 @@ impl Evolution {
             prev.comp_old = comp_old;
             prev.l_peak = l_peak;
             prev.staggered = self.opts.staggered;
+            prev.atm_slopes = self.atm_slopes.clone();
             if prev.energy_form() {
                 // The mixed zones with the gas up to the neighbouring points, over
                 // which the mixing step and the remapping spread the change.

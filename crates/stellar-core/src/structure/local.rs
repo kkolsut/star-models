@@ -72,7 +72,7 @@ pub fn evaluate(
 
 /// Key of the microphysics memo: ρ, T, η and the composition.
 type MicroKey = [u64; 15];
-type MicroValue = (f64, NuclearRates, NeutrinoLosses);
+pub(crate) type MicroValue = (f64, NuclearRates, NeutrinoLosses);
 
 const MICRO_MEMO: usize = 8;
 
@@ -160,7 +160,25 @@ pub fn evaluate_memo(
     f_p: f64,
 ) -> LocalState {
     let eos = phys.eos.eval(p, t, comp);
-    let (kappa, nuc, nu) = microphysics(phys, memo, eos.rho, t, eos.eta, comp);
+    let micro = microphysics(phys, memo, eos.rho, t, eos.eta, comp);
+    transport(phys, eos, micro, mltpp_alpha, alpha_mlt, m, r, p, t, l, f_p)
+}
+
+/// The state from the EOS, (κ, ε_nuc, ε_ν) and the convection at (m, r, L).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn transport(
+    phys: &Physics,
+    eos: EosState,
+    (kappa, nuc, nu): MicroValue,
+    mltpp_alpha: f64,
+    alpha_mlt: f64,
+    m: f64,
+    r: f64,
+    p: f64,
+    t: f64,
+    l: f64,
+    f_p: f64,
+) -> LocalState {
     let g = G * m / (r * r) * f_p;
     let hp = p / (eos.rho * g);
     let nabla_rad = 3.0 * kappa * l * p / (4.0 * FOUR_PI * A_RAD * C * G * m * t.powi(4) * f_p);

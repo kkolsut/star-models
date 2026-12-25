@@ -15,9 +15,11 @@
 //! * `nocoulomb`: EOS without the Coulomb corrections (plan P.2);
 //! * `eqnet`, `he3net`: pp and CNO in equilibrium, or only ³He out of it,
 //!   instead of the full network (plan P.6);
+//! * `x=<X>`, `z=<Z>`: composition;
 //! * `ov=<α_ov>`: step overshoot of the convective core (MIST: about 0.2);
 //! * `fenv=<f>`: exponential overshoot below the convective envelope (plan
 //!   P.16), which switches to mixing by diffusion;
+//! * `settling`: gravitational settling of helium and metals (plan 8.5);
 //! * `fca=<f>`: multiplier of the ¹²C(α,γ) rate (1: CF88);
 //! * `keep=<dir>`: store a checkpoint at the start of every phase there;
 //! * `grey`: integrated grey atmosphere instead of Krishna Swamy (plan P.7);
@@ -40,6 +42,7 @@ use stellar_core::physics::mass_loss::{REIMERS_ETA_DEFAULT, Wind};
 use stellar_core::physics::nuclear::AnalyticNuclear;
 use stellar_core::physics::options::{AtmosphereChoice, PhysicsOptions};
 use stellar_core::structure::evolve::FlashTreatment;
+use stellar_core::structure::model::MixingParams;
 use stellar_core::{
     Evolution, EvolutionOptions, EvolutionStep, NoControl, Phase, Physics, SolveControl, SolveEvent, StarModel,
     StarParams, StopCondition, solve_model,
@@ -59,6 +62,11 @@ const SSE: [(f64, f64, f64, f64, f64, f64); 9] = [
     (10.0, 24.288, 25126.0, 14488.0, 2.7565, 2.1960),
     (15.0, 12.600, 69862.0, 81305.0, 1.3823, 3.7969),
 ];
+
+/// The options without and with a value.
+const FLAGS: [&str; 11] =
+    ["nocoulomb", "grey", "wind", "vw", "mltpp", "nopred", "cpform", "eqnet", "he3net", "settling", "verbose"];
+const VALUES: [&str; 11] = ["x", "z", "ov", "fenv", "fca", "keep", "maxsteps", "dx", "dlog", "dxs", "ckpt"];
 
 /// Prints every Newton iteration (option `verbose`).
 struct Verbose(bool);
@@ -95,6 +103,17 @@ fn main() {
     let dlog: Option<f64> = kv("dlog").and_then(|v| v.parse().ok());
     let ckpt = kv("ckpt");
     let out = args.iter().skip(4).find(|a| a.ends_with(".csv")).cloned().unwrap_or_else(|| "post_ms.csv".into());
+
+    // An option that is not known would be ignored without a word.
+    for a in args.iter().skip(4) {
+        let known = match a.split_once('=') {
+            Some((key, value)) => {
+                VALUES.contains(&key) && (matches!(key, "ckpt" | "keep") || value.parse::<f64>().is_ok())
+            }
+            None => FLAGS.contains(&a.as_str()) || a.ends_with(".csv"),
+        };
+        assert!(known, "unknown option {a}");
+    }
 
     let stop = match stop_key {
         "tip" | "max" => StopCondition::AsFarAsPossible,
@@ -156,14 +175,20 @@ fn main() {
     }
     let params = StarParams {
         mass,
-        x: 0.70,
-        z: 0.02,
+        x: kv("x").and_then(|v| v.parse().ok()).unwrap_or(0.70),
+        z: kv("z").and_then(|v| v.parse().ok()).unwrap_or(0.02),
         alpha_mlt: 2.02,
         n_points,
         alpha_ov: kv("ov").and_then(|v| v.parse().ok()).unwrap_or(0.0),
+        mixing: MixingParams {
+            f_ov_env: kv("fenv").map_or(0.0, |v| v.parse().expect("fenv=<number>")),
+            settling: args.iter().any(|a| a == "settling"),
+            ..Default::default()
+        },
         ..StarParams::sun()
     };
     println!("# {mass} M☉, {n_points} points, stop {stop_key}; {}", physics.describe());
+    println!("# overshoot {}, {:?}", params.alpha_ov, params.mixing);
 
     let t0 = Instant::now();
     let resumed = ckpt.as_deref().and_then(load_checkpoint);

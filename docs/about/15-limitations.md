@@ -103,7 +103,7 @@ include them (detailed model atmospheres excepted).
   $`2 \times 10^{-6}`$ of gravity.
 * Carbon burning and everything after it: runs stop at carbon ignition ($`T_c = 6 \times 10^8`$ K).
 * Carbon stars. The opacity tables have scaled-solar metals, so results are not valid once the surface C/O
-  approaches 1. No third dredge-up occurred in the seven pulses computed for 3 M☉.
+  approaches 1. No third dredge-up occurred in the seven pulses computed for 3 M☉ without overshoot below the envelope.
 
 ## Planned
 

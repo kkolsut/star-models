@@ -137,6 +137,12 @@ const MEMO_SIZE: usize = 8;
 /// Last converged η: (flags, ln P, ln T, X, Z, η).
 type LastEta = Option<(u8, f64, f64, f64, f64, f64)>;
 
+/// ∂ln P/∂η at fixed T and ∂ln P/∂ln T at fixed η of the last state.
+type LastSlopes = Option<(f64, f64)>;
+
+/// A root met to the rounding of ln P.
+const ROOT_ROUNDING: f64 = 4.0 * f64::EPSILON;
+
 thread_local! {
     /// Use the quadrature instead of the table for the Fermi–Dirac integrals
     /// (plan 6.6; for comparisons, see [`with_exact_integrals`]).
@@ -145,6 +151,10 @@ thread_local! {
     /// state is close (purely a speed-up; the result is converged to the same
     /// tolerance either way).
     static LAST_ETA: std::cell::Cell<LastEta> = const { std::cell::Cell::new(None) };
+    /// The slopes at [`LAST_ETA`], which extrapolate its η to the next state and
+    /// start the secant iteration (plan P.1): two evaluations for the states of
+    /// a finite-difference Jacobian.
+    static LAST_SLOPES: std::cell::Cell<LastSlopes> = const { std::cell::Cell::new(None) };
     /// The last few states (exact repeats of (P, T, X, Y, Z)).
     static MEMO: std::cell::RefCell<Vec<([u64; 7], EosState)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -357,8 +367,13 @@ impl FermiDiracEos {
                     && (lt - lt0).abs() < 0.1
                     && (c.x - x0).abs() < 0.02
                     && (c.z - z0).abs() < 0.01)
-                    .then_some(eta0)
+                    .then_some((eta0, lp0, lt0))
             })
+        });
+        let slopes = LAST_SLOPES.with(|s| s.get()).filter(|_| warm.is_some());
+        let warm = warm.map(|(eta0, lp0, lt0)| match slopes {
+            Some((p_e, p_t)) => eta0 + (((lp - lp0) - p_t * (lt - lt0)) / p_e).clamp(-1.0, 1.0),
+            None => eta0,
         });
         let mut eta = warm.unwrap_or_else(|| eta_guess(n0, t, theta).clamp(-90.0, 5e3));
         let f = |eta: f64| -> Result<(f64, Point), String> {
@@ -376,7 +391,7 @@ impl FermiDiracEos {
         // Previous iterate for the secant slope.
         let mut prev: Option<(f64, f64)> = None;
         for _ in 0..200 {
-            if r == 0.0 {
+            if r.abs() <= ROOT_ROUNDING * lp.abs() {
                 break;
             }
             if r < 0.0 {
@@ -386,6 +401,7 @@ impl FermiDiracEos {
             }
             let d = match prev {
                 Some((e0, r0)) if e0 != eta && r0 != r => (r - r0) / (eta - e0),
+                None if slopes.is_some() => slopes.map_or(1.0, |s| s.0) * if radiative { p / gas } else { 1.0 },
                 _ => {
                     let h = 1e-6 * eta.abs().max(1.0);
                     let (rp, _) = f(eta + h)?;
@@ -415,6 +431,7 @@ impl FermiDiracEos {
             return Err(format!("η iteration did not converge at P = {p:e}, T = {t:e}"));
         }
         LAST_ETA.with(|cell| cell.set(Some((flags, lp, lt, c.x, c.z, eta))));
+        LAST_SLOPES.with(|s| s.set(None));
         Ok((eta, pt))
     }
 
@@ -442,6 +459,9 @@ impl FermiDiracEos {
         let (p_t, r_t, h_t) = (d(tp.ln_p, tm.ln_p, ht), d(tp.ln_rho, tm.ln_rho, ht), d(tp.h, tm.h, ht));
         if !(p_e > 0.0) {
             return Err(format!("P not increasing with η at P = {p:e}, T = {t:e}"));
+        }
+        if p_t.is_finite() && p_e.is_finite() {
+            LAST_SLOPES.with(|s| s.set(Some((p_e, p_t))));
         }
         let alpha = r_e / p_e;
         let delta = -(r_t - r_e * p_t / p_e);

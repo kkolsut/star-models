@@ -2264,7 +2264,8 @@ fn limitations(ui: &mut Ui, dark: bool) {
     bullet(
         ui,
         "Carbon stars. The opacity tables have scaled-solar metals, so results are not valid once the surface C/O \
-         approaches 1. No third dredge-up occurred in the seven pulses computed for 3 M☉.",
+         approaches 1. No third dredge-up occurred in the seven pulses computed for 3 M☉ without \
+         overshoot below the envelope.",
     );
     sub(ui, "Planned");
     p(ui, "• A web version.");

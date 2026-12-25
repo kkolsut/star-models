@@ -48,7 +48,7 @@
 //!   T = T_atm(τ_fit) and P = P_atm(τ_fit) for T_eff from L = 4πR²σT_eff⁴ with
 //!   the photospheric radius R = r_N + Δr (see [`crate::physics::atmosphere`])
 
-use super::local::{LocalState, MicroMemo, centrifugal_factor, evaluate_memo};
+use super::local::{LocalState, MicroMemo, centrifugal_factor, evaluate_memo, transport};
 use crate::composition::Composition;
 use crate::constants::{FOUR_PI, G, SIGMA_SB};
 use crate::physics::atmosphere::{Atmosphere, AtmosphereSolution, photosphere_pressure, surface_from};
@@ -85,7 +85,28 @@ pub struct PrevStep {
     pub l_peak: f64,
     /// Luminosity at cell faces, energy balance per cell (module docs).
     pub staggered: bool,
+    /// Derivatives of the atmosphere, kept from step to step by the run (plan
+    /// P.1).
+    pub atm_slopes: SharedSlopes,
 }
+
+/// Derivatives of ln P and ln T at the fitting point of an integrated
+/// atmosphere with respect to ln r_N and ln L, and where they were taken. They
+/// vary slowly, and the Newton iteration needs them only for its direction:
+/// the boundary condition itself always comes from a full integration.
+#[derive(Clone, Copy, Debug)]
+pub struct AtmosphereSlopes {
+    ln_r: f64,
+    ln_l: f64,
+    /// [∂ln P/∂ln r, ∂ln P/∂ln L, ∂ln T/∂ln r, ∂ln T/∂ln L].
+    d: [f64; 4],
+}
+
+/// Slopes shared by the steps of a run.
+pub type SharedSlopes = std::sync::Arc<std::sync::Mutex<Option<AtmosphereSlopes>>>;
+
+/// Largest change of ln r_N or ln L over which [`AtmosphereSlopes`] are kept.
+const SLOPE_RANGE: f64 = 0.01;
 
 impl PrevStep {
     /// Previous step for the c_P form of ε_grav.
@@ -99,6 +120,7 @@ impl PrevStep {
             mixed: Vec::new(),
             l_peak: 0.0,
             staggered: false,
+            atm_slopes: SharedSlopes::default(),
         }
     }
 
@@ -391,6 +413,37 @@ impl<'a> StructureProblem<'a> {
         (s, eps_grav)
     }
 
+    /// The rows of ln r, ln P and ln T of the staggered form without the
+    /// differences between the ends, −Δm G, at the midpoint state (ln r, ln P,
+    /// ln T) of interval k and the face luminosity `l` (in units of the scale).
+    /// `eos`, `kappa`: [`Self::mid_micro`] at that ln P, ln T.
+    fn transport_terms(&self, k: usize, (eos, kappa): (EosState, f64), ln: [f64; 3], l: f64) -> [f64; 3] {
+        let dm = self.m[k + 1] - self.m[k];
+        let m = 0.5 * (self.m[k] + self.m[k + 1]);
+        let (r, p, t) = (ln[0].exp(), ln[1].exp(), ln[2].exp());
+        let f_p = centrifugal_factor(0.5 * (self.j_at(k) + self.j_at(k + 1)), m, r);
+        // The energy equation is that of the points: no rates here.
+        let micro = (kappa, Default::default(), Default::default());
+        let l = l * self.l_scale;
+        let s = transport(self.physics, eos, micro, self.mltpp_alpha(), self.alpha_mlt, m, r, p, t, l, f_p);
+        let dlnp_dm = -G * m * f_p / (FOUR_PI * r.powi(4) * p);
+        [-dm / (FOUR_PI * r.powi(3) * s.rho()), -dm * dlnp_dm, -dm * s.nabla() * dlnp_dm]
+    }
+
+    /// EOS and opacity for [`Self::transport_terms`]; they depend on P and T only.
+    fn mid_micro(&self, comp: &Composition, ln: &[f64; 3]) -> (EosState, f64) {
+        let t = ln[2].exp();
+        let eos = self.physics.eos.eval(ln[1].exp(), t, comp);
+        (eos, self.physics.opacity.kappa(eos.rho, t, comp))
+    }
+
+    /// Composition and (ln r, ln P, ln T) at the midpoint of interval k, and the
+    /// luminosity of its face.
+    fn mid_state(&self, k: usize, a: &[f64], b: &[f64]) -> (Composition, [f64; 3], f64) {
+        let mid = |i: usize| 0.5 * (a[i] + b[i]);
+        (self.comp[k].lerp(&self.comp[k + 1], 0.5), [mid(I_LNR), mid(I_LNP), mid(I_LNT)], a[I_L])
+    }
+
     /// ε_grav at mesh point `k` for unknowns `y` (for output).
     pub fn eps_grav_at(&self, k: usize, y: &[f64]) -> f64 {
         if self.prev.is_none() && self.contraction == 0.0 {
@@ -459,19 +512,23 @@ impl BvpProblem for StructureProblem<'_> {
     }
 
     fn interval(&self, k: usize, a: &[f64], b: &[f64], out: &mut [f64]) {
+        if self.staggered() {
+            let (comp, ln, l) = self.mid_state(k, a, b);
+            let g = self.transport_terms(k, self.mid_micro(&comp, &ln), ln, l);
+            let (nuc, nu, grav) = self.sources_at(k + 1, b);
+            out[0] = (b[I_LNR] - a[I_LNR]) + g[0];
+            out[1] = (b[I_LNP] - a[I_LNP]) + g[1];
+            out[2] = (b[I_L] - a[I_L]) - self.cell_mass(k + 1) * (nuc - nu + grav) / self.l_scale;
+            out[3] = (b[I_LNT] - a[I_LNT]) + g[2];
+            return;
+        }
         let dm = self.m[k + 1] - self.m[k];
         let (s, eps_grav) = self.interval_state(k, a, b);
         let r = s.r;
         let dlnp_dm = -G * s.m * s.f_p / (FOUR_PI * r.powi(4) * s.p);
         out[0] = (b[I_LNR] - a[I_LNR]) - dm / (FOUR_PI * r.powi(3) * s.rho());
         out[1] = (b[I_LNP] - a[I_LNP]) - dm * dlnp_dm;
-        out[2] = (b[I_L] - a[I_L])
-            - if self.staggered() {
-                let (nuc, nu, grav) = self.sources_at(k + 1, b);
-                self.cell_mass(k + 1) * (nuc - nu + grav) / self.l_scale
-            } else {
-                dm * (s.eps() - s.eps_nu() + eps_grav) / self.l_scale
-            };
+        out[2] = (b[I_L] - a[I_L]) - dm * (s.eps() - s.eps_nu() + eps_grav) / self.l_scale;
         out[3] = (b[I_LNT] - a[I_LNT]) - dm * s.nabla() * dlnp_dm;
     }
 
@@ -485,6 +542,97 @@ impl BvpProblem for StructureProblem<'_> {
     fn midpoint_rows(&self) -> Option<&[usize]> {
         // Not the staggered energy equation.
         (!self.staggered()).then_some(&[I_LNR, I_LNP, I_L, I_LNT])
+    }
+
+    /// Staggered form: three rows depend on the midpoint state and L_k, the
+    /// fourth on point k+1, so 9 distinct states serve where perturbing each
+    /// end of the interval evaluates 32.
+    fn interval_jacobian(&self, k: usize, a: &[f64], b: &[f64], da: &mut [f64], db: &mut [f64]) -> bool {
+        if !self.staggered() {
+            return false;
+        }
+        const ROWS: [usize; 3] = [0, 1, 3];
+        da.fill(0.0);
+        db.fill(0.0);
+        for (row, var) in [(0, I_LNR), (1, I_LNP), (2, I_L), (3, I_LNT)] {
+            da[NVAR * row + var] = -1.0;
+            db[NVAR * row + var] = 1.0;
+        }
+        let (comp, ln, l) = self.mid_state(k, a, b);
+        let base = self.mid_micro(&comp, &ln);
+        let h = self.fd_step(I_L, l);
+        let (up, down) = (self.transport_terms(k, base, ln, l + h), self.transport_terms(k, base, ln, l - h));
+        for (q, row) in ROWS.into_iter().enumerate() {
+            da[NVAR * row + I_L] += (up[q] - down[q]) / (2.0 * h);
+        }
+        for (i, var) in [(0, I_LNR), (1, I_LNP), (2, I_LNT)] {
+            let h = self.fd_step(var, ln[i]);
+            let at = |h: f64| {
+                let mut x = ln;
+                x[i] += h;
+                self.transport_terms(k, if var == I_LNR { base } else { self.mid_micro(&comp, &x) }, x, l)
+            };
+            let (up, down) = (at(h), at(-h));
+            for (q, row) in ROWS.into_iter().enumerate() {
+                // Each end moves the midpoint by half.
+                let half = 0.5 * (up[q] - down[q]) / (2.0 * h);
+                da[NVAR * row + var] += half;
+                db[NVAR * row + var] += half;
+            }
+        }
+        let cell = self.cell_mass(k + 1) / self.l_scale;
+        for var in [I_LNP, I_LNT] {
+            let h = self.fd_step(var, b[var]);
+            let at = |h: f64| {
+                let mut y = [b[0], b[1], b[2], b[3]];
+                y[var] += h;
+                let (nuc, nu, grav) = self.sources_at(k + 1, &y);
+                nuc - nu + grav
+            };
+            db[NVAR * 2 + var] -= cell * (at(h) - at(-h)) / (2.0 * h);
+        }
+        true
+    }
+
+    /// Integrated atmosphere: P and T at the fitting point depend on r_N and L
+    /// only, through four integrations; their derivatives are kept while r_N
+    /// and L stay close.
+    fn outer_jacobian(&self, yn: &[f64], d: &mut [f64]) -> bool {
+        let (Some(prev), Atmosphere::Integrated(_)) = (&self.prev, &self.physics.atmosphere) else { return false };
+        let (ln_r, l) = (yn[I_LNR], yn[I_L]);
+        if !(l > 0.0) {
+            return false;
+        }
+        let ln_l = (l * self.l_scale).ln();
+        let Ok(mut shared) = prev.atm_slopes.lock() else { return false };
+        let kept = shared.filter(|s| (s.ln_r - ln_r).abs() < SLOPE_RANGE && (s.ln_l - ln_l).abs() < SLOPE_RANGE);
+        let slopes = kept.unwrap_or_else(|| {
+            let mut d = [0.0; 4];
+            let h = 1e-6;
+            for (i, var) in [(0, I_LNR), (1, I_L)] {
+                let at = |h: f64| {
+                    let mut y = [yn[0], yn[1], yn[2], yn[3]];
+                    y[var] = if var == I_L { l * h.exp() } else { y[var] + h };
+                    let s = self.atmosphere_at(&y).expect("integrated atmosphere");
+                    [s.p_fit.ln(), s.t_fit.ln()]
+                };
+                let (up, down) = (at(h), at(-h));
+                d[i] = (up[0] - down[0]) / (2.0 * h);
+                d[2 + i] = (up[1] - down[1]) / (2.0 * h);
+            }
+            AtmosphereSlopes { ln_r, ln_l, d }
+        });
+        if slopes.d.iter().any(|v| !v.is_finite()) {
+            return false;
+        }
+        *shared = Some(slopes);
+        d.fill(0.0);
+        for (row, var) in [(0, I_LNP), (1, I_LNT)] {
+            d[NVAR * row + var] = 1.0;
+            d[NVAR * row + I_LNR] = -slopes.d[2 * row];
+            d[NVAR * row + I_L] = -slopes.d[2 * row + 1] / l;
+        }
+        true
     }
 
     fn outer_bc(&self, yn: &[f64], out: &mut [f64]) {
@@ -589,6 +737,40 @@ mod tests {
         }
         for (u, v) in a.iter().zip(&b) {
             assert!((u - v).abs() < 1e-9, "{u} vs {v}");
+        }
+    }
+
+    /// Plan P.1: in the staggered form the blocks built from the distinct
+    /// states, and the kept derivatives of the atmosphere, equal the ones from
+    /// perturbing every unknown.
+    #[test]
+    fn staggered_jacobian_is_the_jacobian() {
+        let mut physics = Physics::analytic();
+        physics.atmosphere =
+            Atmosphere::Integrated(crate::physics::atmosphere::IntegratedAtmosphere::new(Default::default(), true));
+        let params = StarParams { n_points: 200, ..StarParams::sun() };
+        let m = solve_model(&params, &physics, None, &mut NoControl).unwrap();
+        let comp = params.composition().unwrap();
+        let mut problem = StructureProblem::new(&physics, m.mass_g(), &m.profile.q, comp, params.alpha_mlt, m.l_scale);
+        let column = |i: usize| m.solution.iter().skip(i).step_by(NVAR).map(|v| v - 1e-3).collect::<Vec<f64>>();
+        let mut prev = PrevStep::new(column(I_LNP), column(I_LNT), 1e14);
+        prev.comp_old = problem.comp.clone();
+        prev.staggered = true;
+        problem.prev = Some(prev);
+        let mut y = m.solution.clone();
+        for (i, v) in y.iter_mut().enumerate() {
+            *v += 1e-3 * (0.05 * i as f64).sin();
+        }
+        let step = |p: &dyn BvpProblem| {
+            let mut nr = HenyeyNewton::new(p, y.clone(), NewtonOptions::new(30, 1e-10));
+            nr.step();
+            nr.solution().to_vec()
+        };
+        let (a, b) = (step(&problem), step(&Plain(&problem)));
+        let moved = a.iter().zip(&y).fold(0.0_f64, |m, (u, v)| m.max((u - v).abs()));
+        assert!(moved > 1e-4, "no step taken");
+        for (u, v) in a.iter().zip(&b) {
+            assert!((u - v).abs() < 1e-5 * moved.max(1.0), "{u} vs {v}");
         }
     }
 }

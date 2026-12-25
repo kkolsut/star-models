@@ -714,7 +714,7 @@ unchanged). Results against MIST v1.2 and SSE, tolerance by tolerance:
 | P.13 | **done**: SSE fits and MIST v1.2 (`tools/mist_reference`); MESA not set up |
 | P.14 | **done** (option, `--thermohaline`): not yet run past the bump of a low-mass star with it |
 | P.15 | **done**: Takata labels; ΔΠ₁ of 1 M☉ 81 s on the giant branch, 247 s in the clump, equal to the asymptotic values to 1% |
-| P.16 | **done in part**: seven pulses of 3 M☉ (interpulse period 3.9–5.2×10⁴ yr), Blöcker and Vassiliadis & Wood winds, overshoot below the envelope (`--f-ov-env`). No third dredge-up in these pulses, also with f = 0.016; so λ and hot-bottom burning are not measured. **Open:** pulses of 2 M☉, later pulses, a comparison of the interpulse period |
+| P.16 | **done in part**: seven pulses of 3 M☉ (interpulse period 3.9–5.2×10⁴ yr), Blöcker and Vassiliadis & Wood winds, overshoot below the envelope (`--f-ov-env`). No third dredge-up in these pulses, which have no overshoot below the envelope; so λ and hot-bottom burning are not measured. **Open:** pulses of 2 M☉, later pulses, a comparison of the interpulse period |
 | P.17 | **done** (option `mlt_plus_plus`). A 60 M☉ test alternates between two envelope structures: not fit for quantitative use |
 | P.18 | **done**: `PhysicsOptions::post_main_sequence` with app preset and CLI `--post-ms-physics`, options `--post-ms`; regression pins (ignored tests, `tests/post_ms.rs`); accuracy by phase in About §15. **Decided:** not the default for runs past the main sequence, a preset only (hours per low-mass run) |
 | 5.V | **done**: core mass at the tip +0.001 M☉ and log L +0.022 against MIST at 1 M☉ |

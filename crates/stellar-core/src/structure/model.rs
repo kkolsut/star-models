@@ -645,6 +645,12 @@ impl Phase {
     }
 }
 
+/// Helium abundance at the edge of the C/O core. The helium-burning shell of an
+/// AGB star leaves a wide layer with about 1% of helium behind, which burns away
+/// slowly: a limit of 10⁻³ stays inside it for millions of years while the shell
+/// moves on.
+pub const CO_CORE_EDGE_Y: f64 = 0.1;
+
 /// Global properties of a converged model.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Globals {
@@ -668,8 +674,9 @@ pub struct Globals {
     /// Mass fraction of the hydrogen-exhausted core (X < 10⁻³), 0 on the main sequence.
     #[serde(default)]
     pub he_core_q: f64,
-    /// Mass fraction of the helium-exhausted core (X < 10⁻³ and Y < 10⁻³, the
-    /// C/O core; plan P.8), 0 before the end of core helium burning.
+    /// Mass fraction of the C/O core (plan P.8): contiguous points from the
+    /// centre with X < 10⁻³ and Y < [`CO_CORE_EDGE_Y`], 0 before the end of core
+    /// helium burning (Y < 10⁻³ at the centre).
     #[serde(default)]
     pub co_core_q: f64,
     /// Helium-burning luminosity ∫(ε_3α + ε_Cα + other α captures) dm [L☉] (plan P.8).
@@ -1119,9 +1126,11 @@ pub(crate) fn build_model(
 
     // Hydrogen-exhausted core: contiguous points from the centre with X < 10⁻³.
     let he_core_q = pr.x.iter().zip(&pr.q).take_while(|(x, _)| **x < 1e-3).last().map(|(_, q)| *q).unwrap_or(0.0);
-    // Helium-exhausted (C/O) core: contiguous points from the centre with X, Y < 10⁻³.
-    let co_core_q =
-        (0..pr.len()).take_while(|&k| pr.x[k] < 1e-3 && pr.y[k] < 1e-3).last().map(|k| pr.q[k]).unwrap_or(0.0);
+    let co_core_q = if pr.y[0] < 1e-3 {
+        (0..pr.len()).take_while(|&k| pr.x[k] < 1e-3 && pr.y[k] < CO_CORE_EDGE_Y).last().map_or(0.0, |k| pr.q[k])
+    } else {
+        0.0
+    };
     let mean_density = mass / (FOUR_PI / 3.0 * radius.powi(3));
     let g_surf = G * mass / (radius * radius);
     let g_sun = G * M_SUN / (R_SUN * R_SUN);

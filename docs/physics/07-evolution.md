@@ -590,8 +590,9 @@ the step shrinking from 7×10⁶ to 10² yr **[measured]**. And it applies only 
 models: when a convective core runs out of hydrogen the whole mixed core crosses $`X = 10^{-3}`$ at once.
 
 *Phases and core masses (P.8, implemented).* New global outputs: the C/O-core mass fraction
-`co_core_q` (contiguous points from the centre with $`X, Y < 10^{-3}`$; the helium core keeps its
-definition $`X < 10^{-3}`$), $`L_{\mathrm{He}}`$ and $`L_{\mathrm{H}}`$ in L☉. Phases, in the order tested:
+`co_core_q` (contiguous points from the centre with $`X < 10^{-3}`$ and $`Y < 0.1`$, once $`Y_c < 10^{-3}`$: the burning
+shell leaves a wide layer with about 1% of helium behind, in which a limit of $`10^{-3}`$ got stuck; the helium core
+keeps its definition $`X < 10^{-3}`$), $`L_{\mathrm{He}}`$ and $`L_{\mathrm{H}}`$ in L☉. Phases, in the order tested:
 
 | Phase | Condition |
 |---|---|

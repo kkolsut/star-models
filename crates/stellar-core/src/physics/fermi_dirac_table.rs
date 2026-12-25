@@ -122,24 +122,32 @@ fn interpolate(xi: f64, s: f64) -> Option<[[f64; 3]; 3]> {
     let (bt, dbt) = basis(t);
     let (bu, dbu) = basis(u);
     let (r0, r1) = (g.row(j), g.row(j + 1));
-    let corners = [(r0[i], 0, 0), (r0[i + 1], 1, 0), (r1[i], 0, 1), (r1[i + 1], 1, 1)];
+    let corners = [(&r0[i], 0, 0), (&r0[i + 1], 1, 0), (&r1[i], 0, 1), (&r1[i + 1], 1, 1)];
     let mut out = [[0.0; 3]; 3];
     for (c, a, b) in corners {
-        // Basis indices: value at a = 2a, slope at a = 2a + 1.
+        // Basis indices: value at a = 2a, slope at a = 2a + 1. Weights of
+        // (g, g_ξ, g_s, g_ξs) in the value and in its two derivatives.
         let (va, sa) = (2 * a, 2 * a + 1);
         let (vb, sb) = (2 * b, 2 * b + 1);
+        let weights = |x: &[f64; 4], y: &[f64; 4]| {
+            [x[va] * y[vb], x[sa] * D_XI * y[vb], x[va] * y[sb] * D_S, x[sa] * D_XI * y[sb] * D_S]
+        };
+        let (w, wx, ws) = (weights(&bt, &bu), weights(&dbt, &bu), weights(&bt, &dbu));
         for k in 0..3 {
-            let [f, fx, fs, fxs] = c[k];
-            if !f.is_finite() || !fxs.is_finite() {
-                return None;
-            }
-            let terms = [(f, va, vb), (fx * D_XI, sa, vb), (fs * D_S, va, sb), (fxs * D_XI * D_S, sa, sb)];
-            for (w, p, q) in terms {
-                out[k][0] += w * bt[p] * bu[q];
-                out[k][1] += w * dbt[p] * bu[q] / D_XI;
-                out[k][2] += w * bt[p] * dbu[q] / D_S;
+            for (q, &g) in c[k].iter().enumerate() {
+                out[k][0] += w[q] * g;
+                out[k][1] += wx[q] * g;
+                out[k][2] += ws[q] * g;
             }
         }
+    }
+    // A node outside the domain of the quadrature is NaN in every entry.
+    if !out.iter().all(|o| o[0].is_finite()) {
+        return None;
+    }
+    for o in &mut out {
+        o[1] /= D_XI;
+        o[2] /= D_S;
     }
     Some(out)
 }
@@ -147,7 +155,8 @@ fn interpolate(xi: f64, s: f64) -> Option<[[f64; 3]; 3]> {
 /// The integrals from the table at (η ≥ −100, ϑ), or `None` outside it.
 fn from_table(eta: f64, theta: f64) -> Option<FdIntegrals> {
     let xi = (eta / A).asinh();
-    let deta_dxi = A * xi.cosh();
+    // A cosh(asinh(η/A)).
+    let deta_dxi = (A * A + eta * eta).sqrt();
     let g = interpolate(xi, theta.ln())?;
     let mut a = FdIntegrals::default();
     for k in 0..3 {

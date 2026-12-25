@@ -302,7 +302,7 @@ How well the results agree with published tracks is listed in
 | Early AGB | central hydrogen and helium exhausted ($`X_c, Y_c < 10^{-3}`$), a carbon–oxygen core, helium burning in a shell |
 | Thermally pulsing AGB | from the first helium-shell flash on the early AGB, once less than 10% of the helium core lies between the two shells ($`L_{\mathrm{He}}`$ above 10× its minimum since then and above the hydrogen-burning luminosity) |
 
-The C/O-core mass ($`X, Y < 10^{-3}`$ from the centre), $`L_{\mathrm{H}}`$ and $`L_{\mathrm{He}}`$ are reported
+The C/O-core mass ($`X < 10^{-3}`$, $`Y < 0.1`$ from the centre), $`L_{\mathrm{H}}`$ and $`L_{\mathrm{He}}`$ are reported
 for every model.
 
 ## Stop conditions

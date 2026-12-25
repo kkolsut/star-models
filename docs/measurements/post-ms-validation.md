@@ -152,8 +152,8 @@ constructed from the pre-flash one) was not needed and not built.
 | 7 | 5.1 × 10⁴ | 3.6 × 10⁶ | 0.6330 | 0.0002 |
 
 The pulses grow and the base of the envelope comes closer to the core after each, but no third dredge-up occurs in
-these pulses (λ = 0, surface C/O stays 0.32). A second run with exponential overshoot below the envelope
-(`fenv=0.016`) was the same through five pulses. 5 M☉ was stopped at its first pulse, so hot-bottom burning
+these pulses (λ = 0, surface C/O stays 0.32). These pulses have no overshoot below the
+envelope. (An earlier version of this page said that `fenv=0.016` gives the same: wrong, the example ignored that option.) 5 M☉ was stopped at its first pulse, so hot-bottom burning
 was not seen; the network would follow it.
 
 ### Mixed modes (plan P.15)
