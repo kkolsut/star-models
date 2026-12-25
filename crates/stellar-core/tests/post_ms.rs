@@ -70,9 +70,9 @@ fn pin(name: &str, value: f64, expected: f64, tol: f64) {
 /// validation run of 2026-12-24) over the peak of L_He.
 ///
 /// `cargo test --release -p stellar-core --test post_ms -- --ignored flash --nocapture`
-/// (about 10 minutes)
+/// (about 5 minutes)
 #[test]
-#[ignore = "about 10 minutes"]
+#[ignore = "about 5 minutes"]
 fn helium_flash_of_one_solar_mass() {
     #[derive(serde::Deserialize)]
     struct Checkpoint {
@@ -127,9 +127,9 @@ fn helium_flash_of_one_solar_mass() {
 /// same Z (`docs/measurements/post-ms-validation.md`).
 ///
 /// `cargo test --release -p stellar-core --test post_ms -- --ignored three --nocapture`
-/// (about 20 minutes)
+/// (about 10 minutes)
 #[test]
-#[ignore = "about 20 minutes"]
+#[ignore = "about 10 minutes"]
 fn three_solar_masses_to_the_end_of_core_helium_burning() {
     let physics = Physics::from_options(&PhysicsOptions::post_main_sequence());
     let params =

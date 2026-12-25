@@ -132,7 +132,7 @@ The degeneracy coefficient is where $`P_{\mathrm{nd}} = P_{\mathrm{nr}}`$ in the
 | Out-of-equilibrium ³He, CNO; α captures beyond ¹²C (F4) | first dredge-up abundances, ²²Ne at helium ignition | done, stage 9 (network, selectable) |
 | Fermi–Dirac EOS cost | ≈10⁴ ideal-gas calls; red-giant runs took days | done, stage 9: tabulated integrals; hours per run |
 | Total energy conservation check | separates numerical error from physics in evolution runs; measured: Sun to 4.57 Gyr residual $`-4.5\times10^{-4}`$, of which $`10^{-6}`$ numerical | done, phase 1 |
-| Helium flash, thermal pulses (F9) | beyond helium ignition | done, stage 9: flash followed hydrostatically; seven pulses of a 3 M☉ star |
+| Helium flash, thermal pulses (F9) | beyond helium ignition | done, stage 9: flash followed hydrostatically; first thermal pulses, third dredge-up, hot-bottom burning |
 | Binary interaction (F11) | most massive stars | out of scope |
 
 Sizes in the "detailed models" column and in this table, other than the measured ones, are
@@ -315,17 +315,18 @@ acceptance table are in
 |---|---|---|
 | Core mass and $`\log L`$ at the tip of the giant branch | 1, 1.5 M☉ | +0.001, +0.003 M☉; +0.02, +0.03 dex |
 | $`T_{\mathrm{eff}}`$ of the giant branch | 1, 2 M☉ | +50 to +200 K (within 35 K of the SSE fits at 1 M☉) |
-| Core helium burning: lifetime | 1, 1.5, 3, 5, 15 M☉ | −8% to −15% |
-| … luminosity | 1, 1.5, 3, 5 M☉ | +7% to +14% |
+| Core helium burning: lifetime | 1–8 M☉ except 2 M☉; 15 M☉ | −8% to −11%; −15% |
+| … luminosity | 1 M☉ with settling; 2.5–8 M☉ | +5% to +7%; +7% to +18% |
+| … bluest $`\log T_{\mathrm{eff}}`$ of the loop | 5–8 M☉ | within 0.02 |
 | … central $`X(^{12}\mathrm{C})`$ at the end, same $`^{12}`$C(α,γ) rate | 1, 5 M☉ | +0.05, +0.002 (numerical scatter 0.03) |
-| Helium core at the first thermal pulse | 3, 5 M☉ | +0.024 M☉ |
+| Helium core at the first thermal pulse | 2, 3, 5 M☉ | −0.003, +0.024, +0.024 M☉ |
 | Helium core and $`\log L`$ at carbon ignition | 15 M☉ | +0.12 M☉, +0.01 dex |
 
-Outside the tolerances set before the runs: $`T_{\mathrm{eff}}`$ of the giant branch, the luminosity of core helium
-burning (10% allowed; SSE and MIST differ by 38% at 1 M☉), and everything at 2 M☉, the mass that separates
+Outside the tolerances set before the runs: $`T_{\mathrm{eff}}`$ of the giant branch, and core helium burning at 2 M☉, the mass that separates
 degenerate from quiet ignition: overshoot decides between the two there, and lifetimes differ by a factor of 3.
-Not covered: third dredge-up and hot-bottom burning (none occurred in the pulses computed), carbon stars
-(the opacity tables have scaled-solar metals), carbon burning, metallicities other than 0.02.
+The third dredge-up depends on an overshoot that is chosen, not calibrated; blue loops at Z = 0.008 are missing. Not
+covered: carbon stars
+(the opacity tables have scaled-solar metals), carbon burning.
 
 *Reference sets (P.13).* MIST v1.2 tracks, interpolated to $`Z = 0.02`$ (`tools/mist_reference`), and the
 SSE fitting formulae of Hurley, Pols & Tout (2000) to the Eggleton-code tracks of

@@ -265,8 +265,20 @@ points (`examples/evolve_cost.rs`; the machine was shared, load ~17 on 3 cores):
 | one evolution step (3 Newton iterations) | 34 s | 6.8 s | 3.1 s |
 
 The coloured finite differences proposed in the plan would not reduce the work: the Jacobian is
-already built from local evaluations of one interval at a time. Three later changes (2026-12-24):
+already built from local evaluations of one interval at a time. Later changes:
 
+* *Staggered Jacobian* (`BvpProblem::interval_jacobian`, 2026-12-25). In the staggered form below three rows of an
+  interval depend on the midpoint state and $`L_k`$, the energy row on point $`k+1`$. Perturbing every unknown at both
+  ends evaluated 32 states per interval; the distinct ones are 9 (test `staggered_jacobian_is_the_jacobian`).
+* *Atmosphere derivatives* (`AtmosphereSlopes`, 2026-12-25). $`P`$ and $`T`$ at the fitting point depend on $`r_N`$ and
+  $`L`$ only. Their derivatives, four integrations, are kept from step to step while both stay within 10%; the
+  boundary condition itself always comes from a full integration, so only the path of the iteration changes.
+* *Root in $`\eta`$* (`eos_fd.rs`, 2026-12-25). It starts from the last state extrapolated with
+  $`\partial\ln P/\partial\eta`$ and $`\partial\ln P/\partial\ln T`$: two evaluations for a neighbouring state. These three
+  took 60 red-giant steps from 93 s to 33 s with the same 379 iterations.
+* *Rounding of $`L`$* (`L_NOISE`, 2026-12-25). In the core of a clump star $`\nabla - \nabla_{\mathrm{ad}} \approx 10^{-10}`$, so the last
+  digit of $`\ln T`$ stands for $`10^{-4}`$ of $`L`$ and its correction never falls further. The noise-floor test weights $`L`$ by
+  $`10^{-3}`$; the residual limit of the same test fixes $`L`$.
 * *Midpoint Jacobian* (`BvpProblem::midpoint_rows`). Every difference equation has the form
   $`(y_{k+1} - y_k)_j - G\big(\tfrac12(y_k + y_{k+1})\big) = 0`$, so the blocks of both ends of an interval are
   $`\mp\delta + \tfrac12\,\partial G`$: one set of derivatives of $`G`$ instead of two (test

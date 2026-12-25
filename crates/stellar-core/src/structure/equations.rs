@@ -113,7 +113,7 @@ pub type SharedSlopes = std::sync::Arc<std::sync::Mutex<Option<AtmosphereSlopes>
 const L_NOISE: f64 = 1e-3;
 
 /// Largest change of ln r_N or ln L over which [`AtmosphereSlopes`] are kept.
-const SLOPE_RANGE: f64 = 0.01;
+const SLOPE_RANGE: f64 = 0.1;
 
 impl PrevStep {
     /// Previous step for the c_P form of ε_grav.

@@ -53,12 +53,13 @@ equations are solved accurately. They say nothing about how realistic the physic
     |---|---|
     | Tip of the giant branch, 1–1.5 M☉ | core mass to 0.003 M☉, $`\log L`$ to 0.03 |
     | Giant branch | $`T_{\mathrm{eff}}`$ 50–200 K hotter |
-    | Core helium burning, 1–1.5 and 3–5 M☉ | lifetime 8–10% shorter, luminosity 7–14% higher |
-    | First thermal pulse, 3 and 5 M☉ | helium core 0.024 M☉ larger |
+    | Core helium burning, 1–8 M☉ except near 2 M☉ | lifetime 8–11% shorter, luminosity 5–18% higher |
+    | Blue loops, 5–8 M☉ | bluest $`\log T_{\mathrm{eff}}`$ to 0.02; none at Z = 0.008, where they are expected |
+    | First thermal pulse, 2, 3 and 5 M☉ | helium core to 0.003, 0.024 and 0.024 M☉ |
     | Carbon ignition, 15 M☉ | helium core 0.12 M☉ larger |
 
     Near 2 M☉ the overshoot decides whether helium ignites in a flash, and lifetimes differ by a factor of 3.
-    A low-mass star takes hours. Details: [`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md).
+    A low-mass star takes about an hour and a half. Details: [`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md).
 * **Burning shell:** the hydrogen-burning shell after the main sequence is thin in mass.
   * Global results are converged at 800 points: for the 5 M☉ crossing, $`L`$ is within 0.2% of the
     3000-point value.
@@ -103,7 +104,8 @@ include them (detailed model atmospheres excepted).
   $`2 \times 10^{-6}`$ of gravity.
 * Carbon burning and everything after it: runs stop at carbon ignition ($`T_c = 6 \times 10^8`$ K).
 * Carbon stars. The opacity tables have scaled-solar metals, so results are not valid once the surface C/O
-  approaches 1. No third dredge-up occurred in the seven pulses computed for 3 M☉ without overshoot below the envelope.
+  approaches 1. The third dredge-up, which makes them, depends on the overshoot chosen
+  (`--f-ov-env`, `--f-ov-pulse`): none without it at 3 M☉, from the sixth pulse with 0.016 and 0.008.
 
 ## Planned
 

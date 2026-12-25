@@ -1,7 +1,8 @@
 # Stage 9 measurements: physics after the ZAMS
 
 Plan: [`docs/execution-plan.md`](../execution-plan.md#stage-9-physics-after-the-zams). The first section is the
-validation set of 2026-12-24, computed from the ZAMS with one version of the code. The sections after it are
+validation set of 2026-12-24, computed from the ZAMS with one version of the code, with the additions of the next
+day (convergence, pulses, extensions). The sections after it are
 the earlier measurements, in the order they were made; their runs were superseded by this set.
 
 ## Validation set, 2026-12-24
@@ -68,13 +69,13 @@ Tolerances as proposed in the plan before the runs; against MIST unless noted.
 |---|---|---|
 | Helium-core mass at the tip, 1 and 1.5 M☉ | ±0.010 M☉ | **passed**: +0.001, +0.003 (SSE −0.006, −0.006) |
 | log L at the tip, 1 and 1.5 M☉ | ±0.05 dex | **passed**: +0.022, +0.026 (SSE −0.036, −0.034) |
-| log L of the red-giant bump, 1 M☉ | ±0.1 dex | **at the limit**: L oscillates between 1.43 and 1.49 (M_c 0.236 M☉), MIST about 1.36: +0.10. Expected without overshoot below the envelope, which moves the bump down |
+| log L of the red-giant bump, 1 M☉ | ±0.1 dex | **passed** with settling and overshoot below the envelope, as in MIST: 1.35–1.41, MIST 1.36–1.40 (*Extensions* below). At the limit without them: 1.43–1.49 |
 | T_eff of the giant branch at log L = 1.5, 2.5; 1 and 2 M☉ | ±100 K | Within 35 K of SSE at 1 M☉, 44 and 106 K cooler at 2 M☉; **failed against MIST** (+124, +200 K at 1 M☉; +52, +154 K at 2 M☉). Suspect: α_MLT and the atmosphere (ours solar-calibrated with a Krishna Swamy T(τ), MIST α = 1.82 with model atmospheres); SSE and MIST themselves differ by 160–220 K |
-| L of the horizontal branch / clump, 1 and 2 M☉ | ±10% | **failed**: +12% at 1 M☉ (SSE −19%), −19% at 2 M☉ with overshoot (SSE −23%). MIST and SSE differ by 38% at 1 M☉ (0.14 dex), and ours lies between them; at 2 M☉ L follows the ignition core mass (0.32 against 0.39 M☉), see the note on the transition mass |
+| L of the horizontal branch / clump, 1 and 2 M☉ | ±10% | **1 M☉ passed** with the settling MIST has: +5 to +7% at equal Y_c, +10% in the minimum of L. Without settling +12% in the minimum (failed), +8 to +10% at equal Y_c. **2 M☉ failed**: −19% in the minimum with overshoot; L follows the ignition core mass (0.32 against 0.39 M☉) at the transition mass. At 2.5 M☉, away from it: +7% |
 | Core-helium-burning lifetime, 1, 2, 5 M☉ | ±15% | **passed** at 1 M☉ (−10%; −5% with MIST's ¹²C(α,γ) rate) and 5 M☉ (−10%, −8%); 2 M☉ with overshoot +58% against MIST but +2% against SSE (transition mass again); 3 M☉ −9% |
 | Central C/O at the end of core helium burning, 1 and 5 M☉ (same rate) | ±0.1 in X_C | **passed** at 5 M☉: +0.002 (the numerical scatter is about 0.03, see below); **passed** at 1 M☉: +0.05 |
-| Bluest T_eff of the blue loop, 5 M☉ | ±0.05 dex | **passed**: −0.009 dex. No Cepheid strip crossing on the loop at this Z, in MIST neither (log T_eff 3.72; the red edge of the empirical strip is at 3.74 at this L) |
-| Helium-core mass at the first pulse, 2 M☉ | ±0.02 M☉ | **not reached** at 2 M☉ (stopped in the shell oscillations of the early AGB); 3 M☉ +0.024, 5 M☉ +0.024 |
+| Bluest T_eff of the blue loop, 5 M☉ | ±0.05 dex | **passed**: −0.009 dex; 6, 7, 8 M☉: +0.018, +0.001, −0.014. The strip is crossed from 6 M☉ up, as in MIST (*Extensions*) |
+| Helium-core mass at the first pulse, 2 M☉ | ±0.02 M☉ | **passed**: 0.497, MIST 0.500; 3 M☉ +0.024, 5 M☉ +0.024 |
 | Energy residual | 10⁻³ | **passed** from 2 M☉ up; 1 and 1.5 M☉ 1.1–1.3 × 10⁻³ (3.8 × 10⁻⁴ with half steps: first order in the step) |
 
 ### Convergence (plans P.3, P.4)
@@ -96,24 +97,41 @@ dxs=0.25`):
 code.) Core mass and T_eff at a given L are converged to 5 × 10⁻⁴ M☉ and 1–2 K, the main-sequence lifetime to about
 1%. How the lifetime was 6% too long before the rates changed through the step: `physics/04`.
 
-Through core helium burning to the first thermal pulse (plans P.3, P.4, P.9), 3 M☉ ov, run 2026-12-25:
+1 M☉ from the ZAMS through the flash to the end of core helium burning, final code, 2026-12-25 (at most 985, 1310 and
+2064 points with the refinement):
 
-| | default (400 points) | 800 points | half steps |
-|---|---|---|---|
-| Main-sequence lifetime [Myr] | 377.3 | 377.0 | 376.7 |
-| Core mass at ignition [M☉] | 0.4136 | 0.4131 | 0.4127 |
-| log L, minimum in core He burning | 2.006 | 2.004 | 2.004 |
-| Helium-burning lifetime [Myr] | 85.5 | 84.5 | 86.0 |
-| X(¹²C) at Y_c = 10⁻³ | 0.419 | 0.449 | 0.422 |
-| Helium core at Y_c = 10⁻³ [M☉] | 0.588 | 0.586 | 0.587 |
-| Helium core at the first pulse [M☉] | 0.608 | 0.606 | 0.611 |
-| Largest single rise of Y_c | 0.018 | 0.010 | 0.019 |
-| Models, CPU hours (idle machine) | 3923, 1.2 | 3500, 1.4 | 8132, 2.0 |
+| | 400 | 800 | 1600 base points | order |
+|---|---|---|---|---|
+| Main-sequence lifetime [Gyr] | 9.860 | 9.843 | 9.843 | – |
+| Bump, log L maximum, minimum | 1.4919, 1.4353 | 1.4892, 1.4331 | 1.4883, 1.4307 | 1.6, – |
+| M_c [M☉], T_eff [K] at log L = 1 | 0.19125, 4714.4 | 0.19119, 4714.6 | 0.19117, 4714.6 | 1.6 |
+| … log L = 2 | 0.28475, 4209.6 | 0.28471, 4210.2 | 0.28470, 4210.3 | 2 |
+| … log L = 3 | 0.39543, 3481.7 | 0.39541, 3481.9 | 0.39539, 3482.4 | – |
+| Tip: M_c, log L | 0.4705, 3.404 | 0.4704, 3.404 | 0.4705, 3.404 | – |
+| Flash: peak L_He [10⁹ L☉] | 3.061 | 3.049 | 3.059 | – |
+| Sub-flashes, core quiet after [Myr] | 6, 1.71 | 6, 1.71 | not finished | – |
+| Clump, log L at Y_c = 0.9, 0.5, 0.1 | 1.688, 1.674, 1.715 | 1.687, 1.674, 1.716 | – | – |
+| Helium-burning lifetime [Myr], final X(¹²C) | 106.1, 0.465 | 107.6, 0.450 | – | – |
 
-L and the core masses are converged to 0.5% and 0.003 M☉, the lifetime to 1.2%. The central carbon is only good to
-about ±0.03: it depends on the last growth of the convective core (a small breathing pulse near the end), so
-closer agreement with MIST than that is chance. No order of convergence can be given from one refinement. Not
-repeated through the flash or the 1 M☉ clump.
+"Order": log₂ of the ratio of the two differences, where they are large enough to tell (second order is expected). The
+rest is below the noise from the time steps, which follow the mesh.
+
+3 M☉ ov to the first thermal pulse, final mixing rule (`physics/05`), 2026-12-25; "criteria": every refinement limit
+halved (`mdl=0.01 mdt=0.025 mdy=0.025 mdrho=0.1`):
+
+| | 400 | 800 | 1600 | criteria | half steps |
+|---|---|---|---|---|---|
+| Main-sequence lifetime [Myr] | 377.3 | 377.0 | 376.9 | 377.3 | 376.7 |
+| Core mass at ignition [M☉] | 0.4136 | 0.4131 | 0.4133 | 0.4136 | 0.4127 |
+| log L, minimum in core He burning | 2.005 | 2.004 | 2.003 | 2.005 | 2.004 |
+| Helium-burning lifetime [Myr] | 85.2 | 84.3 | 85.1 | 83.2 | 86.0 |
+| X(¹²C) at Y_c = 10⁻³ | 0.414 | 0.431 | 0.410 | 0.454 | 0.390 |
+| Helium core at Y_c = 10⁻³ [M☉] | 0.587 | 0.586 | 0.587 | 0.585 | 0.589 |
+| Helium core at the first pulse [M☉] | 0.608 | 0.606 | 0.607 | 0.606 | 0.611 |
+
+L and the core masses are converged to 0.5% and 0.003 M☉, the lifetime to 2%. The final carbon is only good to ±0.03:
+the runs agree to 0.008 down to Y_c = 0.05 and part in the last per cent of helium, when any helium that is mixed in turns
+carbon into oxygen. Closer agreement with MIST than that is chance.
 
 ### Helium flash (plan P.10)
 
@@ -139,22 +157,91 @@ constructed from the pre-flash one) was not needed and not built.
 
 ### Thermal pulses (plan P.16)
 
-3 M☉ ov, continued from its first pulse with the evolved-star wind (`max wind`):
+Continued from the first pulse with the evolved-star wind. Main pulses only: from the fourth on each is followed after
+about 1400 yr by a weak second flash (5 × 10³ L☉). λ: mass dredged up over the growth of the core since the last
+pulse.
 
-| Pulse | Interval [yr] | Peak L_He [L☉] | Helium core [M☉] | Envelope base above the core [M☉] |
+3 M☉ ov, overshoot f = 0.016 below the envelope and 0.008 below the convective zone of the pulse (`fenv=0.016
+fpdcz=0.008`):
+
+| Pulse | Interval [yr] | Peak L_He [L☉] | Core before [M☉] | Largest T [K] | λ | Surface C/O after |
+|---|---|---|---|---|---|---|
+| 1 | – | 9.9 × 10⁵ | 0.6079 | 2.16 × 10⁸ | – | 0.319 |
+| 2 | 3.9 × 10⁴ | 4.9 × 10⁵ | 0.6095 | 2.26 × 10⁸ | 0.04 | 0.319 |
+| 3 | 4.7 × 10⁴ | 1.5 × 10⁶ | 0.6122 | 2.43 × 10⁸ | 0.01 | 0.319 |
+| 4 | 5.1 × 10⁴ | 2.2 × 10⁶ | 0.6157 | 2.55 × 10⁸ | 0.01 | 0.319 |
+| 5 | 5.3 × 10⁴ | 2.6 × 10⁶ | 0.6197 | 2.64 × 10⁸ | 0.01 | 0.319 |
+| 6 | 5.3 × 10⁴ | 3.3 × 10⁶ | 0.6241 | 2.71 × 10⁸ | 0.08 | 0.319 |
+| 7 | 5.2 × 10⁴ | 1.0 × 10⁷ | 0.6286 | 2.73 × 10⁸ | 0.09 | 0.323 |
+| 8 | 5.1 × 10⁴ | 1.5 × 10⁷ | 0.6332 | 2.77 × 10⁸ | 0.26 | 0.354 |
+| 9 | 5.0 × 10⁴ | 2.1 × 10⁷ | 0.6372 | 2.81 × 10⁸ | 0.17 | 0.373 |
+| 10 | 4.7 × 10⁴ | 2.0 × 10⁷ | 0.6411 | 2.78 × 10⁸ | 0.24 | 0.399 |
+
+*The third dredge-up depends on the overshoot.* Without any (seven pulses, core up to 0.633 M☉), and with f = 0.016 below
+the envelope alone (six pulses, 0.628 M☉), none occurs. With 0.126 below the envelope, the value of the NuGrid models
+during dredge-up, it starts one pulse earlier (λ = 0.08 and 0.14 at pulses 5 and 6). (An earlier version of this page
+said that `fenv=0.016` gave the same as no overshoot through five pulses; that comparison was void, the example ignored
+the option.)
+
+2 M☉ ov: nine pulses without wind and overshoot, then six with both (0.126, 0.008); L_He 4 × 10⁴ to 1.3 × 10⁶ L☉, core
+0.497 to 0.533 M☉, no dredge-up yet (λ ≤ 0.08). 5 M☉ ov with wind, no overshoot at the pulses: six pulses, T = 4.4 × 10⁷ K at the base of the envelope:
+*hot-bottom burning*, surface C/O falls from 0.322 to 0.302 and N/O rises from 0.581 to 0.602, without dredge-up.
+
+Against the NuGrid models at Z = 0.02 (Pignatari et al. 2016, arXiv:1307.6961, Table 1, read 2026-12-25; f = 0.126 and
+0.008):
+
+| | 2 M☉ | 3 M☉ | 5 M☉ |
+|---|---|---|---|
+| Helium core at the first pulse [M☉], ours / NuGrid / MIST | 0.497 / 0.510 / 0.500 | 0.608 / 0.596 / 0.584 | 0.904 / 0.865 / 0.880 |
+| Interpulse period [yr], ours / NuGrid (mean) | 0.9–1.5 × 10⁵ / 1.17 × 10⁵ | 3.9–5.3 × 10⁴ / 5.8 × 10⁴ | 2.6–3.2 × 10³ / 5.7 × 10³ |
+| Pulses with dredge-up | 0 of 15 / 13 of 24 | from the 6th (5th with 0.126) / 20 of 23 | 0 of 6 / 24 of 25 |
+
+The periods agree at 2 and 3 M☉. At 5 M☉ ours is half as long; the core is 0.04 M☉ heavier, and heavier cores pulse faster.
+The dredge-up comes later than in NuGrid and is weaker: the calibration of f is open.
+
+### Extensions of 2026-12-25 (plan P.11)
+
+*1 M☉ with settling and overshoot below the envelope* (`settling fenv=0.0174`), which MIST includes: main-sequence lifetime
+9.33 Gyr (MIST 9.47; 9.86 without), bump at log L = 1.35–1.41 (MIST 1.36–1.40), surface helium after the first dredge-up
+0.293 (0.294; 0.302 without), tip 0.4727 M☉ and log L = 3.409 (0.4693, 3.382).
+
+*Luminosity of the clump at equal Y_c.* The acceptance table compares minima of L. The minimum of the MIST track at
+Z = 0.025 falls into the recovery from the flash (Y_c = 0.95), so L at the same Y_c is the cleaner comparison. log L at
+Y_c = 0.7, 0.5, 0.3, 0.1:
+
+| | 0.7 | 0.5 | 0.3 | 0.1 |
 |---|---|---|---|---|
-| 1 | – | 2.5 × 10⁵ | 0.6121 | 0.0018 |
-| 2 | 3.9 × 10⁴ | 2.3 × 10⁵ | 0.6142 | 0.0014 |
-| 3 | 4.5 × 10⁴ | 6.4 × 10⁵ | 0.6170 | 0.0007 |
-| 4 | 4.9 × 10⁴ | 1.1 × 10⁶ | 0.6204 | 0.0005 |
-| 5 | 5.1 × 10⁴ | 1.9 × 10⁶ | 0.6243 | 0.0004 |
-| 6 | 5.2 × 10⁴ | 2.7 × 10⁶ | 0.6286 | 0.0002 |
-| 7 | 5.1 × 10⁴ | 3.6 × 10⁶ | 0.6330 | 0.0002 |
+| MIST, Z = 0.02 | 1.651 | 1.639 | 1.637 | 1.674 |
+| 1 M☉ | 1.684 | 1.673 | 1.675 | 1.715 |
+| 1 M☉, settling | 1.671 | 1.661 | 1.663 | 1.703 |
 
-The pulses grow and the base of the envelope comes closer to the core after each, but no third dredge-up occurs in
-these pulses (λ = 0, surface C/O stays 0.32). These pulses have no overshoot below the
-envelope. (An earlier version of this page said that `fenv=0.016` gives the same: wrong, the example ignored that option.) 5 M☉ was stopped at its first pulse, so hot-bottom burning
-was not seen; the network would follow it.
+Settling lowers the helium of the envelope by 0.009 and L by 3%. (With the diffusion step the solver stopped at Y_c = 0.72;
+the rest of that run used instant mixing.)
+
+*2.5, 6, 7, 8 M☉ ov*, ours / MIST:
+
+| | 2.5 M☉ | 6 M☉ | 7 M☉ | 8 M☉ |
+|---|---|---|---|---|
+| Main-sequence lifetime [Myr] | 624.9 / 624.0 | 65.3 / 65.8 | 46.5 / 46.6 | 35.2 / 35.1 |
+| Core mass at ignition [M☉] | 0.355 / 0.350 | 0.907 / 0.883 | 1.115 / 1.065 | 1.340 / 1.276 |
+| log L, minimum in core He burning | 1.717 / 1.689 | 3.314 / 3.254 | 3.580 / 3.511 | 3.799 / 3.728 |
+| Helium-burning lifetime [Myr] | 165.1 / 186.2 | 7.70 / 8.63 | 5.11 / 5.71 | 3.70 / 4.10 |
+| Largest log T_eff with Y_c < 0.9 | 3.696 / 3.691 | 3.821 / 3.803 | 3.888 / 3.888 | 3.931 / 3.945 |
+| Helium core at Y_c = 10⁻³ [M☉] | 0.501 / 0.495 | 1.441 / 1.394 | 1.771 / 1.706 | 2.112 / 2.035 |
+
+*Cepheids.* The loops of 6, 7 and 8 M☉ cross the instability strip twice. Fundamental periods at its red edge, going
+blueward and coming back, against the theoretical period–radius relation of Bono et al. (1998), log R = 0.653 log P + 1.183
+(as quoted in arXiv:1708.09851):
+
+| | log L | R [R☉] | P₀ [d] | R from the relation |
+|---|---|---|---|---|
+| 6 M☉ | 3.47, 3.51 | 62.3, 65.2 | 8.78, 9.51 | 63.0, 66.4 |
+| 7 M☉ | 3.73, 3.76 | 85.7, 89.5 | 13.8, 14.9 | 84.6, 88.9 |
+| 8 M☉ | 3.95, 3.96 | 113.3, 115.5 | 20.6, 21.3 | 109.9, 112.4 |
+
+*Open:* at Z = 0.008, X = 0.74 the loops of 6–8 M☉ stay red (log T_eff ≤ 3.66), while they should get bluer with lower Z as
+the MIST tracks do between 0.025 and 0.014. At Z = 0.0143, X = 0.7154 our 6 M☉ loop does get bluer (3.867; MIST 3.883). Not
+explained; the extent of loops is known to depend on small changes of the profile left by the convective core.
 
 ### Mixed modes (plan P.15)
 
@@ -178,9 +265,11 @@ nodes and orders are skipped. q is only rough there (rms of the fit 20–35 s).
 * *Early AGB.* At the end of core helium burning the helium shell ignites at the sharp composition step left at
   the edge of the mixed core and oscillates: L_He swings between a few and 10³ L☉ about every 3 × 10⁴ yr for
   0.5–5 Myr at 2 and 3 M☉ ("gravonuclear" loops are known from such steps). It costs most of the models of a
-  run and does not change the core mass.
+  run and does not change the core mass. Whether it happens depends on details of that step: at 3 M☉ with 400 and
+  600 points, not with 800, 1200 and 1600. Stricter mesh criteria do not change it.
 * *Clump mixing.* The rule that a core never takes in more helium than it burns excludes core breathing pulses
-  by choice (`physics/05`).
+  by choice (`physics/05`). With the diffusion step (settling, exponential overshoot) this rule does not act, and a
+  1 M☉ run stopped in the clump.
 * *No carbon burning, no C-rich low-temperature opacities, no mass loss calibration.*
 
 ## Reference values (plan P.13)
@@ -204,9 +293,11 @@ from the authors' Fortran routines (`tools/sse_reference/driver.f`, AMUSE `main`
 
 ## Cost (plans 6.6, P.1)
 
-*2026-12-25, final code:* 1 M☉ from the ZAMS to helium ignition at the tip, 400 points: 1409 steps, 75 min of CPU on one
-core of the build machine. The target of P.1 (30 min on a desktop) is missed by a factor of 2.5. The CPU hours in the
-table of results are longer because up to ten runs shared the machine. Older measurements:
+*2026-12-25, final code:* 1 M☉ from the ZAMS to helium ignition at the tip, 400 points, one core of an otherwise idle
+laptop (Ryzen 5 PRO 4650U): 1416 steps, **22 min** of CPU with `--profile release-lto`, about 6% more with the normal release
+profile. The target of P.1 (30 min on a desktop) is met. Before the changes of that day (`physics/10`): 75 min, with
+the same core mass and luminosity at the tip. The CPU hours in the table of results are from the older, slower code with up to ten runs
+at a time. Older measurements:
 
 `examples/physics_cost.rs`, `examples/evolve_cost.rs` (calibrated Sun, red-giant physics, 400 points):
 

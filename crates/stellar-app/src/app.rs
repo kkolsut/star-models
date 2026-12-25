@@ -952,9 +952,9 @@ impl StarApp {
                         "The red-giant physics with the Coulomb corrections of the ions, and the evolution options for \
                          runs past the main sequence (Evolution › Post-main-sequence options: full reaction network, \
                          energy form of ε_grav, predictive mixing, finer mesh and time-step control, helium flash \
-                         followed). Checked against published tracks (About › Accuracy & limitations). About a \
-                         second per step at 400 points: from half an hour (5 M☉ to the end of core helium burning) \
-                         to a few hours (1 M☉ through the helium flash; asks before switching on)",
+                         followed). Checked against published tracks (About › Accuracy & limitations). From a \
+                         quarter of an hour (5 M☉ to the end of core helium burning) to about an hour and a half \
+                         (1 M☉ through the helium flash) at 400 points; asks before switching on",
                     )
                     .clicked()
                 {

@@ -2196,9 +2196,10 @@ fn limitations(ui: &mut Ui, dark: bool) {
          luminosity, and runs stop there. With Physics › Post-main sequence stars are followed through the helium flash \
          to the first thermal pulses, or to carbon ignition at 15 M☉. Against MIST at Z = 0.02: core mass at the tip of \
          the giant branch to 0.003 M☉ and log L to 0.03 (1–1.5 M☉); T_eff of the giant branch 50–200 K hotter; core \
-         helium burning 8–10% shorter and 7–14% brighter (1–1.5 and 3–5 M☉); helium core 0.024 M☉ larger at the first \
-         thermal pulse (3 and 5 M☉) and 0.12 M☉ larger at carbon ignition (15 M☉). Near 2 M☉ the overshoot decides \
-         whether helium ignites in a flash, and lifetimes differ by a factor of 3. A low-mass star takes hours. Details: \
+         helium burning 8–11% shorter and 5–18% brighter (1–8 M☉ except near 2 M☉); blue loops of 5–8 M☉ to 0.02 in \
+         log T_eff, but none at Z = 0.008, where they are expected; helium core 0.003 to 0.024 M☉ off at the first \
+         thermal pulse (2, 3 and 5 M☉) and 0.12 M☉ larger at carbon ignition (15 M☉). Near 2 M☉ the overshoot decides \
+         whether helium ignites in a flash, and lifetimes differ by a factor of 3. A low-mass star takes about an hour and a half. Details: \
          docs/measurements/post-ms-validation.md.",
     );
     bullet(
@@ -2265,8 +2266,8 @@ fn limitations(ui: &mut Ui, dark: bool) {
     bullet(
         ui,
         "Carbon stars. The opacity tables have scaled-solar metals, so results are not valid once the surface C/O \
-         approaches 1. No third dredge-up occurred in the seven pulses computed for 3 M☉ without \
-         overshoot below the envelope.",
+         approaches 1. The third dredge-up, which makes them, depends on the overshoot chosen: none \
+         without it at 3 M☉, from the sixth pulse with f = 0.016 below the envelope and 0.008 below the pulse.",
     );
     sub(ui, "Planned");
     p(ui, "• A web version.");

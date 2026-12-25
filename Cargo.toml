@@ -35,3 +35,10 @@ opt-level = 2
 
 [profile.release]
 opt-level = 3
+
+# About 6% faster evolution runs (plan P.1), at the price of a much longer build:
+# cargo build --profile release-lto
+[profile.release-lto]
+inherits = "release"
+lto = "fat"
+codegen-units = 1

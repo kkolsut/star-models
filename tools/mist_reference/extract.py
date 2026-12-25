@@ -18,7 +18,7 @@ import glob
 import math
 import sys
 
-MASSES = [1.0, 1.5, 2.0, 3.0, 5.0, 15.0]
+MASSES = [1.0, 1.5, 2.0, 2.5, 3.0, 5.0, 6.0, 7.0, 8.0, 15.0]
 DIRS = ["feh_p0.00", "feh_p0.25"]
 
 
