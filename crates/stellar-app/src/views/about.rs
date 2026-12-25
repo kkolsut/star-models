@@ -533,11 +533,12 @@ fn parameters(ui: &mut Ui, dark: bool, pr: &StarParams) {
         dark,
         "Mixing (evolution)",
         &format!(
-            "all off by default · current: diffusion {}, f_ov {:.3} (below the envelope {:.3}), f₀ {:.4}, Ledoux {}, α_sc {:.3}, rotational {}, \
+            "all off by default · current: diffusion {}, f_ov {:.3} (below the envelope {:.3}, below pulses {:.3}), f₀ {:.4}, Ledoux {}, α_sc {:.3}, rotational {}, \
              f_c {:.3}, f_μ {:.2}, settling {}",
             mx.diffusion,
             mx.f_ov,
             mx.f_ov.max(mx.f_ov_env),
+            mx.f_ov.max(mx.f_ov_pulse),
             mx.f0_ov,
             mx.ledoux,
             mx.alpha_sc,

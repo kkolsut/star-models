@@ -1329,10 +1329,21 @@ pub fn predictive_core_end(model: &StarModel, physics: &Physics, dt_s: f64) -> O
     (b > start).then_some(b)
 }
 
+/// Central helium below which the growth of the convective core itself is
+/// limited (breathing pulses). Above it the core grows because it needs to: the
+/// young core of a star that has just ignited is larger than its uniform part,
+/// and cutting it there starved it (3 M☉, 800 points: Y_c from 0.98 to 0.5 in
+/// 2 Myr).
+const BREATHING_Y: f64 = 0.1;
+
+/// Largest excess of Y over the centre in a core that counts as mixed.
+const UNIFORM_Y: f64 = 1e-6;
+
 /// A core that mixes only partly with its extension in one step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PartialCore {
-    /// Last point of the convective core, which is mixed completely.
+    /// Last point of the convective core as mixed so far, which stays mixed
+    /// completely.
     pub core: usize,
     /// Last point of the extension.
     pub end: usize,
@@ -1350,7 +1361,9 @@ pub struct PartialCore {
 /// length, a core breathing pulse, and no model could be found (3, 5 and
 /// 15 M☉ runs with α_ov = 0.2).
 ///
-/// The convective core always mixes completely. Core and extension then move by
+/// The convective core always mixes completely; below Y_c = [`BREATHING_Y`] only
+/// as far as it is already uniform, and where it has grown is part of the
+/// extension. Core and extension then move by
 /// a common fraction towards their mean, chosen to bring in the helium burnt.
 /// (Leaving out whole cells instead does not work: a cell with more helium than
 /// one step may bring in is then never added.) `None` outside core helium
@@ -1362,7 +1375,14 @@ pub fn helium_ingestion_limit(model: &StarModel, dt_s: f64) -> Option<PartialCor
         return None;
     }
     let (a, end) = *mixed_runs(model).first()?;
-    let core = p.convective.iter().take_while(|&&c| c).count().checked_sub(1)?.min(end);
+    let convective = p.convective.iter().take_while(|&&c| c).count().checked_sub(1)?.min(end);
+    // Late in core helium burning growth of the convective core itself counts
+    // as well: the part that is already mixed has the composition of the
+    // centre. (Without this a core
+    // that swelled into a convective shell raised Y_c from 0.026 to 0.044 in
+    // one step at 3 M☉, and the final carbon depended on that event by ±0.03.)
+    let mixed = p.y.iter().take_while(|&&y| y <= p.y[0] + UNIFORM_Y).count().checked_sub(1)?;
+    let core = if p.y[0] < BREATHING_Y { convective.min(mixed) } else { convective };
     if a != 0 || core == end {
         return None;
     }
@@ -2093,11 +2113,11 @@ mod tests {
         assert_eq!(ratio(1.0), 0.0);
     }
 
-    /// Plan P.9: a helium-burning core never mixes less than its convective
-    /// region, whatever the helium in it, and takes no more helium from beyond
-    /// it than it burns.
+    /// Plan P.9: a helium-burning core takes no more helium from beyond its
+    /// mixed part than it burns, whether it has grown there by itself or by an
+    /// extension.
     #[test]
-    fn helium_ingestion_is_limited_outside_the_convective_core_only() {
+    fn helium_ingestion_is_limited_to_what_the_core_burns() {
         let mut m = solve_model(
             &StarParams { mass: 3.0, n_points: 300, ..StarParams::sun() },
             &Physics::analytic(),
@@ -2117,8 +2137,16 @@ mod tests {
                 m.profile.eps_3a[k] = if k <= core { 1e3 } else { 0.0 };
             }
         };
-        // Helium-rich gas inside the convective core: not cut.
-        set(&mut m, &|k| if k < core / 2 { 0.1 } else { 0.4 });
+        // A uniform core: nothing to limit.
+        set(&mut m, &|_| 0.1);
+        assert_eq!(helium_ingestion_limit(&m, 1e6), None);
+        // The convective core has grown into helium-rich gas (a breathing pulse):
+        // only the part mixed before is certain to mix completely.
+        set(&mut m, &|k| if k < core / 2 { 0.09 } else { 0.4 });
+        let grown = helium_ingestion_limit(&m, 1e6).unwrap();
+        assert!(grown.core == core / 2 - 1 && grown.end == core && grown.fraction < 1e-3);
+        // With plenty of helium at the centre the core grows freely.
+        set(&mut m, &|k| if k < core / 2 { 0.11 } else { 0.4 });
         assert_eq!(helium_ingestion_limit(&m, 1e6), None);
         // An extension of 20 points into gas of Y = 0.9: partial mixing that
         // brings in exactly what the core burns, complete mixing in a long step.

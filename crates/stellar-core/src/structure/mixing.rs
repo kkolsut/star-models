@@ -156,7 +156,10 @@ pub fn coefficients(
     // Exponential overshoot at every convective boundary.
     // The base of the envelope: the last boundary, radiative inside it.
     let env_base = (0..n - 1).rev().find(|&k| conv[k] != conv[k + 1]).filter(|&k| !conv[k]);
-    if mix.f_ov > 0.0 || mix.f_ov_env > 0.0 {
+    // The base of the convective zone of a thermal pulse: inside the envelope,
+    // hydrogen-free, around a C/O core.
+    let pulse_base = |k: usize| env_base != Some(k) && !conv[k] && conv[k + 1] && p.x[k + 1] < 1e-3 && p.y[0] < 1e-3;
+    if mix.f_ov > 0.0 || mix.f_ov_env > 0.0 || mix.f_ov_pulse > 0.0 {
         let criterion: Vec<f64> = (0..n)
             .map(|k| {
                 let reference =
@@ -176,7 +179,13 @@ pub fn coefficients(
             let r_b = p.r[k] + f * (p.r[k + 1] - p.r[k]);
             let r0 = (r_b - outward * mix.f0_ov * at_r(p, &hpb, r_b)).max(p.r[0]);
             let d0 = at_r(p, &d_conv0, r0);
-            let f_ov = if env_base == Some(k) { mix.f_ov.max(mix.f_ov_env) } else { mix.f_ov };
+            let f_ov = if env_base == Some(k) {
+                mix.f_ov.max(mix.f_ov_env)
+            } else if pulse_base(k) {
+                mix.f_ov.max(mix.f_ov_pulse)
+            } else {
+                mix.f_ov
+            };
             let h0 = f_ov * at_r(p, &hpb, r0);
             if !(d0 > mix.d_ov_min && h0 > 0.0) {
                 continue;

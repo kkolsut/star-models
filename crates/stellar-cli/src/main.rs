@@ -65,6 +65,10 @@ struct Args {
     /// The third dredge-up on the AGB depends on it; a choice (Herwig 2000: 0.016)
     #[arg(long, default_value_t = 0.0)]
     f_ov_env: f64,
+    /// Exponential overshoot at the base of the convective zone of thermal pulses
+    /// only (0 = as --f-ov); makes the third dredge-up deeper (NuGrid models: 0.008)
+    #[arg(long, default_value_t = 0.0)]
+    f_ov_pulse: f64,
     /// Reference point of the exponential overshoot, f₀ H_P inside the convective zone
     #[arg(long, default_value_t = 0.005)]
     f0_ov: f64,
@@ -479,6 +483,9 @@ fn print_summary(m: &StarModel) {
         if mx.f_ov_env > mx.f_ov {
             parts.push(format!("overshoot below the envelope f = {}", mx.f_ov_env));
         }
+        if mx.f_ov_pulse > mx.f_ov {
+            parts.push(format!("overshoot below pulse convection f = {}", mx.f_ov_pulse));
+        }
         if mx.ledoux {
             parts.push(format!("Ledoux, α_sc = {}", mx.alpha_sc));
         }
@@ -561,6 +568,7 @@ fn main() -> Result<()> {
             settling: args.settling,
             alpha_th: args.thermohaline,
             f_ov_env: args.f_ov_env,
+            f_ov_pulse: args.f_ov_pulse,
         },
     };
     base.validate().map_err(anyhow::Error::msg)?;

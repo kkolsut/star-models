@@ -19,6 +19,8 @@
 //! * `ov=<α_ov>`: step overshoot of the convective core (MIST: about 0.2);
 //! * `fenv=<f>`: exponential overshoot below the convective envelope (plan
 //!   P.16), which switches to mixing by diffusion;
+//! * `fpdcz=<f>`: the same at the base of the convective zone of a thermal
+//!   pulse;
 //! * `settling`: gravitational settling of helium and metals (plan 8.5);
 //! * `fca=<f>`: multiplier of the ¹²C(α,γ) rate (1: CF88);
 //! * `keep=<dir>`: store a checkpoint at the start of every phase there;
@@ -31,9 +33,14 @@
 //! * `dx=<ΔX>`, `dlog=<Δ ln>`: time-step targets (defaults 0.01, 0.02; Δ ln is
 //!   doubled after the main sequence);
 //! * `dxs=<ΔX>`: limit in burning shells (default 0.1; 0: `dx` everywhere);
+//! * `mdl=`, `mdt=`, `mdy=`, `mdrho=`: mesh criteria (share of the luminosity,
+//!   Δ ln T, ΔY and Δ ln ρ per interval);
 //! * `verbose`: print every Newton iteration;
 //! * `ckpt=<file.json>`: write a checkpoint every 25 steps and resume from it
 //!   if it exists (the solution is rebuilt from the profile).
+//!
+//! Inside the instability strip in core helium burning the fundamental radial
+//! period is printed (`# strip: …`).
 
 use std::io::Write;
 use std::time::Instant;
@@ -41,6 +48,7 @@ use std::time::Instant;
 use stellar_core::physics::mass_loss::{REIMERS_ETA_DEFAULT, Wind};
 use stellar_core::physics::nuclear::AnalyticNuclear;
 use stellar_core::physics::options::{AtmosphereChoice, PhysicsOptions};
+use stellar_core::pulsation;
 use stellar_core::structure::evolve::FlashTreatment;
 use stellar_core::structure::model::MixingParams;
 use stellar_core::{
@@ -66,7 +74,10 @@ const SSE: [(f64, f64, f64, f64, f64, f64); 9] = [
 /// The options without and with a value.
 const FLAGS: [&str; 11] =
     ["nocoulomb", "grey", "wind", "vw", "mltpp", "nopred", "cpform", "eqnet", "he3net", "settling", "verbose"];
-const VALUES: [&str; 11] = ["x", "z", "ov", "fenv", "fca", "keep", "maxsteps", "dx", "dlog", "dxs", "ckpt"];
+const VALUES: [&str; 16] = [
+    "x", "z", "ov", "fenv", "fpdcz", "fca", "keep", "maxsteps", "dx", "dlog", "dxs", "ckpt", "mdl", "mdt", "mdy",
+    "mdrho",
+];
 
 /// Prints every Newton iteration (option `verbose`).
 struct Verbose(bool);
@@ -136,6 +147,13 @@ fn main() {
     if let Some(v) = kv("dxs").and_then(|v| v.parse::<f64>().ok()) {
         opts.dx_shell_max = (v > 0.0).then_some(v);
     }
+    if let Some(o) = opts.remesh.as_mut() {
+        for (key, v) in [("mdl", &mut o.dl), ("mdt", &mut o.dlnt), ("mdy", &mut o.dy), ("mdrho", &mut o.dlnrho)] {
+            if let Some(x) = kv(key).and_then(|v| v.parse().ok()) {
+                *v = x;
+            }
+        }
+    }
     if args.iter().any(|a| a == "mltpp") {
         opts.mlt_plus_plus = true;
     }
@@ -182,6 +200,7 @@ fn main() {
         alpha_ov: kv("ov").and_then(|v| v.parse().ok()).unwrap_or(0.0),
         mixing: MixingParams {
             f_ov_env: kv("fenv").map_or(0.0, |v| v.parse().expect("fenv=<number>")),
+            f_ov_pulse: kv("fpdcz").map_or(0.0, |v| v.parse().expect("fpdcz=<number>")),
             settling: args.iter().any(|a| a == "settling"),
             ..Default::default()
         },
@@ -221,6 +240,22 @@ fn main() {
                 let g = &m.globals;
                 let p = &m.profile;
                 let (surface, centre) = (p.net_at(p.len() - 1), p.net_at(0));
+                // Fundamental radial mode inside the instability strip.
+                if g.phase == Phase::CoreHelium
+                    && let Some(kind) = pulsation::classify(g.teff, g.luminosity)
+                    && let Ok(mode) = pulsation::fundamental_mode(&m, None)
+                {
+                    println!(
+                        "# strip: {kind:?} age {:.6e} yr, Y_c {:.4}, log T_eff {:.4}, log L {:.4}, R {:.2} R☉, M {:.3} M☉, P0 {:.4} d",
+                        g.age_yr,
+                        g.y_c,
+                        g.teff.log10(),
+                        g.luminosity.log10(),
+                        g.radius,
+                        g.mass,
+                        mode.period_s / 86400.0
+                    );
+                }
                 let k_tmax = (0..p.len()).fold(0, |a, k| if p.t[k] > p.t[a] { k } else { a });
                 let (t_max, m_tmax) = (p.t[k_tmax], p.q[k_tmax] * g.mass);
                 let line = format!(

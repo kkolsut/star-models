@@ -20,6 +20,7 @@ cargo run --release -p stellar-cli -- [options]
 | `--diffusion` | mix the composition by diffusion instead of instantly (used by --evolve) |
 | `--f-ov <f>` | exponential overshoot at every convective boundary, 0–0.1 (default 0; implies --diffusion) |
 | `--f-ov-env <f>` | exponential overshoot below the convective envelope only (default 0 = as `--f-ov`; implies --diffusion); the third dredge-up on the AGB depends on it |
+| `--f-ov-pulse <f>` | exponential overshoot at the base of the convective zone of thermal pulses only (default 0 = as `--f-ov`; implies --diffusion) |
 | `--thermohaline <α>` | thermohaline mixing where the mean molecular weight increases outwards (default 0; implies --diffusion) |
 | `--f0-ov <f₀>` | reference point of the exponential overshoot, f₀ H_P inside the zone (default 0.005) |
 | `--d-ov-min <D>` | cut-off of the overshoot diffusion coefficient [cm² s⁻¹] (default 0.01) |

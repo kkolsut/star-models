@@ -105,6 +105,13 @@ pub struct AtmosphereSlopes {
 /// Slopes shared by the steps of a run.
 pub type SharedSlopes = std::sync::Arc<std::sync::Mutex<Option<AtmosphereSlopes>>>;
 
+/// Weight of corrections of L in the noise-floor test. In the convective core
+/// of a red-clump star ∇ − ∇_ad ≈ 10⁻¹⁰: the last digit of ln T there stands for
+/// 10⁻⁴ of L, and the correction of L stays at that size while r, P and T have
+/// converged to 10⁻¹¹. The energy equation itself holds to the residual limit of
+/// the same test, which is what fixes L.
+const L_NOISE: f64 = 1e-3;
+
 /// Largest change of ln r_N or ln L over which [`AtmosphereSlopes`] are kept.
 const SLOPE_RANGE: f64 = 0.01;
 
@@ -203,6 +210,11 @@ impl<'a> StructureProblem<'a> {
     /// MLT++ boost fraction of the step (0 without a previous step).
     fn mltpp_alpha(&self) -> f64 {
         self.prev.as_ref().map_or(0.0, |p| p.mltpp_alpha)
+    }
+
+    /// Largest luminosity in the star, at least the scale.
+    fn l_peak(&self) -> f64 {
+        self.prev.as_ref().map_or(self.l_scale, |p| p.l_peak.max(self.l_scale))
     }
 
     /// Whether the staggered form of the energy equation is used.
@@ -533,10 +545,7 @@ impl BvpProblem for StructureProblem<'_> {
     }
 
     fn noise_weight(&self, var: usize) -> f64 {
-        match &self.prev {
-            Some(p) if var == I_L && p.l_peak > self.l_scale => self.l_scale / p.l_peak,
-            _ => 1.0,
-        }
+        if var == I_L { L_NOISE * self.l_scale / self.l_peak() } else { 1.0 }
     }
 
     fn midpoint_rows(&self) -> Option<&[usize]> {
@@ -662,7 +671,7 @@ impl BvpProblem for StructureProblem<'_> {
             I_LNT => 0.2,
             // Half the largest luminosity in the star (in a flash L in the core is
             // far above the scale).
-            _ => 0.5 / self.noise_weight(I_L),
+            _ => 0.5 * self.l_peak() / self.l_scale,
         }
     }
 

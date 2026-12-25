@@ -79,6 +79,12 @@ pub struct MixingParams {
     /// it: a choice (0.016 of Herwig 2000, 0.0174 in MIST).
     #[serde(default)]
     pub f_ov_env: f64,
+    /// Exponential overshoot f at the base of the convective zone of a thermal
+    /// pulse only, at least `f_ov` (plan P.16); 0 = as `f_ov`. Makes the pulses
+    /// stronger and the dredge-up after them deeper: a choice (0.008 in the
+    /// NuGrid models, Ritter et al. 2018).
+    #[serde(default)]
+    pub f_ov_pulse: f64,
 }
 
 impl Default for MixingParams {
@@ -96,12 +102,16 @@ impl Default for MixingParams {
             settling: false,
             alpha_th: 0.0,
             f_ov_env: 0.0,
+            f_ov_pulse: 0.0,
         }
     }
 }
 
 impl MixingParams {
     pub const F_OV_RANGE: (f64, f64) = (0.0, 0.1);
+    /// Below the envelope larger values are in use (0.126 during dredge-up in
+    /// the NuGrid models).
+    pub const F_OV_ENV_RANGE: (f64, f64) = (0.0, 0.15);
     pub const F0_OV_RANGE: (f64, f64) = (0.0, 0.05);
     pub const ALPHA_SC_RANGE: (f64, f64) = (0.0, 1.0);
     pub const F_C_RANGE: (f64, f64) = (0.0, 1.0);
@@ -117,6 +127,7 @@ impl MixingParams {
             || self.settling
             || self.alpha_th > 0.0
             || self.f_ov_env > 0.0
+            || self.f_ov_pulse > 0.0
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -124,7 +135,8 @@ impl MixingParams {
             if (lo..=hi).contains(&v) { Ok(()) } else { Err(format!("{name} must be in [{lo}, {hi}]")) }
         };
         check("f_ov", self.f_ov, Self::F_OV_RANGE)?;
-        check("f_ov,env", self.f_ov_env, Self::F_OV_RANGE)?;
+        check("f_ov,env", self.f_ov_env, Self::F_OV_ENV_RANGE)?;
+        check("f_ov,pulse", self.f_ov_pulse, Self::F_OV_RANGE)?;
         check("f₀", self.f0_ov, Self::F0_OV_RANGE)?;
         check("α_sc", self.alpha_sc, Self::ALPHA_SC_RANGE)?;
         check("f_c", self.f_c, Self::F_C_RANGE)?;
@@ -147,6 +159,7 @@ impl MixingParams {
             f_mu: l(self.f_mu, other.f_mu),
             alpha_th: l(self.alpha_th, other.alpha_th),
             f_ov_env: l(self.f_ov_env, other.f_ov_env),
+            f_ov_pulse: l(self.f_ov_pulse, other.f_ov_pulse),
             ..*other
         }
     }

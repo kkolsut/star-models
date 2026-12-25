@@ -1465,15 +1465,24 @@ fn mixing_panel(ui: &mut egui::Ui, params: &mut StarParams) {
             "exponential overshoot at the base of the convective envelope only (at least f). The third dredge-up of \
                  thermally pulsing AGB stars depends on it: a choice (Herwig 2000: 0.016). 0 = as f",
         );
-        let (lo, hi) = MixingParams::F_OV_RANGE;
+        let (lo, hi) = MixingParams::F_OV_ENV_RANGE;
         ui.add(egui::Slider::new(&mut m.f_ov_env, lo..=hi).max_decimals(3));
+        ui.end_row();
+        ui.label("Overshoot at pulses f").on_hover_text(
+            "exponential overshoot at the base of the convective zone of a thermal pulse only (0: as above). \
+                 Makes the pulses stronger and the third dredge-up deeper; NuGrid models use 0.008",
+        );
+        ui.add(egui::Slider::new(&mut m.f_ov_pulse, lo..=hi).max_decimals(3));
         ui.end_row();
         ui.label("Overshoot f₀").on_hover_text(
             "distance of the reference point r₀ inside the convective zone, in H_P. No source fixes it; \
                  keep it small compared with f",
         );
         let (lo, hi) = MixingParams::F0_OV_RANGE;
-        ui.add_enabled(m.f_ov.max(m.f_ov_env) > 0.0, egui::Slider::new(&mut m.f0_ov, lo..=hi).max_decimals(4));
+        ui.add_enabled(
+            m.f_ov.max(m.f_ov_env).max(m.f_ov_pulse) > 0.0,
+            egui::Slider::new(&mut m.f0_ov, lo..=hi).max_decimals(4),
+        );
         ui.end_row();
         ui.label("Ledoux criterion").on_hover_text(
             "convective only where ∇_rad > ∇_L = ∇_ad + B/δ; layers with ∇_ad < ∇_rad ≤ ∇_L are \

@@ -409,9 +409,9 @@ the Ledoux criterion is the same. While the core burns helium the extension also
 
 *The same rule for overshoot and merging zones* (`evolve::helium_ingestion_limit`). With step overshoot a core
 reached a detached convective shell and swallowed it whole: $`Y_c`$ rose from 0.030 to 0.048 within one step
-of any length, and the run stopped **[measured]**. So the convective core of a helium-burning star always mixes
-completely, but it mixes with its extension (overshoot, predictive mixing, a neighbouring zone) only by the
-fraction $`f`$ of the way to their common mean,
+of any length, and the run stopped **[measured]**. So the convective core of a helium-burning star always
+mixes completely (for $`Y_c < 0.1`$ only the part that is already uniform), but it mixes with the rest (overshoot,
+predictive mixing, a neighbouring zone; for $`Y_c < 0.1`$ also new growth of the convective core) only by the fraction $`f`$ of the way to their common mean,
 
 ```math
 X_i \to X_i + f\,(\langle X_i\rangle - X_i), \qquad f = \min\!\left(1, \frac{\Delta Y_{\mathrm{burnt}}}{\langle Y\rangle - Y_{\mathrm{core}}}\right)
@@ -420,6 +420,8 @@ X_i \to X_i + f\,(\langle X_i\rangle - X_i), \qquad f = \min\!\left(1, \frac{\De
 that brings in the helium burnt in the step. Leaving out whole cells instead does not work: a cell with more
 helium than one step may bring in is never added, and the core stops growing (helium-burning lifetime of 5 M☉
 9.8 instead of 13.6 Myr **[measured]**). Not applied with the diffusion step.
+Until 2026-12-25 growth of the convective core itself was not limited: $`Y_c`$ rose from 0.026 to 0.044 in one step
+at 3 M☉, and the final carbon depended on when that happened by ±0.03 **[measured]**.
 
 Otherwise the extended core is mixed as one unit, with step overshoot on top if that is on; with the diffusion
 step the extension gets the mean $`D_{\mathrm{conv}}`$ of the core. The boundary between points is not
@@ -429,7 +431,10 @@ and C/O of helium-burning cores: [`docs/measurements/post-ms-validation.md`](../
 *Overshoot below the convective envelope (plan P.16).* `MixingParams::f_ov_env` applies the exponential
 overshoot of plan 8.2 at the base of the envelope only (at least `f_ov`; 0 = off, the default; any value
 > 0 switches to the diffusion step). The third dredge-up depends on it. It is a choice, not a
-measurement: Herwig (2000) uses 0.016, MIST 0.0174.
+measurement: Herwig (2000) uses 0.016, MIST 0.0174. `MixingParams::f_ov_pulse` does the same at the base of the
+convective zone of a thermal pulse (a hydrogen-free zone inside the envelope around a C/O core); the pulses get
+stronger and the dredge-up deeper. The NuGrid models take 0.008 (Ritter et al. 2018, arXiv:1709.08677, read
+2026-12-25).
 
 *Thermohaline mixing (plan P.14, implemented as an option).* `MixingParams::alpha_th` (CLI
 `--thermohaline <α>`; 0 = off, the default; any value > 0 switches to the diffusion step). Where the mean
