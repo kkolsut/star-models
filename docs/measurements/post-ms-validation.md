@@ -57,7 +57,8 @@ in the fits.
 Notes. 2 M☉ sits at the mass that separates degenerate from quiet ignition (SSE: 1.995 M☉): with overshoot the core
 ignites at 0.32 M☉ as in SSE, without it at 0.46 M☉ in a full flash, and MIST lies between. The masses without
 overshoot below 2 M☉ have a small convective core on the main sequence, so their lifetimes are short. The 15 M☉ model
-makes a blue loop, the MIST track does not; the wind schemes differ.
+makes a blue loop, the MIST track does not; the wind schemes differ. It loses 0.45 M☉ on the main sequence, 0.01
+before helium ignition, 0.32 in core helium burning and 0.61 after it.
 
 ### Against the acceptance table of the plan
 
@@ -71,7 +72,7 @@ Tolerances as proposed in the plan before the runs; against MIST unless noted.
 | T_eff of the giant branch at log L = 1.5, 2.5; 1 and 2 M☉ | ±100 K | Within 35 K of SSE at 1 M☉, 44 and 106 K cooler at 2 M☉; **failed against MIST** (+124, +200 K at 1 M☉; +52, +154 K at 2 M☉). Suspect: α_MLT and the atmosphere (ours solar-calibrated with a Krishna Swamy T(τ), MIST α = 1.82 with model atmospheres); SSE and MIST themselves differ by 160–220 K |
 | L of the horizontal branch / clump, 1 and 2 M☉ | ±10% | **failed**: +12% at 1 M☉ (SSE −19%), −19% at 2 M☉ with overshoot (SSE −23%). MIST and SSE differ by 38% at 1 M☉ (0.14 dex), and ours lies between them; at 2 M☉ L follows the ignition core mass (0.32 against 0.39 M☉), see the note on the transition mass |
 | Core-helium-burning lifetime, 1, 2, 5 M☉ | ±15% | **passed** at 1 M☉ (−10%; −5% with MIST's ¹²C(α,γ) rate) and 5 M☉ (−10%, −8%); 2 M☉ with overshoot +58% against MIST but +2% against SSE (transition mass again); 3 M☉ −9% |
-| Central C/O at the end of core helium burning, 1 and 5 M☉ (same rate) | ±0.1 in X_C | **passed** at 5 M☉: +0.002; **passed** at 1 M☉: +0.05 |
+| Central C/O at the end of core helium burning, 1 and 5 M☉ (same rate) | ±0.1 in X_C | **passed** at 5 M☉: +0.002 (the numerical scatter is about 0.03, see below); **passed** at 1 M☉: +0.05 |
 | Bluest T_eff of the blue loop, 5 M☉ | ±0.05 dex | **passed**: −0.009 dex. No Cepheid strip crossing on the loop at this Z, in MIST neither (log T_eff 3.72; the red edge of the empirical strip is at 3.74 at this L) |
 | Helium-core mass at the first pulse, 2 M☉ | ±0.02 M☉ | **not reached** at 2 M☉ (stopped in the shell oscillations of the early AGB); 3 M☉ +0.024, 5 M☉ +0.024 |
 | Energy residual | 10⁻³ | **passed** from 2 M☉ up; 1 and 1.5 M☉ 1.1–1.3 × 10⁻³ (3.8 × 10⁻⁴ with half steps: first order in the step) |
@@ -94,6 +95,25 @@ dxs=0.25`):
 (The giant-branch rows are from a first set, identical in the physics of the shell; the lifetimes from the final
 code.) Core mass and T_eff at a given L are converged to 5 × 10⁻⁴ M☉ and 1–2 K, the main-sequence lifetime to about
 1%. How the lifetime was 6% too long before the rates changed through the step: `physics/04`.
+
+Through core helium burning to the first thermal pulse (plans P.3, P.4, P.9), 3 M☉ ov, run 2026-12-25:
+
+| | default (400 points) | 800 points | half steps |
+|---|---|---|---|
+| Main-sequence lifetime [Myr] | 377.3 | 377.0 | 376.7 |
+| Core mass at ignition [M☉] | 0.4136 | 0.4131 | 0.4127 |
+| log L, minimum in core He burning | 2.006 | 2.004 | 2.004 |
+| Helium-burning lifetime [Myr] | 85.5 | 84.5 | 86.0 |
+| X(¹²C) at Y_c = 10⁻³ | 0.419 | 0.449 | 0.422 |
+| Helium core at Y_c = 10⁻³ [M☉] | 0.588 | 0.586 | 0.587 |
+| Helium core at the first pulse [M☉] | 0.608 | 0.606 | 0.611 |
+| Largest single rise of Y_c | 0.018 | 0.010 | 0.019 |
+| Models, CPU hours (idle machine) | 3923, 1.2 | 3500, 1.4 | 8132, 2.0 |
+
+L and the core masses are converged to 0.5% and 0.003 M☉, the lifetime to 1.2%. The central carbon is only good to
+about ±0.03: it depends on the last growth of the convective core (a small breathing pulse near the end), so
+closer agreement with MIST than that is chance. No order of convergence can be given from one refinement. Not
+repeated through the flash or the 1 M☉ clump.
 
 ### Helium flash (plan P.10)
 
@@ -183,6 +203,10 @@ from the authors' Fortran routines (`tools/sse_reference/driver.f`, AMUSE `main`
 ```
 
 ## Cost (plans 6.6, P.1)
+
+*2026-12-25, final code:* 1 M☉ from the ZAMS to helium ignition at the tip, 400 points: 1409 steps, 75 min of CPU on one
+core of the build machine. The target of P.1 (30 min on a desktop) is missed by a factor of 2.5. The CPU hours in the
+table of results are longer because up to ten runs shared the machine. Older measurements:
 
 `examples/physics_cost.rs`, `examples/evolve_cost.rs` (calibrated Sun, red-giant physics, 400 points):
 

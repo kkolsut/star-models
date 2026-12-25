@@ -317,7 +317,7 @@ acceptance table are in
 | $`T_{\mathrm{eff}}`$ of the giant branch | 1, 2 M☉ | +50 to +200 K (within 35 K of the SSE fits at 1 M☉) |
 | Core helium burning: lifetime | 1, 1.5, 3, 5, 15 M☉ | −8% to −15% |
 | … luminosity | 1, 1.5, 3, 5 M☉ | +7% to +14% |
-| … central $`X(^{12}\mathrm{C})`$ at the end, same $`^{12}`$C(α,γ) rate | 1, 5 M☉ | +0.05, +0.002 |
+| … central $`X(^{12}\mathrm{C})`$ at the end, same $`^{12}`$C(α,γ) rate | 1, 5 M☉ | +0.05, +0.002 (numerical scatter 0.03) |
 | Helium core at the first thermal pulse | 3, 5 M☉ | +0.024 M☉ |
 | Helium core and $`\log L`$ at carbon ignition | 15 M☉ | +0.12 M☉, +0.01 dex |
 
