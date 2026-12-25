@@ -432,19 +432,26 @@ interpolation).
   points; their frequencies need more points (1600 points were used for the solar numbers above).
 * The model is spherical: rotation enters only through the first-order splitting below.
 
-## Planned
-
 ### Mixed modes of red giants (plan P.15)
 
 In red giants the dipole modes couple the envelope p-mode cavity with the core g-mode cavity. The
 period spacing $`\Delta\Pi_1 = 2\pi^2/\sqrt{2}\,\left(\int N\,dr/r\right)^{-1}`$ over the core cavity
-(exists as an asymptotic value) separates hydrogen-shell-burning giants from core-helium-burning
-ones of the same $`\Delta\nu`$ (Bedding et al. 2011, Nature 471, 608: about 50–100 s against
-250–350 s **[check source]**). Plan: compute the dipole spectrum with the full solver (9.2) on the
-red-giant branch and in the clump, measure $`\Delta\Pi_1`$ from consecutive g-dominated modes, and
-check the separation. Needs the core resolution of plan P.3; the coupling factor $`q`$ is reported.
+separates hydrogen-shell-burning giants from core-helium-burning ones of the same $`\Delta\nu`$.
+`examples/mixed_modes.rs` computes the dipole spectrum of a stored model around $`\nu_{\max}`$ and fits
+$`\Delta\Pi_1`$, the coupling factor $`q`$ and $`\Delta\nu`$ of the asymptotic mixed-mode relation. **[measured]**
 
-### Not planned yet: excitation
+| Model | $`\Delta\Pi_1`$, fit | asymptotic | $`q`$ |
+|---|---|---|---|
+| 1 M☉, giant branch, 13 L☉ | 80.6 s | 81.1 s | 0.09 |
+| 1 M☉, core helium burning, 49 L☉ | 246.6 s | 248.9 s | 0.29 (rough) |
+| 2 M☉, core helium burning after the flash, 58 L☉ | 260.7 s | 262.8 s | 0.15 (rough) |
+
+Bedding et al. (2011, Nature 471, 608) observe spacings of about 50 s and 100–300 s between neighbouring
+modes of the two groups; these are smaller than $`\Delta\Pi_1`$. In the clump the mesh misses nodes in the core and some
+orders are skipped, so the fit uses the sequence of the modes. During the flash and just after it the relation does
+not hold: for the first quiet model of 1 M☉ the fit fails.
+
+## Not planned yet: excitation
 
 A non-adiabatic analysis would say which modes grow. It also needs an opacity with the iron peak
 near $`2\times10^5`$ K, which drives β Cephei and slowly pulsating B stars. Until then, driving stays

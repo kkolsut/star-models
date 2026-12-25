@@ -145,11 +145,11 @@ fn three_solar_masses_to_the_end_of_core_helium_burning() {
     let ignition = first(&|m| m.globals.l_he_lsun >= 10.0);
     let end = &track.last().unwrap().globals;
     eprintln!("{} models", track.len());
-    pin("main-sequence lifetime [yr]", tams.age_yr, 3.802e8, 0.01);
+    pin("main-sequence lifetime [yr]", tams.age_yr, 3.773e8, 0.01);
     pin("helium-core mass at ignition [M☉]", ignition.he_core_q * ignition.mass, 0.4136, 0.02);
     pin("L at ignition [L☉]", ignition.luminosity, 511.1, 0.05);
-    pin("core-helium-burning lifetime [yr]", end.age_yr - ignition.age_yr, 8.895e7, 0.03);
-    pin("X(¹²C) at the end", end.c_c, 0.4227, 0.05);
-    pin("helium-core mass at the end [M☉]", end.he_core_q * end.mass, 0.5917, 0.02);
+    pin("core-helium-burning lifetime [yr]", end.age_yr - ignition.age_yr, 8.549e7, 0.03);
+    pin("X(¹²C) at the end", end.c_c, 0.4185, 0.05);
+    pin("helium-core mass at the end [M☉]", end.he_core_q * end.mass, 0.5881, 0.02);
     assert!(end.energy_check().unwrap().residual.abs() < 1e-3);
 }

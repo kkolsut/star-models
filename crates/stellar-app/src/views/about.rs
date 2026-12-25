@@ -2190,9 +2190,15 @@ fn limitations(ui: &mut Ui, dark: bool) {
     );
     bullet(
         ui,
-        "After the main sequence the results are qualitative. Without electron degeneracy, hydrogen and helium \
-         ionisation or molecular opacities, low-mass stars do not climb the red giant branch. They cool towards 2600 K at \
-         roughly constant luminosity, the helium flash cannot occur, and runs stop there.",
+        "After the main sequence the results depend on the physics chosen. With the analytic physics they are \
+         qualitative: low-mass stars do not climb the red giant branch, they cool towards 2600 K at roughly constant \
+         luminosity, and runs stop there. With Physics › Post-main sequence stars are followed through the helium flash \
+         to the first thermal pulses, or to carbon ignition at 15 M☉. Against MIST at Z = 0.02: core mass at the tip of \
+         the giant branch to 0.003 M☉ and log L to 0.03 (1–1.5 M☉); T_eff of the giant branch 50–200 K hotter; core \
+         helium burning 8–10% shorter and 7–14% brighter (1–1.5 and 3–5 M☉); helium core 0.024 M☉ larger at the first \
+         thermal pulse (3 and 5 M☉) and 0.12 M☉ larger at carbon ignition (15 M☉). Near 2 M☉ the overshoot decides \
+         whether helium ignites in a flash, and lifetimes differ by a factor of 3. A low-mass star takes hours. Details: \
+         docs/measurements/post-ms-validation.md.",
     );
     bullet(
         ui,
@@ -2213,8 +2219,9 @@ fn limitations(ui: &mut Ui, dark: bool) {
         "Mass loss (off by default) uses two fitted rates: de Jager et al. (1988) in its linear form, times a \
          metallicity factor taken from Vink et al. (2001), above 8000 K, and Reimers below. The combination, the step \
          at 8000 K and the efficiency factor are choices, not predictions; real hot-star winds depend on more than L, \
-         T_eff and Z. Reimers' η is calibrated on low-mass red giants, which this model does not reach. No Wolf–Rayet, \
-         luminous-blue-variable or dust-driven winds.",
+         T_eff and Z. Reimers' η is calibrated on low-mass red giants. The evolved-star wind (an option) adds \
+         Vink, Nugis & Lamers (Wolf–Rayet) and the AGB winds of Blöcker or Vassiliadis & Wood. No luminous-blue-variable \
+         winds.",
     );
     bullet(
         ui,
@@ -2222,6 +2229,11 @@ fn limitations(ui: &mut Ui, dark: bool) {
          are flagged by position, not by a stability analysis.",
     );
     sub(ui, "Not modelled");
+    p(
+        ui,
+        "The first three points hold for the analytic physics only; Physics › All upgrades and Post-main sequence include \
+         them (detailed model atmospheres excepted).",
+    );
     bullet(ui, "Partial ionisation of H and He (Saha equation): this affects the convective envelopes of cool stars.");
     bullet(ui, "Electron degeneracy and Coulomb interactions: these matter below about 0.4 M☉.");
     bullet(
@@ -2245,23 +2257,17 @@ fn limitations(ui: &mut Ui, dark: bool) {
     );
     bullet(
         ui,
-        "The helium flash. With the full red-giant physics (Physics › Red giants: Fermi–Dirac EOS, conduction, \
-         thermal neutrinos, all-regime screening) \"as far as possible\" runs climb the red-giant branch and stop at \
-         helium ignition in the degenerate core (L_He ≥ 10 L☉, η_c > 1); with any piece missing they stop when the \
-         core becomes degenerate (η_c > 1). The flash itself, and the core-mass and luminosity at the tip as \
-         quantitative predictions, are not validated (open item 5.V: a full run takes many hours with the \
-         Fermi–Dirac EOS).",
+        "Hydrodynamics. The helium flash is followed in hydrostatic equilibrium; the neglected acceleration stays below \
+         2 × 10⁻⁶ of gravity.",
+    );
+    bullet(ui, "Carbon burning and everything after it: runs stop at carbon ignition (T_c = 6 × 10⁸ K).");
+    bullet(
+        ui,
+        "Carbon stars. The opacity tables have scaled-solar metals, so results are not valid once the surface C/O \
+         approaches 1. No third dredge-up occurred in the seven pulses computed for 3 M☉.",
     );
     sub(ui, "Planned");
-    p(
-        ui,
-        "• Physics after the main sequence (stage 9 of docs/execution-plan.md): a fast tabulated Fermi–Dirac EOS with \
-         Coulomb corrections, a reaction network, the composition term of ε_grav, an adaptive mesh and convective \
-         boundaries for growing cores; then the helium flash, core helium burning, the early AGB and massive stars to \
-         carbon ignition, each validated against published tracks. Until then results after the main sequence are \
-         qualitative.\n\
-         • A web version.",
-    );
+    p(ui, "• A web version.");
     muted(
         ui,
         dark,

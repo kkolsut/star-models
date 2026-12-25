@@ -691,32 +691,33 @@ P.18 decides; each task that changes a run quotes the run's cost (minutes per mo
 machine) next to its numbers; reference values quoted from memory in `physics/` stay
 **[check source]** until P.13 reads them.
 
-*Status (2026-12-12, branch `agent/after-main-plan`).* Nothing changes default results (the regression
-tests pass unchanged). Measured numbers: `physics/02`, `05`, `07`, `10`, `11` and
-[`docs/measurements/post-ms-validation.md`](measurements/post-ms-validation.md).
+*Status (2026-12-25, branch `post-ms-physics`).* Nothing changes default results (the regression tests pass
+unchanged). Results against MIST v1.2 and SSE, tolerance by tolerance:
+[`docs/measurements/post-ms-validation.md`](measurements/post-ms-validation.md); equations and numerics:
+`physics/04`, `05`, `07`, `09`, `10`.
 
 | Task | State |
 |---|---|
-| 6.6 | **done**, differently from the decision above: the Fermi–Dirac *integrals* are tabulated (bicubic Hermite with exact node derivatives in (asinh(η/2), ln ϑ), rows built on demand); everything built on them is unchanged. F_k to 4.8×10⁻⁸, EOS ρ to 8×10⁻⁹, c_P to 3×10⁻⁶; EOS 880 → ~125 µs per call |
-| P.1 | **done** in part: microphysics memo and modified Newton (LU reuse) for the Fermi–Dirac physics; one evolution step with the red-giant physics 34 s → 3.1 s CPU. The coloured Jacobian was not done (no gain: the Jacobian is already local); the 30-minute target for a 1 M☉ run to the tip is not met on the build machine (see 5.V) |
-| P.2 | **done** as the EOS choice *full + Coulomb*; source compared (Potekhin & Chabrier 2000, eq. 16, Table I) |
-| P.3 | **done** in part: criteria on Y and ln ρ, `RemeshOptions::evolved()`; 400 against 800 points at the base of the RGB: M_c to 2×10⁻⁴ M☉, T_eff identical. Open: tip, clump, first pulse (runs not there) |
-| P.4 | **done** in part: limits on ln L_He, core mass (interpolated, only while a core exists), η_c, smaller minimum step; two step-collapse bugs found by the runs and fixed; at the base of the RGB default and 3× coarser steps agree in M_c and T_eff. A third stall (15 M☉ at X_c = 10⁻³) is open |
-| P.5 | **done** (option; on in the post-MS options): residual 4.4×10⁻⁴ → 1.8×10⁻⁶, first order |
-| P.6 | **done in part** (2026-12-12): the pp chain with ³He out of equilibrium (`physics/pp_network.rs`, `--he3-network`, in `--post-ms`); equilibrium limit exact to 10⁻¹⁰; Sun at 4.57 Gyr: ³He peak 3.3×10⁻³ at m/M = 0.50, L −0.7%. **Open:** CN cycle out of equilibrium, ¹⁴N → ²²Ne, ¹⁶O(α,γ) (rates not yet checked against a source), so no first-dredge-up C/N, no ²²Ne, no hot-bottom burning |
-| P.7 | **done**: Krishna Swamy 4891 K against SSE 4899 K at the base of the RGB, integrated grey +181 K; Krishna Swamy kept |
-| P.8 | **done**: C/O-core mass, L_H, L_He; phases helium flash, early AGB, TP-AGB; stops he-end, tp, c-ign; safety stops only for the analytic physics. Red-giant bump not labelled |
-| P.9 | **done** in part: predictive mixing (instant mixing only); boundary interpolation, breathing-pulse suppression and diffusion version not done; not yet measured on a clump |
-| P.10 | **in progress**: the flash is followed when `FlashTreatment::Follow` (post-MS options); see the 5.V run below; the ZAHB fallback and the acceleration check are not done |
-| P.11 | **open**: the analytic helium star fails to converge at Y_c = 6×10⁻³ (measured); 5 M☉ full-physics run past the end of the MS (84.0 Myr, SSE 104.0), not yet at helium ignition |
-| P.12 | **done** in part: Vink et al. (2001) and Nugis & Lamers winds (`Wind::Evolved`, transcribed from MESA); carbon-ignition stop; no 15 M☉ validation run yet |
-| P.13 | **done** with the SSE fits instead of MIST (mist.science unreachable from the build machine); MESA not set up |
-| P.14 | **done** (option `MixingParams::alpha_th`, `--thermohaline`): Kippenhahn form, compared with MESA's code; μ with ³He; test on an imposed inversion. Its effect after the bump needs a run past the bump with the network |
-| P.15 | **tool done** (`examples/mixed_modes.rs` on checkpoints); on the lower RGB the ESO labels of mixed modes are ambiguous and orders are missed; the RGB/clump comparison waits for clump models |
-| P.17 | **done** (option `mlt_plus_plus`, `--mlt-pp`): MESA's boost fraction and reduction, from the paper and MESA's code; unit tests. Not exercised on a run (no model here comes near the Eddington limit in its envelope) |
-| P.16 | **done** in part: Blöcker AGB wind and first-pulse detection; no AGB run; Vassiliadis & Wood not coded |
-| P.18 | **done** in part: post-MS options preset (`EvolutionOptions::post_main_sequence`, CLI `--post-ms`, app checkbox); the default stays unchanged, no regression pins for post-MS runs, wording "qualitative" kept until runs pass |
-| 5.V | **not finished**: 1 M☉ runs at three step sizes and two meshes reached the lower RGB (M_c ≈ 0.14–0.17 M☉) when the host gave each process ~5% of a core; checkpointed runs and the remaining steps in [`docs/measurements/post-ms-validation.md`](measurements/post-ms-validation.md) |
+| 6.6 | **done**, differently from the decision above: the Fermi–Dirac *integrals* are tabulated (bicubic Hermite with exact node derivatives in (asinh(η/2), ln ϑ), rows built on demand); everything built on them is unchanged. F_k to 4.8×10⁻⁸, EOS ρ to 8×10⁻⁹, c_P to 3×10⁻⁶ |
+| P.1 | **done except the target**: memo, modified Newton, midpoint Jacobian, secant atmosphere, and above all fewer steps (P.4). **1 M☉ from the ZAMS to the tip takes 75 min of CPU (1409 steps, one core of the build machine), not the 30 min aimed at.** The coloured Jacobian was not done: the Jacobian is already local |
+| P.2 | **done** as the EOS choice *full + Coulomb* (Potekhin & Chabrier 2000, eq. 16, Table I); part of the post-main-sequence physics |
+| P.3 | **done**: criteria on Y, ln ρ and on each burning shell separately, 3000 points at most with a flag. 400 against 800 points up to the tip: M_c to 10⁻⁴ M☉, T_eff to 1 K. Not measured at the clump and the first pulse |
+| P.4 | **done**: limits on ln L_He, core mass, η_c; the hydrogen shell burnt in its own frame, which allows steps six times longer at the same accuracy. Default against half steps: M_c at the tip 7×10⁻⁴ M☉, main-sequence lifetime 0.7% |
+| P.5 | **done** (option; on in the post-MS options); the heat of mixing is shared over the mixed zone |
+| P.6 | **done** (`physics/network.rs`, `--network`): pp with ³He, CNO out of equilibrium, 3α, ¹²C(α,γ), ¹⁴N → ²²Ne, ¹⁶O(α,γ)²⁰Ne; REACLIB rates read from the library; rates change through the burning step. Surface C/N after the first dredge-up 1.84 (1 M☉), MIST 1.36. ¹³C and ¹⁸O are not species |
+| P.7 | **done**: Krishna Swamy kept. T_eff of the giant branch within 35 K of SSE at 1 M☉, 120–200 K hotter than MIST |
+| P.8 | **done**: phases, core masses, stops. The bump is read from the track, not labelled |
+| P.9 | **done**: predictive mixing after Paxton et al. (2018) with its splitting and reversal safeguards, also with the diffusion step; the reversal rule also limits step overshoot (partial mixing). The boundary is not interpolated between points |
+| P.10 | **done without the fallback**: the flash followed hydrostatically through every sub-flash to quiet burning at 1, 1.5 and 2 M☉ (peak 2–3×10⁹ L☉, 6, 5 and 3 sub-flashes, 1.4–1.7 Myr; acceleration below 2×10⁻⁶ of gravity). Needed a staggered energy equation. The ZAHB fallback was not needed and not built, so the 5% cross-check against it was not made |
+| P.11 | **done**: core helium burning of 1, 1.5, 2, 3, 5 M☉ and the early AGB. Lifetimes within 10% of MIST (2 M☉ at the transition mass excepted); X_C at the end within 0.05 with the same rate. No blue loop into the Cepheid strip at 5 M☉ and Z = 0.02, as in MIST |
+| P.12 | **done**: 15 M☉ to carbon ignition, core 4.72 M☉, log L 5.00 (MIST 4.60, 4.99). Rates transcribed from MESA, papers not read |
+| P.13 | **done**: SSE fits and MIST v1.2 (`tools/mist_reference`); MESA not set up |
+| P.14 | **done** (option, `--thermohaline`): not yet run past the bump of a low-mass star with it |
+| P.15 | **done**: Takata labels; ΔΠ₁ of 1 M☉ 81 s on the giant branch, 247 s in the clump, equal to the asymptotic values to 1% |
+| P.16 | **done in part**: seven pulses of 3 M☉ (interpulse period 3.9–5.2×10⁴ yr), Blöcker and Vassiliadis & Wood winds, overshoot below the envelope (`--f-ov-env`). No third dredge-up in these pulses, also with f = 0.016; so λ and hot-bottom burning are not measured. **Open:** pulses of 2 M☉, later pulses, a comparison of the interpulse period |
+| P.17 | **done** (option `mlt_plus_plus`). A 60 M☉ test alternates between two envelope structures: not fit for quantitative use |
+| P.18 | **done**: `PhysicsOptions::post_main_sequence` with app preset and CLI `--post-ms-physics`, options `--post-ms`; regression pins (ignored tests, `tests/post_ms.rs`); accuracy by phase in About §15. **Decided:** not the default for runs past the main sequence, a preset only (hours per low-mass run) |
+| 5.V | **done**: core mass at the tip +0.001 M☉ and log L +0.022 against MIST at 1 M☉ |
 
 ### Group A: cost and numerics (first; nothing later can be validated without them)
 
@@ -793,9 +794,9 @@ Independent of the physics upgrades; from the scientific review of 2026-11-05.
 | Where new controls go | 2.1 | main panel; or the Advanced group |
 | ~~Conduction fit~~ | 7.5 | **decided:** Potekhin's table (coded with the tables, stage 4) |
 | ~~Rotational-mixing coefficients~~ | 8.4 | **decided 2026-12-02:** Heger, Langer & Woosley (2000), default f_c = 0.01, f_μ = 0 (their second set; the "B" set 1/30, 0.05 hardly mixes across the μ-gradient), user parameters |
-| Helium flash: followed or skipped | P.10 | follow it hydrostatically (planned first); the ZAHB construction as fallback, labelled |
-| Default physics past the main sequence | P.18 | the post-main-sequence set by default for runs past the main sequence (if fast enough after P.1); or a preset only |
-| Reference for validation | P.13 | MIST v1.2 tracks (published, different details); MESA runs with matched options (closer to identical physics; needs a working MESA build) |
+| ~~Helium flash: followed or skipped~~ | P.10 | **decided 2026-12-25:** followed hydrostatically; no fallback needed |
+| ~~Default physics past the main sequence~~ | P.18 | **decided 2026-12-25:** a preset only |
+| ~~Reference for validation~~ | P.13 | **decided 2026-12-25:** MIST v1.2 tracks and the SSE fits |
 | ~~Lifting the helium-ignition gate~~ | after 9.7 | **decided 2026-11-22:** lifted for the full stage-5 physics; stop at L_He ≥ 10 L☉ with η_c > 1 (`physics/07`) |
 
 Decided 2026-11-11 and not reopened here: Fermi–Dirac electrons with ideal ions and radiation;

@@ -319,7 +319,7 @@ $`\Delta r / R \sim 10^{-4}`$ and $`r_N = R`$ is acceptable (plane-parallel atmo
 constant). For a deep fitting point or a giant it is not, and $`\Delta r`$ and the mass of the
 atmosphere must be carried explicitly.
 
-## Planned: surface of giants (plan P.7)
+## Surface of giants (plan P.7)
 
 The Krishna Swamy $`T(\tau)`$ is a fit to the Sun; at $`\log g \approx 0`$–2 and $`T_{\mathrm{eff}}`$ of
 3500–4500 K it is an extrapolation, and the red-giant branch $`T_{\mathrm{eff}}`$ of published tracks
@@ -335,7 +335,7 @@ reference set (plan P.13). **Decided 2026-12-13 [measured]:** at the base of the
 the Krishna Swamy atmosphere gives 4891 K against 4899 K of the SSE giant-branch fit, the integrated grey
 atmosphere 5080 K (+181 K; +119 K and +105 K at log L = 0.5, 0.6). Krishna Swamy stays the giant
 atmosphere; tabulated model-atmosphere boundary conditions are not needed at this accuracy. Higher on
-the branch (log L = 2) not yet measured ([`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md)). The deep fitting point needs the
+the 1 M☉ branch (log L = 1.5, 2, 2.5) it is 35, 30 and 16 K cooler than SSE and 124, 164 and 201 K hotter than MIST ([`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md)). The deep fitting point needs the
 $`\Delta r`$ and atmosphere mass of the paragraph above.
 
 ---

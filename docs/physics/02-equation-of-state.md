@@ -512,7 +512,7 @@ pressure is already a first derivative.
 ### Molecular hydrogen and non-ideal terms (F2)
 
 H₂ is a further species treated the same way (dissociation equilibrium in place of ionisation). It
-matters for 0.1–0.5 M☉. Coulomb corrections are about 1% in the Sun; they are planned for red-giant cores (plan P.2, below).
+matters for 0.1–0.5 M☉. Coulomb corrections are about 1% in the Sun; an option for red-giant cores (plan P.2, below).
 
 ## After the main sequence (stage 9)
 

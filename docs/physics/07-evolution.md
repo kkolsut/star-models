@@ -492,9 +492,10 @@ continues as a main-sequence run. The stop condition "ZAMS" (`StopCondition::Zam
 
 ### Limits
 
-* Results after the main sequence are qualitative (stage 9 of the plan, below, is to change that for the full
-  physics set). Without degeneracy and with the analytic opacity,
-  low-mass stars do not climb the red giant branch.
+* Results after the main sequence are qualitative with the analytic physics: without degeneracy and with the
+  analytic opacity low-mass stars do not climb the red giant branch. With the post-main-sequence physics and
+  options they are checked against published tracks
+  ([page 11](11-validity-and-roadmap.md#after-the-main-sequence-stage-9)).
 * The base mesh is fixed in $`q`$; thin shells and composition steps are resolved by remeshing
   ([Remeshing](#remeshing-plan-5r)) up to its limits (8 bisections of a base interval, as many added
   points as the base mesh has).
@@ -621,7 +622,9 @@ followed; it was not built. Reference values:
 Bildsten et al. (2012), MESA, 1 M☉: initiating flash off-centre at $`L = 10^{3.4}\,L_\odot`$ with
 $`L_{\mathrm{He}} \approx 10^{9.3}\,L_\odot`$, five sub-flashes moving inward, convective helium burning for about 10%
 of the time, about 2 Myr until the core burns quietly; Serenelli & Weiss (2005): up to $`10^{10}\,L_\odot`$, central
-carbon 0.043 afterwards. Our flashes: @@FLASH@@
+carbon 0.043 afterwards. Our flashes: 1 M☉ $`3.1\times10^9\,L_\odot`$, six sub-flashes,
+quiet after 1.7 Myr, central carbon 0.055; 1.5 M☉ $`3.0\times10^9`$, five, 1.65 Myr; 2 M☉ without overshoot
+$`2.1\times10^9`$, three, 1.4 Myr. The neglected acceleration stays below $`2\times10^{-6}`$ of gravity.
 
 *Helium burning, AGB and massive stars (P.11, P.16, P.12).* No new structure equations beyond the
 boundary treatment (page 5) and the winds below; mostly runs and measurements against the reference set

@@ -42,11 +42,23 @@ equations are solved accurately. They say nothing about how realistic the physic
     |---|---|---|
     | 1.8 M☉ | 1.32 Gyr | roughly 1.2–1.5 Gyr |
     | 5 M☉ | 72 Myr | roughly 90–100 Myr |
-* **After the main sequence** the results are qualitative.
-  * Without electron degeneracy, hydrogen and helium ionisation or molecular opacities, low-mass stars
-    do not climb the red giant branch.
-  * Instead they cool towards 2600 K at roughly constant luminosity. The helium flash cannot occur, and
-    runs stop there.
+* **After the main sequence** the results depend on the physics chosen.
+  * With the analytic physics they are qualitative. Without electron degeneracy, ionisation or molecular
+    opacities, low-mass stars do not climb the red giant branch. They cool towards 2600 K at roughly constant
+    luminosity, and runs stop there.
+  * With *Physics › Post-main sequence* (CLI `--post-ms-physics --post-ms`) stars are followed through the
+    helium flash to the first thermal pulses, or to carbon ignition at 15 M☉. Against MIST at Z = 0.02:
+
+    | Phase | Agreement |
+    |---|---|
+    | Tip of the giant branch, 1–1.5 M☉ | core mass to 0.003 M☉, $`\log L`$ to 0.03 |
+    | Giant branch | $`T_{\mathrm{eff}}`$ 50–200 K hotter |
+    | Core helium burning, 1–1.5 and 3–5 M☉ | lifetime 8–10% shorter, luminosity 7–14% higher |
+    | First thermal pulse, 3 and 5 M☉ | helium core 0.024 M☉ larger |
+    | Carbon ignition, 15 M☉ | helium core 0.12 M☉ larger |
+
+    Near 2 M☉ the overshoot decides whether helium ignites in a flash, and lifetimes differ by a factor of 3.
+    A low-mass star takes hours. Details: [`docs/measurements/post-ms-validation.md`](../measurements/post-ms-validation.md).
 * **Burning shell:** the hydrogen-burning shell after the main sequence is thin in mass.
   * Global results are converged at 800 points: for the 5 M☉ crossing, $`L`$ is within 0.2% of the
     3000-point value.
@@ -62,8 +74,8 @@ equations are solved accurately. They say nothing about how realistic the physic
   times a metallicity factor taken from Vink et al. (2001), above 8000 K, and Reimers below. The
   combination, the step at 8000 K and the efficiency factor are choices, not predictions; real
   hot-star winds depend on more than $`L`$, $`T_{\mathrm{eff}}`$ and $`Z`$. Reimers' $`\eta`$ is
-  calibrated on low-mass red giants, which this model does not reach. No Wolf–Rayet,
-  luminous-blue-variable or dust-driven winds.
+  calibrated on low-mass red giants. The evolved-star wind (an option) adds Vink, Nugis & Lamers (Wolf–Rayet)
+  and the AGB winds of Blöcker or Vassiliadis & Wood. No luminous-blue-variable winds.
 * **Pulsation:** the period is computed, but driving is not. The instability strip is an empirical band,
   so stars are flagged by position, not by a stability analysis.
 * **Light curves** are linear and adiabatic: a sinusoid per mode with free amplitude and phase,
@@ -71,6 +83,9 @@ equations are solved accurately. They say nothing about how realistic the physic
   photometry constrain mainly the period; $`T_{\mathrm{eff}}`$, $`L`$ or $`\log g`$ are needed to pin the model.
 
 ## Not modelled
+
+The first three points hold for the analytic physics only; *Physics › All upgrades* and *Post-main sequence*
+include them (detailed model atmospheres excepted).
 
 * Partial ionisation of H and He (Saha equation), which affects the convective envelopes of cool stars.
 * Electron degeneracy and Coulomb interactions, which matter below about 0.4 M☉.
@@ -84,20 +99,14 @@ equations are solved accurately. They say nothing about how realistic the physic
   $`GM/(Rc^2) \approx 2\times10^{-6}`$ for the Sun and $`1.2\times10^{-5}`$ for 60 M☉, below the
   discretisation error. The gravitational redshift of the surface light is reported as an output
   (636 m/s for 1 M☉ at 1 R☉).
-* The helium flash. With the full red-giant physics (Physics › Red giants, CLI `--red-giant`:
-  Fermi–Dirac EOS, conduction, thermal neutrinos, all-regime screening) "as far as possible" runs climb
-  the red-giant branch and stop at helium ignition in the degenerate core ($`L_{\mathrm{He}} \ge 10`$
-  L☉ with $`\eta_c > 1`$); with any piece missing they stop when the core becomes degenerate
-  ($`\eta_c > 1`$). The flash itself, and the core mass and luminosity at the tip as quantitative
-  predictions, are not validated (open item 5.V: a full run takes many hours with the Fermi–Dirac EOS).
+* Hydrodynamics. The helium flash is followed in hydrostatic equilibrium; the neglected acceleration stays below
+  $`2 \times 10^{-6}`$ of gravity.
+* Carbon burning and everything after it: runs stop at carbon ignition ($`T_c = 6 \times 10^8`$ K).
+* Carbon stars. The opacity tables have scaled-solar metals, so results are not valid once the surface C/O
+  approaches 1. No third dredge-up occurred in the seven pulses computed for 3 M☉.
 
 ## Planned
 
-* Physics after the main sequence (stage 9 of the [execution plan](../execution-plan.md#stage-9-physics-after-the-zams)):
-  a fast tabulated Fermi–Dirac EOS with Coulomb corrections, a reaction network, the composition term
-  of $`\varepsilon_{\mathrm{grav}}`$, an adaptive mesh and convective boundaries for growing cores; then
-  the helium flash, core helium burning, the early AGB and massive stars to carbon ignition, each
-  validated against published tracks. Until then results after the main sequence are qualitative.
 * A web version (see [the web version notes](../web-version.md)).
 
 > Use the app to understand how stars are built and how their structure depends on mass and
