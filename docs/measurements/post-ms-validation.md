@@ -39,7 +39,7 @@ in the fits.
 | … log L = 2.0 | 4210 / 4046 / 4240 | 4402 / 4264 / 4466 | 4550 / 4440 / 4633 | 4575 / 4440 / 4633 | – | – | – |
 | … log L = 2.5 | 3871 / 3670 / 3887 | 4062 / 3880 / 4094 | 4204 / 4050 / 4248 | – | – | – | – |
 | Core mass at ignition [M☉] | 0.4705 / 0.4693 / 0.4767 | 0.4691 / 0.4660 / 0.4750 | 0.457 / 0.392 / 0.319 | 0.3235 / 0.3915 / 0.3185 | 0.414 / 0.408 / 0.451 | 0.721 / 0.706 / 0.864 | 3.47 / 3.22 / 3.80 |
-| log L at ignition | 3.404 / 3.382 / 3.440 | 3.396 / 3.370 / 3.430 | 3.326 / 2.872 / 2.388 | 2.335 / 2.872 / 2.388 | 2.709 / 2.672 / 2.800 | 3.337 / 3.309 / 3.496 | 4.707 / 4.739 / 4.844 |
+| log L at ignition | 3.404 / 3.382 / 3.440 | 3.396 / 3.370 / 3.430 | 3.326 / 2.870 / 2.388 | 1.984 / 2.870 / 2.388 | 2.709 / 2.672 / 2.800 | 3.337 / 3.309 / 3.496 | 4.707 / 4.739 / 4.844 |
 | Surface C/N after the first dredge-up (initially 3.26; MIST 3.39) | 1.84 / 1.36 | 1.06 / 0.87 | 0.85 / 0.79 | 0.75 / 0.79 | 0.62 / 0.67 | 0.67 / 0.71 | – |
 | log L, minimum in core He burning | 1.670 / 1.619 / 1.763 | 1.725 / 1.697 / 1.813 | 1.743 / 1.581 / 1.602 | 1.489 / 1.581 / 1.602 | 2.006 / 1.967 / 2.114 | 2.989 / 2.931 / 3.059 | 4.39 / 4.64 / 4.91 |
 | Helium-burning lifetime [Myr] | 104.5 / 116.6 / 131.5 | 104.4 / 114.0 / 131.6 | 104.3 / 190.1 / 292.9 | 299.6 / 190.1 / 292.9 | 85.5 / 94.2 / 91.2 | 13.25 / 14.74 / 15.43 | 1.13 / 1.33 / 1.38 |
@@ -55,7 +55,12 @@ in the fits.
 (MIST 0.417, 0.555), lifetime 13.6 Myr. 1 M☉ from the end of the flash with the same factor: X(¹²C) 0.355, X(¹⁶O)
 0.618 (MIST 0.303, 0.669), lifetime 111 Myr. Most of the difference in carbon from MIST is the rate.
 
-Notes. 2 M☉ sits at the mass that separates degenerate from quiet ignition (SSE: 1.995 M☉): with overshoot the core
+Correction from the [ignition scan](post-ms-follow-up.md). For 2 M☉ ov, log L = 2.335
+is the earlier RGB maximum. At L_He ≥ 10 the run has log L = 1.984 and η_c = 5.05,
+which triggers the flash label even on this low-core-mass branch. The interpolated
+MIST maximum is 2.872 and its threshold value is 2.870.
+
+Notes. 2 M☉ is near the transition (SSE gives 1.995 M☉). With overshoot the core
 ignites at 0.32 M☉ as in SSE, without it at 0.46 M☉ in a full flash, and MIST lies between. The masses without
 overshoot below 2 M☉ have a small convective core on the main sequence, so their lifetimes are short. The 15 M☉ model
 makes a blue loop, the MIST track does not; the wind schemes differ. It loses 0.45 M☉ on the main sequence, 0.01
@@ -216,7 +221,9 @@ Y_c = 0.7, 0.5, 0.3, 0.1:
 | 1 M☉, settling | 1.671 | 1.661 | 1.663 | 1.703 |
 
 Settling lowers the helium of the envelope by 0.009 and L by 3%. (With the diffusion step the solver stopped at Y_c = 0.72;
-the rest of that run used instant mixing.)
+the rest of that run used instant mixing.) The [follow-up](post-ms-follow-up.md)
+isolated a settling problem at an H-free boundary. Two checkpoint continuations
+now reach helium exhaustion with diffusion and settling enabled.
 
 *2.5, 6, 7, 8 M☉ ov*, ours / MIST:
 
@@ -239,9 +246,12 @@ blueward and coming back, against the theoretical period–radius relation of Bo
 | 7 M☉ | 3.73, 3.76 | 85.7, 89.5 | 13.8, 14.9 | 84.6, 88.9 |
 | 8 M☉ | 3.95, 3.96 | 113.3, 115.5 | 20.6, 21.3 | 109.9, 112.4 |
 
-*Open:* at Z = 0.008, X = 0.74 the loops of 6–8 M☉ stay red (log T_eff ≤ 3.66), while they should get bluer with lower Z as
-the MIST tracks do between 0.025 and 0.014. At Z = 0.0143, X = 0.7154 our 6 M☉ loop does get bluer (3.867; MIST 3.883). Not
-explained; the extent of loops is known to depend on small changes of the profile left by the convective core.
+*Low Z.* At Z = 0.008, X = 0.74, the original 6–8 M☉ runs stay red (log T_eff ≤ 3.66).
+The [follow-up](post-ms-follow-up.md) compares them with MIST at Z = 0.00803343
+and tests envelope mixing. At 6 M☉, diffusion alone gives 3.655 and adding
+fenv = 0.0174 gives 3.816 (MIST 3.874). With the same envelope mixing, 7 and 8 M☉ reach
+3.828 and 3.826 (MIST 3.908 and 3.942). The loop at Z = 0.0143, X = 0.7154
+reaches 3.867 (MIST 3.883).
 
 ### Mixed modes (plan P.15)
 
@@ -268,8 +278,8 @@ nodes and orders are skipped. q is only rough there (rms of the fit 20–35 s).
   run and does not change the core mass. Whether it happens depends on details of that step: at 3 M☉ with 400 and
   600 points, not with 800, 1200 and 1600. Stricter mesh criteria do not change it.
 * *Clump mixing.* The rule that a core never takes in more helium than it burns excludes core breathing pulses
-  by choice (`physics/05`). With the diffusion step (settling, exponential overshoot) this rule does not act, and a
-  1 M☉ run stopped in the clump.
+  by choice (`physics/05`). With the diffusion step it limits the flux through the edge of the core (since 2026-12-26;
+  before, it did not act there).
 * *No carbon burning, no C-rich low-temperature opacities, no mass loss calibration.*
 
 ## Reference values (plan P.13)

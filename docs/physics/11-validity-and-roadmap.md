@@ -324,7 +324,8 @@ acceptance table are in
 
 Outside the tolerances set before the runs: $`T_{\mathrm{eff}}`$ of the giant branch, and core helium burning at 2 M☉, the mass that separates
 degenerate from quiet ignition: overshoot decides between the two there, and lifetimes differ by a factor of 3.
-The third dredge-up depends on an overshoot that is chosen, not calibrated; blue loops at Z = 0.008 are missing. Not
+The third dredge-up depends on an overshoot that is chosen, not calibrated. Blue loops at Z = 0.008 appear only
+with overshoot below the envelope and are 0.05–0.12 dex cooler than MIST's. Not
 covered: carbon stars
 (the opacity tables have scaled-solar metals), carbon burning.
 

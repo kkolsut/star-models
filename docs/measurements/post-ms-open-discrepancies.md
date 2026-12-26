@@ -1,5 +1,7 @@
 # Post-main-sequence models: what does not match
 
+See the [follow-up analysis, new measurements and fixes](post-ms-follow-up.md). This page preserves the original questions and baseline.
+
 State of 2026-12-26, branch `post-ms-physics`, commit `2b9e386`. All numbers are from
 [`post-ms-validation.md`](post-ms-validation.md) or the logs of the runs behind it. This page is self-contained, so
 that it can be given to someone (or a language model) who cannot see the code.

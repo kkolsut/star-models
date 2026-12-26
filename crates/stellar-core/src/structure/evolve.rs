@@ -734,14 +734,17 @@ impl Evolution {
                 self.model.mix_core_end = None;
                 self.model.partial_core = None;
                 self.model.mix_core_end = predictive_core_end(&self.model, physics, dt * YEAR);
-                self.model.partial_core = helium_ingestion_limit(&self.model, dt * YEAR);
+            }
+            let trial = diffusion_trial(&self.model, dt * YEAR);
+            if self.opts.predictive_mixing {
+                self.model.partial_core = ingestion_limit(&self.model, dt * YEAR, trial.as_deref());
             }
             let old = &self.model;
             let q_old = &old.profile.q;
             // The wind: explicit, with the rate of the previous model; never
             // below the lower mass limit of the model.
             let mass_new = (mass_old + mdot * dt).max(StarParams::MASS_RANGE.0.min(mass_old));
-            let (comps_burnt, network_fuel) = advance_composition(old, physics, dt * YEAR);
+            let (comps_burnt, network_fuel) = advance_with_trial(old, physics, dt * YEAR, trial);
             let mut j = advance_rotation(old, dt * YEAR);
             let (mut comps, mut prev) = if mass_new != mass_old {
                 if !j.is_empty() {
@@ -1347,8 +1350,7 @@ pub struct PartialCore {
     pub core: usize,
     /// Last point of the extension.
     pub end: usize,
-    /// Fraction of the way every point of core and extension moves to their
-    /// common mean composition (0 to 1).
+    /// Weight of the fully mixed (diffusion: open-face) solution, from 0 to 1.
     pub fraction: f64,
 }
 
@@ -1367,11 +1369,22 @@ pub struct PartialCore {
 /// a common fraction towards their mean, chosen to bring in the helium burnt.
 /// (Leaving out whole cells instead does not work: a cell with more helium than
 /// one step may bring in is then never added.) `None` outside core helium
-/// burning, with the diffusion step, or where complete mixing stays within the
-/// limit.
+/// burning or where complete mixing stays within the limit. For diffusion
+/// the fraction interpolates between a closed core face and an open one.
 pub fn helium_ingestion_limit(model: &StarModel, dt_s: f64) -> Option<PartialCore> {
+    ingestion_limit(model, dt_s, diffusion_trial(model, dt_s).as_deref())
+}
+
+fn diffusion_trial(model: &StarModel, dt_s: f64) -> Option<Vec<Composition>> {
+    model.params.mixing.diffusive().then(|| {
+        let c = super::mixing::coefficients(&model.profile, &model.zones, &model.params, model.mix_core_end);
+        super::mixing::diffuse(&model.profile, &model.params, &c.d, dt_s)
+    })
+}
+
+fn ingestion_limit(model: &StarModel, dt_s: f64, trial: Option<&[Composition]>) -> Option<PartialCore> {
     let p = &model.profile;
-    if !(p.x[0] < X_EXHAUSTED && p.y[0] > 0.0) || model.params.mixing.diffusive() {
+    if !(p.x[0] < X_EXHAUSTED && p.y[0] > 0.0) {
         return None;
     }
     let (a, end) = *mixed_runs(model).first()?;
@@ -1383,7 +1396,7 @@ pub fn helium_ingestion_limit(model: &StarModel, dt_s: f64) -> Option<PartialCor
     // one step at 3 M☉, and the final carbon depended on that event by ±0.03.)
     let mixed = p.y.iter().take_while(|&&y| y <= p.y[0] + UNIFORM_Y).count().checked_sub(1)?;
     let core = if p.y[0] < BREATHING_Y { convective.min(mixed) } else { convective };
-    if a != 0 || core == end {
+    if a != 0 || core + 1 == p.len() || (core == end && trial.is_none()) {
         return None;
     }
     let dm = point_masses(&p.m);
@@ -1393,7 +1406,15 @@ pub fn helium_ingestion_limit(model: &StarModel, dt_s: f64) -> Option<PartialCor
     };
     let r = burning_rates(model);
     let burnt = (r.he[0] + r.c[0] / 3.0) * dt_s;
-    let rise = mean(end) - mean(core);
+    // The full network homogenises the entire run before burning. Check
+    // both that outcome and the core alone (if we split the run). Even
+    // without step overshoot an exponential tail can transport helium.
+    let rise = if let Some(open) = trial {
+        let after = |b: usize| (0..=b).map(|k| dm[k] * open[k].y).sum::<f64>() / dm[..=b].iter().sum::<f64>();
+        after(core).max(after(end)) - mean(core)
+    } else {
+        mean(end) - mean(core)
+    };
     (rise > burnt).then(|| PartialCore { core, end, fraction: burnt / rise })
 }
 
@@ -1444,11 +1465,31 @@ pub(crate) fn mixed_runs(model: &StarModel) -> Vec<(usize, usize)> {
 /// by the reactions it counted over the star [erg]: hydrogen burning,
 /// triple-α, α captures.
 pub fn advance_composition(model: &StarModel, physics: &Physics, dt_s: f64) -> (Vec<Composition>, Option<[f64; 3]>) {
-    let mixed = if model.params.mixing.diffusive() {
+    advance_with_trial(model, physics, dt_s, diffusion_trial(model, dt_s))
+}
+
+fn limited_diffusion(model: &StarModel, dt_s: f64, mut open: Vec<Composition>) -> Vec<Composition> {
+    if let Some(limit) = model.partial_core {
         let c = super::mixing::coefficients(&model.profile, &model.zones, &model.params, model.mix_core_end);
-        super::mixing::diffuse(&model.profile, &model.params, &c.d, dt_s)
-    } else {
-        instant_mixing(model)
+        let closed = super::mixing::diffuse_with_barrier(&model.profile, &model.params, &c.d, dt_s, Some(limit.core));
+        // A common weight on the two conservative solutions limits the
+        // integrated face flux without creating or losing other species.
+        for (v, base) in open.iter_mut().zip(closed) {
+            *v = base.lerp(v, limit.fraction);
+        }
+    }
+    open
+}
+
+fn advance_with_trial(
+    model: &StarModel,
+    physics: &Physics,
+    dt_s: f64,
+    trial: Option<Vec<Composition>>,
+) -> (Vec<Composition>, Option<[f64; 3]>) {
+    let mixed = match trial {
+        Some(open) => limited_diffusion(model, dt_s, open),
+        None => instant_mixing(model),
     };
     if mixed.iter().any(Composition::tracked) {
         let (comps, fuel) = burn_network(model, physics, mixed, dt_s);
@@ -2165,6 +2206,91 @@ mod tests {
         assert!((mixed[0].y - 0.101).abs() < 1e-9 && (mixed[core].y - mixed[0].y).abs() < 1e-14, "{}", mixed[0].y);
         assert!(mixed[core + 20].y < 0.9 && mixed[core + 21].y == 0.9);
         assert!((helium(&|k| mixed[k].y) / before - 1.0).abs() < 1e-13);
+    }
+
+    #[test]
+    fn settling_does_not_create_hydrogen_at_a_helium_carbon_jump() {
+        let mut m = sun();
+        let p = &mut m.profile;
+        let edge = p.q.partition_point(|&q| q < 0.15) - 1;
+        p.x.fill(0.0);
+        p.y.fill(0.93);
+        p.y[..=edge].fill(0.73);
+        p.x_c = p.y.iter().map(|y| 0.98 - y).collect();
+        let dt = 1e5 * YEAR;
+        for coefficient in [0.0, 1e12] {
+            let d = vec![coefficient; p.len()];
+            m.params.mixing.settling = false;
+            let plain = super::super::mixing::diffuse(p, &m.params, &d, dt);
+            m.params.mixing.settling = true;
+            let mixed = super::super::mixing::diffuse(p, &m.params, &d, dt);
+            for (a, b) in mixed.iter().zip(&plain) {
+                assert!(a.x.abs() < 1e-13);
+                assert!((a.z - b.z).abs() < 1e-13 && (a.y - b.y).abs() < 1e-13);
+            }
+            if coefficient > 0.0 {
+                assert!(mixed[edge].y > p.y[edge]);
+            }
+        }
+    }
+
+    #[test]
+    fn closed_ingestion_face_blocks_settling_too() {
+        let mut m = sun();
+        m.params.mixing.settling = true;
+        let p = &m.profile;
+        let dm = point_masses(&p.m);
+        let edge = p.q.partition_point(|&q| q < 0.5) - 1;
+        let d = vec![0.0; p.len()];
+        let dt = 1e6 * YEAR;
+        let transfer = |face| {
+            let mixed = super::super::mixing::diffuse_with_barrier(p, &m.params, &d, dt, face);
+            (0..=edge).map(|k| (mixed[k].y - p.y[k]) * dm[k]).sum::<f64>() / p.m[edge]
+        };
+        assert!(transfer(None).abs() > 1e-10);
+        assert!(transfer(Some(edge)).abs() < 1e-14);
+    }
+
+    #[test]
+    fn diffusive_ingestion_limits_the_integrated_flux_on_retries() {
+        let physics = Physics::analytic();
+        let mut m =
+            solve_model(&StarParams { mass: 3.0, n_points: 300, ..StarParams::sun() }, &physics, None, &mut NoControl)
+                .unwrap();
+        let p = &mut m.profile;
+        let core = p.convective.iter().take_while(|&&c| c).count() - 1;
+        p.x.fill(0.0);
+        p.y.fill(0.9);
+        p.y[..=core].fill(0.2);
+        p.x_c = p.y.iter().map(|y| 0.98 - y).collect();
+        p.eps_pp.fill(0.0);
+        p.eps_cno.fill(0.0);
+        p.eps_3a.fill(0.0);
+        p.eps_3a[..=core].fill(1e3);
+        let dm = point_masses(&p.m);
+        let mass = dm[..=core].iter().sum::<f64>();
+        let total = |v: &[Composition], i: usize| v.iter().zip(&dm).map(|(c, d)| c.values()[i] * d).sum::<f64>();
+        let before = model_compositions(&m);
+        m.params.mixing.diffusion = true;
+        for exponential in [false, true] {
+            m.params.mixing.f_ov = if exponential { 0.016 } else { 0.0 };
+            m.mix_core_end = (!exponential).then_some(core + 10);
+            for budget in [1e-4, 1e-6] {
+                m.partial_core = None;
+                let dt = budget / burning_rates(&m).he[0];
+                let open = diffusion_trial(&m, dt).unwrap();
+                let limit = helium_ingestion_limit(&m, dt).unwrap();
+                assert_eq!(limit.core, core);
+                m.partial_core = Some(limit);
+                assert_eq!(mixed_runs(&m)[0], (0, core));
+                let mixed = limited_diffusion(&m, dt, open);
+                let mean = (0..=core).map(|k| mixed[k].y * dm[k]).sum::<f64>() / mass;
+                assert!(mean > 0.2 && mean <= 0.2 + budget + 1e-12, "{mean}");
+                for i in 0..N_VALUES {
+                    assert!((total(&mixed, i) - total(&before, i)).abs() < mass * 1e-11);
+                }
+            }
+        }
     }
 
     /// Plan 1.2: wherever ε_3α > 0 the helium consumption limits the step.

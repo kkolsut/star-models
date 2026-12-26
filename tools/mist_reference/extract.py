@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Reference points for the post-main-sequence validation from MIST v1.2 tracks.
 
-Usage: extract.py <directory with the unpacked EEP tarballs>
+Usage: extract.py <directory with the unpacked EEP tarballs> [--discrepancies]
 
-Reads the non-rotating EEP tracks at [Fe/H] = 0.00 (Z = 0.01426) and +0.25
+--discrepancies prints individual tracks around the ignition transition
+and the 6–8 solar-mass loops. Include m0.25 in the download loop below.
+
+Reads the non-rotating EEP tracks at [Fe/H] = 0.00 (Z = 0.0142857) and +0.25
 (Z = 0.0254) (Choi et al. 2016, ApJ 823, 102; Dotter 2016, ApJS 222, 8;
 https://mist.science/model_grids.html) and prints the quantities of the
 acceptance table of plan stage 9 for both, and interpolated linearly in log Z
@@ -44,6 +47,19 @@ def interp(rows, key, value, out):
     return float("nan")
 
 
+def helium_points(post, mass):
+    """Use the same threshold, phase window and loop cut for both outputs."""
+    i = next(i for i, s in enumerate(post) if s["log_LHe"] >= 1.0)
+    tip = max(s["log_L"] for s in post[: i + 1])
+    if mass < 10:
+        he = [s for s in post if s["phase"] == 3]
+    else:
+        he = [s for s in post if s["log_LHe"] > 1 and s["center_he4"] > 1e-3]
+    peak = max((s for s in he if s["center_he4"] < 0.9), key=lambda s: s["log_Teff"])
+    duration = (he[-1]["star_age"] - he[0]["star_age"]) / 1e6
+    return post[i], tip, min(s["log_L"] for s in he), duration, peak
+
+
 def points(rows, mass):
     r = {}
     ms_end = next(i for i, s in enumerate(rows) if s["star_age"] > 1e5 and s["center_h1"] < 1e-3)
@@ -55,15 +71,13 @@ def points(rows, mass):
             # Giant branch: the first crossing after its base (lowest L before ignition).
             base = min(range(len(post)), key=lambda i: post[i]["log_L"] if post[i]["center_he4"] > 0.9 else 99)
             r[f"T_eff(RGB, log L = {logl}) [K]"] = 10 ** interp(post[base:], "log_L", logl, "log_Teff")
-    ign = next(i for i, s in enumerate(post) if s["log_LHe"] >= 1.0)
-    r["log L_tip"] = max(s["log_L"] for s in post[: ign + 1])
-    r["M_c,He at L_He = 10 L_sun [M_sun]"] = post[ign]["he_core_mass"]
-    # Core helium burning (MIST phase 3).
-    chb = [s for s in post if s["phase"] == 3] if mass < 10 else [s for s in post if s["log_LHe"] > 1 and s["center_he4"] > 1e-3]
-    r["log L_He-burning, minimum"] = min(s["log_L"] for s in chb)
-    r["t_He [Myr]"] = (chb[-1]["star_age"] - chb[0]["star_age"]) / 1e6
-    loop = [s for s in chb if s["center_he4"] < 0.9]
-    r["max log T_eff in core He burning"] = max(s["log_Teff"] for s in loop)
+    ign, tip, minimum, duration, peak = helium_points(post, mass)
+    r["log L at L_He = 10 L_sun"] = ign["log_L"]
+    r["log L_tip"] = tip
+    r["M_c,He at L_He = 10 L_sun [M_sun]"] = ign["he_core_mass"]
+    r["log L_He-burning, minimum"] = minimum
+    r["t_He [Myr]"] = duration
+    r["max log T_eff in core He burning"] = peak["log_Teff"]
     end = next(s for s in post if s["center_he4"] < 1e-3)
     r["X_C at Y_c = 1e-3"] = end["center_c12"]
     r["X_O at Y_c = 1e-3"] = end["center_o16"]
@@ -73,7 +87,7 @@ def points(rows, mass):
         r["M_c,He at TP-AGB start [M_sun]"] = tp[0]["he_core_mass"]
     c0, n0 = zams["surface_c12"], zams["surface_n14"]
     r["surface C/N, initial"] = c0 / n0
-    r["surface C/N at ignition"] = post[ign]["surface_c12"] / post[ign]["surface_n14"]
+    r["surface C/N at ignition"] = ign["surface_c12"] / ign["surface_n14"]
     if mass > 10:
         r["log L at the end of the track"] = rows[-1]["log_L"]
         r["M_c,He at the end [M_sun]"] = rows[-1]["he_core_mass"]
@@ -81,8 +95,26 @@ def points(rows, mass):
     return r
 
 
+def discrepancies(root):
+    """Keep distinct ignition branches separate, even at the same mass."""
+    print("Z,M,Mc_ign,logL_ign,logL_tip,eta_ign,logL_min,t_He_Myr,logTeff_max,Y_at_max")
+    for d in ["feh_m0.25", *DIRS]:
+        masses = [600, 700, 800] if d == "feh_m0.25" else range(190, 216, 2)
+        for hundredths in masses:
+            path, = glob.glob(f"{root}/**/*{d}*/{hundredths:05d}M.track.eep", recursive=True)
+            z, rows = read(path)
+            post = [s for s in rows if s["center_h1"] < 1e-3]
+            ign, tip, minimum, duration, peak = helium_points(post, hundredths / 100)
+            print(f"{z},{hundredths/100:.2f},{ign['he_core_mass']:.5f},{ign['log_L']:.4f},"
+                  f"{tip:.4f},{ign['center_degeneracy']:.3f},"
+                  f"{minimum:.4f},{duration:.3f},"
+                  f"{peak['log_Teff']:.4f},{peak['center_he4']:.4f}")
+
+
 def main():
     root = sys.argv[1]
+    if "--discrepancies" in sys.argv:
+        return discrepancies(root)
     print("| M | quantity | Z = 0.0143 | Z = 0.0254 | Z = 0.02 (log Z) |\n|---|---|---|---|---|")
     for m in MASSES:
         data = []
@@ -102,4 +134,5 @@ def main():
                 print(f"| {m:g} | {k} | {a[k]:.4f} | {b[k]:.4f} | **{a[k] + w * (b[k] - a[k]):.4f}** |")
 
 
-main()
+if __name__ == "__main__":
+    main()

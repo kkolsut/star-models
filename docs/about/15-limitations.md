@@ -54,7 +54,7 @@ equations are solved accurately. They say nothing about how realistic the physic
     | Tip of the giant branch, 1–1.5 M☉ | core mass to 0.003 M☉, $`\log L`$ to 0.03 |
     | Giant branch | $`T_{\mathrm{eff}}`$ 50–200 K hotter |
     | Core helium burning, 1–8 M☉ except near 2 M☉ | lifetime 8–11% shorter, luminosity 5–18% higher |
-    | Blue loops, 5–8 M☉ | bluest $`\log T_{\mathrm{eff}}`$ to 0.02; none at Z = 0.008, where they are expected |
+    | Blue loops, 5–8 M☉ | bluest $`\log T_{\mathrm{eff}}`$ to 0.02; at Z = 0.008 only with overshoot below the envelope (`--f-ov-env 0.0174`), 0.05–0.12 too cool |
     | First thermal pulse, 2, 3 and 5 M☉ | helium core to 0.003, 0.024 and 0.024 M☉ |
     | Carbon ignition, 15 M☉ | helium core 0.12 M☉ larger |
 

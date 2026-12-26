@@ -352,7 +352,14 @@ and $`Z_{\mathrm{ini}} = 0.0187`$, $`Z_S = 0.0170`$ (−9%); B16-AGSS09met has 0
   part $`w_0`$ is upwinded and implicit, which keeps $`Y`$ and $`Z_0`$ non-negative where they drain
   away; the self-gradient part is implicit diffusion with the face abundance frozen; the
   cross-gradient part is explicit. All are in flux form, so the species masses are conserved.
-* Settling is applied everywhere. In a radiative envelope it empties the surface of helium and
+* Gravitational settling requires $`X \ge 10^{-3}`$ on both sides of the face, using
+  the existing H-exhaustion definition. In H-free He/C/O layers the compensating
+  species is absent. Treating a Y gradient there as an opposing H gradient generated
+  spurious transport at the core edge in the [1 M☉ check](../measurements/post-ms-follow-up.md).
+  The face still transmits ordinary mixing. This is a restriction on the three-ion
+  approximation. A calculation of microscopic separation within the H-free core would
+  need to transport the products of helium burning as well.
+  In a radiative envelope settling empties the surface of helium and
   metals within $`10^8`$ yr, since radiative levitation is not included: the option is meant for stars
   with convective envelopes.
 
@@ -419,7 +426,16 @@ X_i \to X_i + f\,(\langle X_i\rangle - X_i), \qquad f = \min\!\left(1, \frac{\De
 
 that brings in the helium burnt in the step. Leaving out whole cells instead does not work: a cell with more
 helium than one step may bring in is never added, and the core stops growing (helium-burning lifetime of 5 M☉
-9.8 instead of 13.6 Myr **[measured]**). Not applied with the diffusion step.
+9.8 instead of 13.6 Myr **[measured]**). For diffusion we first solve with all faces open.
+The trial rise is the greater of the mass-averaged Y of the original core and that of the extended
+run after diffusion, less the original core mean. This checks both possible averages because the
+full network homogenises the accepted run before burning. If the rise exceeds the estimated burn,
+solve again with zero diffusion and settling flux through the core edge. Use the same weight
+$`f = \Delta Y_{\rm burnt}/\Delta Y_{\rm trial}`$ for all species and cells in
+$`X = (1-f) X_{\rm closed} + f X_{\rm open}`$. Split the run there for burning.
+This limits the integrated flux, including transport by exponential tails. It bounds the mean
+increase against the old rates, with no guarantee of monotonic central Y after remapping and network
+integration. With predictive mixing disabled both prescriptions are inactive.
 Until 2026-12-25 growth of the convective core itself was not limited: $`Y_c`$ rose from 0.026 to 0.044 in one step
 at 3 M☉, and the final carbon depended on when that happened by ±0.03 **[measured]**.
 

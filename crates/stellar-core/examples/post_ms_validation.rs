@@ -6,21 +6,24 @@
 //! fits (Hurley, Pols & Tout 2000; `tools/sse_reference`).
 //!
 //! `cargo run --release -p stellar-core --example post_ms_validation -- \
-//!     <mass> <n_points> <stop: tip|he-end|tp|c-ign|max> [options] [out.csv]`
+//!     <mass> <n_points> <stop: tip|he-ign|he-end|tp|c-ign|max> [options] [out.csv]`
 //!
 //! `tip` stops at helium ignition in a degenerate core (the flash is not
-//! followed); the other stops follow it. Composition X = 0.70, Z = 0.02,
+//! followed). `he-ign` stops at the first L_He ≥ 10 L☉, including quiet ignition. Composition X = 0.70, Z = 0.02,
 //! α_MLT = 2.02 (the validation set of plan 7.9). Options:
 //!
 //! * `nocoulomb`: EOS without the Coulomb corrections (plan P.2);
 //! * `eqnet`, `he3net`: pp and CNO in equilibrium, or only ³He out of it,
 //!   instead of the full network (plan P.6);
 //! * `x=<X>`, `z=<Z>`: composition;
-//! * `ov=<α_ov>`: step overshoot of the convective core (MIST: about 0.2);
+//! * `ov=<α_ov>`: step overshoot of the convective core;
+//! * `mlt=<α_MLT>`, `f0=<f₀>`: mixing length and overshoot reference offset;
+//! * `profiles=<path>`: separate post-MS profile CSV for shell and boundary checks;
 //! * `fenv=<f>`: exponential overshoot below the convective envelope (plan
 //!   P.16), which switches to mixing by diffusion;
 //! * `fpdcz=<f>`: the same at the base of the convective zone of a thermal
 //!   pulse;
+//! * `diffusion`: diffusion without requiring additional mixing processes;
 //! * `settling`: gravitational settling of helium and metals (plan 8.5);
 //! * `fca=<f>`: multiplier of the ¹²C(α,γ) rate (1: CF88);
 //! * `keep=<dir>`: store a checkpoint at the start of every phase there;
@@ -49,7 +52,7 @@ use stellar_core::physics::mass_loss::{REIMERS_ETA_DEFAULT, Wind};
 use stellar_core::physics::nuclear::AnalyticNuclear;
 use stellar_core::physics::options::{AtmosphereChoice, PhysicsOptions};
 use stellar_core::pulsation;
-use stellar_core::structure::evolve::FlashTreatment;
+use stellar_core::structure::evolve::{FlashTreatment, HELIUM_IGNITION_LSUN, X_EXHAUSTED};
 use stellar_core::structure::model::MixingParams;
 use stellar_core::{
     Evolution, EvolutionOptions, EvolutionStep, NoControl, Phase, Physics, SolveControl, SolveEvent, StarModel,
@@ -72,11 +75,23 @@ const SSE: [(f64, f64, f64, f64, f64, f64); 9] = [
 ];
 
 /// The options without and with a value.
-const FLAGS: [&str; 11] =
-    ["nocoulomb", "grey", "wind", "vw", "mltpp", "nopred", "cpform", "eqnet", "he3net", "settling", "verbose"];
-const VALUES: [&str; 16] = [
+const FLAGS: [&str; 12] = [
+    "nocoulomb",
+    "grey",
+    "wind",
+    "vw",
+    "mltpp",
+    "nopred",
+    "cpform",
+    "eqnet",
+    "he3net",
+    "settling",
+    "verbose",
+    "diffusion",
+];
+const VALUES: [&str; 19] = [
     "x", "z", "ov", "fenv", "fpdcz", "fca", "keep", "maxsteps", "dx", "dlog", "dxs", "ckpt", "mdl", "mdt", "mdy",
-    "mdrho",
+    "mdrho", "profiles", "mlt", "f0",
 ];
 
 /// Prints every Newton iteration (option `verbose`).
@@ -113,13 +128,18 @@ fn main() {
     let dx: Option<f64> = kv("dx").and_then(|v| v.parse().ok());
     let dlog: Option<f64> = kv("dlog").and_then(|v| v.parse().ok());
     let ckpt = kv("ckpt");
-    let out = args.iter().skip(4).find(|a| a.ends_with(".csv")).cloned().unwrap_or_else(|| "post_ms.csv".into());
+    let out = args
+        .iter()
+        .skip(4)
+        .find(|a| !a.contains('=') && a.ends_with(".csv"))
+        .cloned()
+        .unwrap_or_else(|| "post_ms.csv".into());
 
     // An option that is not known would be ignored without a word.
     for a in args.iter().skip(4) {
         let known = match a.split_once('=') {
             Some((key, value)) => {
-                VALUES.contains(&key) && (matches!(key, "ckpt" | "keep") || value.parse::<f64>().is_ok())
+                VALUES.contains(&key) && (matches!(key, "ckpt" | "keep" | "profiles") || value.parse::<f64>().is_ok())
             }
             None => FLAGS.contains(&a.as_str()) || a.ends_with(".csv"),
         };
@@ -127,7 +147,7 @@ fn main() {
     }
 
     let stop = match stop_key {
-        "tip" | "max" => StopCondition::AsFarAsPossible,
+        "tip" | "max" | "he-ign" => StopCondition::AsFarAsPossible,
         "he-end" => StopCondition::EndOfCoreHelium,
         "tp" => StopCondition::FirstThermalPulse,
         "c-ign" => StopCondition::CarbonIgnition,
@@ -195,10 +215,12 @@ fn main() {
         mass,
         x: kv("x").and_then(|v| v.parse().ok()).unwrap_or(0.70),
         z: kv("z").and_then(|v| v.parse().ok()).unwrap_or(0.02),
-        alpha_mlt: 2.02,
+        alpha_mlt: kv("mlt").map_or(2.02, |v| v.parse().unwrap()),
         n_points,
         alpha_ov: kv("ov").and_then(|v| v.parse().ok()).unwrap_or(0.0),
         mixing: MixingParams {
+            diffusion: args.iter().any(|a| a == "diffusion"),
+            f0_ov: kv("f0").map_or_else(|| MixingParams::default().f0_ov, |v| v.parse().unwrap()),
             f_ov_env: kv("fenv").map_or(0.0, |v| v.parse().expect("fenv=<number>")),
             f_ov_pulse: kv("fpdcz").map_or(0.0, |v| v.parse().expect("fpdcz=<number>")),
             settling: args.iter().any(|a| a == "settling"),
@@ -209,30 +231,46 @@ fn main() {
     println!("# {mass} M☉, {n_points} points, stop {stop_key}; {}", physics.describe());
     println!("# overshoot {}, {:?}", params.alpha_ov, params.mixing);
 
+    let mut profiles = kv("profiles").map(|path| {
+        assert_ne!(path, out);
+        let mut file = std::io::BufWriter::new(std::fs::File::create_new(path).expect("new profile CSV"));
+        writeln!(file, "step,k,m_sun,r_cm,X,Y,eps_H,convective,nabla_rad,nabla_ad,hp_cm,D_ov_cm2_s").unwrap();
+        file
+    });
     let t0 = Instant::now();
     let resumed = ckpt.as_deref().and_then(load_checkpoint);
     let (mut evo, mut track, mut csv) = if let Some((mut model, dt, r_zams, steps)) = resumed {
         // Mixing options may change at a checkpoint (`fenv=` from the first pulse on).
         model.params.mixing = params.mixing;
+        if kv("mlt").is_some() {
+            model.params.alpha_mlt = params.alpha_mlt;
+        }
         println!("# resumed from checkpoint at step {steps}, age {:.6e} yr", model.globals.age_yr);
         let mut evo = Evolution::resume(model.clone(), dt, r_zams, opts);
         evo.steps = steps;
-        let csv = std::fs::OpenOptions::new().append(true).open(&out).expect("csv");
+        let csv = std::fs::OpenOptions::new().create(true).append(true).open(&out).expect("csv");
         (evo, vec![model], csv)
     } else {
         let analytic = solve_model(&params, &Physics::analytic(), None, &mut NoControl).expect("analytic ZAMS");
         let zams = solve_model(&params, &physics, Some(&analytic), &mut NoControl).expect("ZAMS");
         let evo = Evolution::new(zams.clone(), opts);
-        let mut csv = std::fs::File::create(&out).expect("csv");
+        (evo, vec![zams], std::fs::File::create(&out).expect("csv"))
+    };
+    if csv.metadata().expect("CSV metadata").len() == 0 {
         writeln!(
             csv,
             "step,age_yr,dt_yr,phase,L,Teff,R,M,Mc_He,Mc_CO,L_H,L_He,Tc,rho_c,eta_c,X_c,Y_c,C_c,O_c,points,iterations,cpu_s,accel_ratio,dPi1_s,q_conv_core,q_env_base,T_max,m_Tmax,C_s,N_s,O_s,He3_s,Y_s,N14_c,Ne22_c,Ne20_c,E_resid"
         )
         .unwrap();
-        (evo, vec![zams], csv)
-    };
+    }
     let mut verbose = Verbose(args.iter().any(|a| a == "verbose"));
     let reason = loop {
+        if stop_key == "he-ign"
+            && evo.model.globals.x_c < X_EXHAUSTED
+            && evo.model.globals.l_he_lsun >= HELIUM_IGNITION_LSUN
+        {
+            break "helium ignition".to_string();
+        }
         let c = cpu_s();
         match evo.step(&physics, &mut verbose) {
             Ok(EvolutionStep::Advanced { dt_yr, .. }) => {
@@ -316,12 +354,40 @@ fn main() {
                 {
                     save_checkpoint(path, &m, evo.dt_yr, evo.r_zams(), evo.steps);
                 }
+                if let Some(file) = &mut profiles
+                    && g.x_c < X_EXHAUSTED
+                {
+                    // Coefficients on the accepted profile, before the next
+                    // step's predictive extension and helium flux limit.
+                    let mixing = stellar_core::structure::mixing::coefficients(p, &m.zones, &m.params, None);
+                    for k in 0..p.len() {
+                        writeln!(
+                            file,
+                            "{},{k},{:.10e},{:.8e},{:.8e},{:.8e},{:.8e},{},{:.8e},{:.8e},{:.8e},{:.8e}",
+                            evo.steps,
+                            p.q[k] * g.mass,
+                            p.r[k],
+                            p.x[k],
+                            p.y[k],
+                            p.eps_pp[k] + p.eps_cno[k],
+                            p.convective[k],
+                            p.nabla_rad[k],
+                            p.nabla_ad[k],
+                            p.hp[k],
+                            mixing.d_ov[k]
+                        )
+                        .unwrap();
+                    }
+                }
                 track.push(m);
             }
             Ok(EvolutionStep::Finished(r)) => break r,
             Err(e) => break format!("error: {e}"),
         }
     };
+    if let Some(file) = &mut profiles {
+        file.flush().expect("flush profile CSV");
+    }
     let elapsed = t0.elapsed().as_secs_f64();
     println!("# stop after {} steps ({:.0} s wall, {:.0} s CPU): {reason}", evo.steps, elapsed, cpu_s());
     summary(mass, &track);
@@ -359,13 +425,21 @@ fn summary(mass: f64, track: &[StarModel]) {
     let reference = SSE.iter().find(|r| (r.0 - mass).abs() < 1e-9);
     let g = |m: &StarModel| m.globals.clone();
     let lsun = |m: &StarModel| m.globals.luminosity;
-    // End of the main sequence.
-    if let Some(m) = track.iter().find(|m| m.globals.x_c < 1e-3) {
+    // A resumed segment can start long after the events being measured.
+    let start = &track[0].globals;
+    let includes_ms = start.x_c >= X_EXHAUSTED;
+    if includes_ms && let Some(m) = track.iter().find(|m| m.globals.x_c < X_EXHAUSTED) {
         let r = reference.map(|r| format!(" (SSE {:.1} Myr)", r.1)).unwrap_or_default();
         println!("end of main sequence: {:.1} Myr{r}", m.globals.age_yr / 1e6);
     }
     // Helium ignition: first model with L_He ≥ 10 L☉.
-    if let Some((i, m)) = track.iter().enumerate().find(|(_, m)| m.globals.l_he_lsun >= 10.0) {
+    if (includes_ms
+        || (matches!(start.phase, Phase::ShellHydrogen | Phase::RedGiant) && start.l_he_lsun < HELIUM_IGNITION_LSUN))
+        && let Some((i, m)) = track
+            .iter()
+            .enumerate()
+            .find(|(_, m)| m.globals.x_c < X_EXHAUSTED && m.globals.l_he_lsun >= HELIUM_IGNITION_LSUN)
+    {
         let r = reference
             .map(|r| format!(" (SSE: L {:.0} L☉, log L {:.3}, M_c {:.4} M☉)", r.2, r.2.log10(), r.5))
             .unwrap_or_default();
@@ -379,13 +453,16 @@ fn summary(mass: f64, track: &[StarModel]) {
             gm.eta_c,
             gm.teff
         );
-        // Largest luminosity before ignition (the tip).
-        let tip = track[..=i].iter().map(lsun).fold(0.0, f64::max);
-        println!("tip of the red-giant branch: L {:.1} L☉ (log {:.3})", tip, tip.log10());
+        if includes_ms {
+            let tip = track[..=i].iter().filter(|s| s.globals.x_c < X_EXHAUSTED).map(lsun).fold(0.0, f64::max);
+            println!("maximum post-MS luminosity through ignition: L {:.1} L☉ (log {:.3})", tip, tip.log10());
+        }
     }
     // Flash and quiescent core helium burning.
     let flash: Vec<&StarModel> = track.iter().filter(|m| m.globals.phase == Phase::HeliumFlash).collect();
-    if let (Some(a), Some(b)) = (flash.first(), flash.last()) {
+    if let (Some(a), Some(b)) = (flash.first(), flash.last())
+        && flash.len() > 1
+    {
         let peak = flash.iter().map(|m| m.globals.l_he_lsun).fold(0.0, f64::max);
         let accel = flash.iter().map(|m| m.globals.accel_ratio).fold(0.0, f64::max);
         println!(

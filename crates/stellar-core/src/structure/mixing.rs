@@ -33,7 +33,7 @@
 //! 54): ∂Ω/∂t = (1/i) ∂/∂m[(4πr²ρ)² i ν ∂Ω/∂m], i = ⅔r², which conserves
 //! J = ∫iΩ dm exactly and makes convective zones rotate as solid bodies.
 
-use super::evolve::{core_overshoot, point_masses};
+use super::evolve::{X_EXHAUSTED, core_overshoot, point_masses};
 use super::model::{ConvectiveZone, Profile, StarParams};
 use crate::composition::Composition;
 use crate::constants::{A_RAD, C, E_CHARGE, FOUR_PI, G, K_B, M_U};
@@ -416,11 +416,27 @@ fn diffusion_bands(n: usize, s: &[f64]) -> (Vec<f64>, Vec<f64>) {
 /// One implicit diffusion step of every species with the coefficients `d`
 /// [cm² s⁻¹] at the points, for Δt = `dt_s` (no burning). With settling on,
 /// helium and the metals Z₀ also move with the diffusion velocities of
-/// Thoul et al. (1994); hydrogen takes the remainder.
+/// Thoul et al. (1994) on faces between hydrogen-bearing cells. Hydrogen
+/// takes the remainder.
 pub fn diffuse(p: &Profile, params: &StarParams, d: &[f64], dt_s: f64) -> Vec<Composition> {
+    diffuse_with_barrier(p, params, d, dt_s, None)
+}
+
+/// Close one face to all species, including the settling fluxes, for the
+/// zero-ingestion solution. Transport on either side remains implicit.
+pub(super) fn diffuse_with_barrier(
+    p: &Profile,
+    params: &StarParams,
+    d: &[f64],
+    dt_s: f64,
+    barrier: Option<usize>,
+) -> Vec<Composition> {
     let n = p.len();
     let faces = Faces::new(p);
-    let s = faces.couplings(d, dt_s);
+    let mut s = faces.couplings(d, dt_s);
+    if let Some(k) = barrier {
+        s[k] = 0.0;
+    }
     let (sub, sup) = diffusion_bands(n, &s);
     let (x_c, x_o): (Vec<f64>, Vec<f64>) = (0..n).map(|k| p.c_o_at(k)).unzip();
     let step = |v: &[f64]| {
@@ -439,7 +455,7 @@ pub fn diffuse(p: &Profile, params: &StarParams, d: &[f64], dt_s: f64) -> Vec<Co
         Default::default()
     };
     let (x, y, z) = if params.mixing.settling {
-        let (y, z) = settle(p, &faces, &s, dt_s);
+        let (y, z) = settle(p, &faces, &s, dt_s, barrier);
         if tracked {
             let z_mixed = step(&p.z);
             for v in &mut net {
@@ -469,13 +485,20 @@ pub fn diffuse(p: &Profile, params: &StarParams, d: &[f64], dt_s: f64) -> Vec<Co
 /// Y and Z ≥ 0 where they drain away; the self-gradient part is implicit
 /// diffusion with the face value of Y or Z frozen; the cross-gradient part is
 /// explicit.
-fn settle(p: &Profile, faces: &Faces, s: &[f64], dt: f64) -> (Vec<f64>, Vec<f64>) {
+fn settle(p: &Profile, faces: &Faces, s: &[f64], dt: f64, barrier: Option<usize>) -> (Vec<f64>, Vec<f64>) {
     let n = p.len();
     let mut adv = [vec![0.0; n - 1], vec![0.0; n - 1]];
     let mut dif = [s.to_vec(), s.to_vec()];
     let mut src = [vec![0.0; n], vec![0.0; n]];
     let v = [&p.y, &p.z];
     for k in 0..n - 1 {
+        // This three-ion settling closure uses H as the compensating
+        // species and transports Z₀, while newly made C/O is immobile.
+        // Across an H-free He/C jump it would interpret dY as -dX even
+        // when X is zero on both sides. Retain ordinary diffusion there.
+        if barrier == Some(k) || p.x[k].min(p.x[k + 1]) < X_EXHAUSTED {
+            continue;
+        }
         let dr = p.r[k + 1] - p.r[k];
         let rho = (p.rho[k] * p.rho[k + 1]).sqrt();
         let t = (p.t[k] * p.t[k + 1]).sqrt();
