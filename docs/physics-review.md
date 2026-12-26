@@ -1,5 +1,7 @@
 # Physics review: `docs/about/` against the implementation
 
+For the newer solver at `e99e3ce`, see the [December 2026 verification of the About pages](measurements/about-physics-verification.md).
+
 Reviewed on 2026-11-10 at commit `3d48f6e`. This page compares the physics described in
 [`docs/about/`](about/README.md) with the code in `crates/stellar-core`, and proposes improvements.
 Nothing in the code or in the About pages was changed.
